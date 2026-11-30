@@ -78,7 +78,7 @@ func (h *GCPNICHandler) GetNIC(iid irs.IID) (irs.NICInfo, error) {
 	inst, err := h.Client.Instances.Get(projectID, h.Region.Zone, vmName).Context(h.Ctx).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return irs.NICInfo{}, err }
-	if nicIdx >= len(inst.NetworkInterfaces) { return irs.NICInfo{}, fmt.Errorf("NIC index %d not found on VM %s", nicIdx, vmName) }
+	if nicIdx < 0 || nicIdx >= len(inst.NetworkInterfaces) { return irs.NICInfo{}, fmt.Errorf("NIC index %d not found on VM %s", nicIdx, vmName) }
 	LoggingInfo(hiscallInfo, start)
 	return extractGCPNICInfo(vmName, nicIdx, inst.NetworkInterfaces[nicIdx]), nil
 }

@@ -986,20 +986,27 @@ func (nlbHandler *GCPNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.Healt
 		//for _, instance := range *vmGroup.VMs {
 		//instanceUrl := instance.SystemId
 
-		instanceHealthStatusList, err := nlbHandler.getTargetPoolHealth(regionID, targetPoolName, instanceUrl)
-		if err != nil {
-			cblogger.Error("targetPool HealthList  list: ", err)
-			return irs.HealthInfo{}, err
-		}
-
-		healthStatusInfo := instanceHealthStatusList.HealthStatus
-
 		targetPoolInstanceArr := strings.Split(instanceUrl, StringSeperator_Slash)
 		instanceID := targetPoolInstanceArr[len(targetPoolInstanceArr)-1]
 		instanceIID := irs.IID{SystemId: instanceID}
+
+		instanceHealthStatusList, err := nlbHandler.getTargetPoolHealth(regionID, targetPoolName, instanceUrl)
+		if err != nil {
+			// The member VM can be gone while still in the target pool (e.g. just deleted):
+			// report it as unhealthy instead of failing the whole query.
+			cblogger.Infof("Failed to get the health of the member VM [%s], so it is reported as unhealthy : %v", instanceID, err)
+			allVmIIDs = append(allVmIIDs, instanceIID)
+			unHealthyVmIIDs = append(unHealthyVmIIDs, instanceIID)
+			continue
+		}
+
+		healthStatusInfo := instanceHealthStatusList.HealthStatus
 		allVmIIDs = append(allVmIIDs, instanceIID)
 
-		// healthStatus 가 배열형태이고 0번째만 취함.
+		// healthStatus 가 배열형태이고 0번째만 취함. A just-added member has no health result yet (empty list).
+		if len(healthStatusInfo) == 0 {
+			continue
+		}
 		if strings.EqualFold(healthStatusInfo[0].HealthState, HealthState_UNHEALTHY) {
 			unHealthyVmIIDs = append(unHealthyVmIIDs, instanceIID)
 		}
@@ -2835,7 +2842,9 @@ func (nlbHandler *GCPNLBHandler) convertTargetPoolToNLBInfo(targetPool *compute.
 			instanceZone := targetPoolInstanceArr[len(targetPoolInstanceArr)-3]
 			vpcIID, err := nlbHandler.getVPCInfoFromVM(instanceZone, irs.IID{SystemId: instanceName})
 			if err != nil {
-				return err
+				// a member VM can be gone while still in the target pool: try the next member
+				cblogger.Infof("Failed to get the VPC from the member VM [%s], so the next member is tried : %v", instanceName, err)
+				continue
 			}
 			nlbInfo.VpcIID = vpcIID
 			break

@@ -14,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	ccm "github.com/cloud-barista/cb-spider/cloud-control-manager"
@@ -24,8 +25,10 @@ import (
 )
 
 const (
+	// NCP returns "1" as a NodeGroup SystemId until the NodePool's InstanceNo is assigned.
+	// It is usually assigned within tens of seconds; wait up to 5 minutes (60 x 5s).
 	ncpNodeGroupIDPollInterval = 5 * time.Second
-	ncpNodeGroupIDPollMaxTry   = 24
+	ncpNodeGroupIDPollMaxTry   = 60
 )
 
 // ====================================================================
@@ -385,8 +388,18 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 
 	//+++++++++++++++++++++ Set NetworkInfo's SystemId
 	netReqInfo := &reqInfo.Network
-	vpcSPLock.RLock(connectionName, netReqInfo.VpcIID.NameId)
-	defer vpcSPLock.RUnlock(connectionName, netReqInfo.VpcIID.NameId)
+	// Mark the VPC, Subnets, SecurityGroups and KeyPairs as in use until this create ends, so that
+	// deleting them meanwhile is rejected right away (see InUseRegistry.go). Spider and some CSPs
+	// (e.g. AWS) do not block deleting an in-use KeyPair, and AWS uses it only when NodeGroups are
+	// created after the cluster is ACTIVE. The RLocks below are held only while resolving IIDs:
+	// holding the SG/KeyPair RLocks for the whole create (10-20 minutes) made a waiting
+	// DeleteSecurity/AddRules/DeleteKey block Get/List of those resources for that long.
+	createRefs := registerCreateRefs(connectionName, clusterCreateRefTargets(reqInfo))
+	defer createRefs.release()
+
+	var refLocks refRLocks
+	defer refLocks.release()
+	refLocks.rLock(vpcSPLock, connectionName, netReqInfo.VpcIID.NameId)
 	// (1) VpcIID
 	var vpcIIDInfo VPCIIDInfo
 	if netReqInfo.VpcIID.NameId != "" {
@@ -451,9 +464,13 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 	}
 
 	// (3) SecurityGroupIIDs
+	// lock all SGs first in sorted order (see rLockAll); duplicated names are locked once
+	sgNames := make([]string, 0, len(netReqInfo.SecurityGroupIIDs))
+	for _, sgIID := range netReqInfo.SecurityGroupIIDs {
+		sgNames = append(sgNames, sgIID.NameId)
+	}
+	refLocks.rLockAll(sgSPLock, connectionName, sgNames)
 	for idx, sgIID := range netReqInfo.SecurityGroupIIDs {
-		sgSPLock.RLock(connectionName, sgIID.NameId)
-		defer sgSPLock.RUnlock(connectionName, sgIID.NameId)
 		var sgIIdInfo SGIIDInfo
 		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
 			var iidInfoList []*SGIIDInfo
@@ -480,14 +497,18 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 	}
 
 	//+++++++++++++++++++++ Set NodeGroupInfo's SystemId
+	// lock all KeyPairs first in sorted order (see rLockAll);
+	// NodeGroups often share one KeyPair: refLocks locks each name only once.
+	keyNames := make([]string, 0, len(reqInfo.NodeGroupList))
+	for _, ngInfo := range reqInfo.NodeGroupList {
+		keyNames = append(keyNames, ngInfo.KeyPairIID.NameId)
+	}
+	refLocks.rLockAll(keySPLock, connectionName, keyNames)
 	for idx, ngInfo := range reqInfo.NodeGroupList {
 		// (1) ImageIID
 		reqInfo.NodeGroupList[idx].ImageIID.SystemId = ngInfo.ImageIID.NameId
 
 		// (2) KeyPair
-		keySPLock.RLock(connectionName, ngInfo.KeyPairIID.NameId)
-		defer keySPLock.RUnlock(connectionName, ngInfo.KeyPairIID.NameId)
-
 		var keyIIDInfo KeyIIDInfo
 		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
 			var iidInfoList []*KeyIIDInfo
@@ -512,6 +533,9 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 		reqInfo.NodeGroupList[idx].KeyPairIID = getDriverIID(cres.IID{NameId: keyIIDInfo.NameId, SystemId: keyIIDInfo.SystemId})
 	}
 	//+++++++++++++++++++++++++++++++++++++++++++
+
+	// IIDs are resolved: do not hold the VPC/SG/KeyPair locks during the long CSP create call
+	refLocks.release()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -627,7 +651,14 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 		waitInfoList, waitErr := waitForNCPNodeGroupSystemIDs(handler, providerName, info.IId, info.NodeGroupList)
 		if waitErr != nil {
 			cblog.Error(waitErr)
-			return nil, waitErr
+			// rollback: the cluster exists in the CSP but is not stored in metadb yet
+			cblog.Info("<<ROLLBACK:TRY:CLUSTER-CSP>> " + info.IId.SystemId)
+			if _, delErr := handler.DeleteCluster(info.IId); delErr != nil {
+				cblog.Error(delErr)
+				return nil, fmt.Errorf("%v; failed to roll back the cluster (SystemId=%s) in the CSP, delete it with DeleteCSPCluster: %v",
+					waitErr, info.IId.SystemId, delErr)
+			}
+			return nil, fmt.Errorf("%v; the cluster (SystemId=%s) was rolled back in the CSP", waitErr, info.IId.SystemId)
 		}
 		info.NodeGroupList = waitInfoList
 	}
@@ -749,6 +780,7 @@ func waitForNCPNodeGroupSystemIDs(handler cres.ClusterHandler, providerName stri
 
 	updatedList := make([]cres.NodeGroupInfo, len(nodeGroupList))
 	copy(updatedList, nodeGroupList)
+	start := time.Now()
 
 	for i := 0; i < ncpNodeGroupIDPollMaxTry; i++ {
 		clusterInfo, err := handler.GetCluster(clusterDriverIID)
@@ -779,16 +811,22 @@ func waitForNCPNodeGroupSystemIDs(handler cres.ClusterHandler, providerName stri
 		}
 
 		if remaining == 0 {
+			cblog.Infof("NCP NodeGroup instance IDs of cluster %s were assigned after %s", clusterDriverIID.SystemId,
+				time.Since(start).Round(time.Second))
 			return updatedList, nil
 		}
 
 		time.Sleep(ncpNodeGroupIDPollInterval)
 	}
 
-	return nil, fmt.Errorf("timed out while waiting for meaningful NodeGroup instance IDs from CSP")
+	return nil, fmt.Errorf("timed out after %s while waiting for meaningful NodeGroup instance IDs from CSP",
+		time.Since(start).Round(time.Second))
 }
 
 func setResourcesNameId(connectionName string, info *cres.ClusterInfo) error {
+	// NCP: replace temporary NodeGroup IDs in metadb with the IDs the CSP now reports
+	refreshNCPNodeGroupIIDs(connectionName, info.IId.NameId, info.NodeGroupList)
+
 	//+++++++++++++++++++++ Set NetworkInfo's NameId
 	netInfo := &info.Network
 	// (1) VpcIID
@@ -1010,12 +1048,13 @@ func ListCluster(connectionName string, rsType string, kubeconfigType string) ([
 	infoList2 := []*cres.ClusterInfo{}
 	for _, iidInfo := range iidInfoList {
 
-		clusterSPLock.RLock(connectionName, iidInfo.NameId)
+		// No clusterSPLock here (like ListVM/ListNLB): Create/AddNodeGroup/Upgrade/Delete hold the write
+		// lock during slow CSP calls (minutes), which would stall the whole list.
 
 		// get resource(SystemId)
-		info, err := handler.GetCluster(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
+		clusterIID := getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
+		info, err := callDriver("GetCluster("+iidInfo.NameId+")", func() (cres.ClusterInfo, error) { return handler.GetCluster(clusterIID) })
 		if err != nil {
-			clusterSPLock.RUnlock(connectionName, iidInfo.NameId)
 			if checkNotFoundError(err) {
 				cblog.Error(err)
 				info = cres.ClusterInfo{IId: cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}}
@@ -1025,7 +1064,6 @@ func ListCluster(connectionName string, rsType string, kubeconfigType string) ([
 			cblog.Error(err)
 			return nil, err
 		}
-		clusterSPLock.RUnlock(connectionName, iidInfo.NameId)
 
 		// (3) set ResourceInfo(IID.NameId)
 		// set ResourceInfo
@@ -1286,8 +1324,18 @@ func AddNodeGroup(connectionName string, rsType string, clusterName string, reqI
 	reqInfo.ImageIID.SystemId = reqInfo.ImageIID.NameId
 
 	// (2) KeyPair
-	keySPLock.RLock(connectionName, reqInfo.KeyPairIID.NameId)
-	defer keySPLock.RUnlock(connectionName, reqInfo.KeyPairIID.NameId)
+	// Mark the KeyPair as in use until this NodeGroup add ends (see InUseRegistry.go); its RLock is
+	// held only while resolving the IID, not during the long CSP call.
+	createRefs := registerCreateRefs(connectionName, createRefTargets{
+		OwnerKind: "NodeGroup",
+		OwnerName: clusterName + "/" + reqInfo.IId.NameId,
+		KeyName:   reqInfo.KeyPairIID.NameId,
+	})
+	defer createRefs.release()
+
+	var refLocks refRLocks
+	defer refLocks.release()
+	refLocks.rLock(keySPLock, connectionName, reqInfo.KeyPairIID.NameId)
 
 	var keyIIDInfo KeyIIDInfo
 	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
@@ -1312,6 +1360,7 @@ func AddNodeGroup(connectionName string, rsType string, clusterName string, reqI
 	}
 	reqInfo.KeyPairIID = getDriverIID(cres.IID{NameId: keyIIDInfo.NameId, SystemId: keyIIDInfo.SystemId})
 	//+++++++++++++++++++++++++++++++++++++++++++
+	refLocks.release()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -1327,6 +1376,11 @@ func AddNodeGroup(connectionName string, rsType string, clusterName string, reqI
 
 	clusterSPLock.Lock(connectionName, clusterName)
 	defer clusterSPLock.Unlock(connectionName, clusterName)
+
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
+		cblog.Error(err)
+		return nil, err
+	}
 
 	// (1) check exist(clusterName)
 	var iidInfoList []*ClusterIIDInfo
@@ -1404,10 +1458,13 @@ func AddNodeGroup(connectionName string, rsType string, clusterName string, reqI
 			[]cres.NodeGroupInfo{ngInfo},
 		)
 		if waitErr != nil {
-			cblog.Error(waitErr)
-			return nil, waitErr
+			// The NodeGroup exists in NCP, but its InstanceNo is not assigned yet, and NCP removes a
+			// NodeGroup only by InstanceNo, so it cannot be rolled back. Store it with the temporary ID
+			// so that Spider keeps managing it; the ID is refreshed later (see refreshNCPNodeGroupIIDs).
+			cblog.Warnf("NodeGroup %s is stored with a temporary ID: %v", nodeGroupNameId, waitErr)
+		} else {
+			ngInfo = waitInfoList[0]
 		}
-		ngInfo = waitInfoList[0]
 	}
 
 	ngSpiderIId := cres.IID{NameId: nodeGroupNameId, SystemId: nodeGroupUUID + ":" + ngInfo.IId.SystemId}
@@ -1529,8 +1586,20 @@ func SetNodeGroupAutoScaling(connectionName string, clusterName string, nodeGrou
 	clusterSPLock.Lock(connectionName, clusterName)
 	defer clusterSPLock.Unlock(connectionName, clusterName)
 
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+
 	// (1) Check the Cluster existence(clusetName) and Get the Cluster's DriverIID and the NodeGroup's DriverIID
 	cluserDriverIID, nodeGroupDriverIID, err := getClusterDriverIIDNodeGroupDriverIID(connectionName, clusterName, nodeGroupName)
+	if err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+
+	// NCP: a NodeGroup stored with a temporary ID gets its real ID first
+	nodeGroupDriverIID, err = resolveNCPNodeGroupDriverIID(handler, connectionName, clusterName, cluserDriverIID, nodeGroupDriverIID)
 	if err != nil {
 		cblog.Error(err)
 		return false, err
@@ -1681,8 +1750,20 @@ func ChangeNodeGroupScaling(connectionName string, clusterName string, nodeGroup
 	clusterSPLock.Lock(connectionName, clusterName)
 	defer clusterSPLock.Unlock(connectionName, clusterName)
 
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
+		cblog.Error(err)
+		return cres.NodeGroupInfo{}, err
+	}
+
 	// (1) Check the Cluster existence(clusetName) and Get the Cluster's DriverIID and the NodeGroup's DriverIID
 	cluserDriverIID, nodeGroupDriverIID, err := getClusterDriverIIDNodeGroupDriverIID(connectionName, clusterName, nodeGroupName)
+	if err != nil {
+		cblog.Error(err)
+		return cres.NodeGroupInfo{}, err
+	}
+
+	// NCP: a NodeGroup stored with a temporary ID gets its real ID first
+	nodeGroupDriverIID, err = resolveNCPNodeGroupDriverIID(handler, connectionName, clusterName, cluserDriverIID, nodeGroupDriverIID)
 	if err != nil {
 		cblog.Error(err)
 		return cres.NodeGroupInfo{}, err
@@ -1840,8 +1921,20 @@ func RemoveNodeGroup(connectionName string, clusterName string, nodeGroupName st
 	clusterSPLock.Lock(connectionName, clusterName)
 	defer clusterSPLock.Unlock(connectionName, clusterName)
 
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+
 	// (1) Check the Cluster existence(clusetName) and Get the Cluster's DriverIID and the NodeGroup's DriverIID
 	cluserDriverIID, nodeGroupDriverIID, err := getClusterDriverIIDNodeGroupDriverIID(connectionName, clusterName, nodeGroupName)
+	if err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+
+	// NCP: a NodeGroup stored with a temporary ID gets its real ID first
+	nodeGroupDriverIID, err = resolveNCPNodeGroupDriverIID(handler, connectionName, clusterName, cluserDriverIID, nodeGroupDriverIID)
 	if err != nil {
 		cblog.Error(err)
 		return false, err
@@ -1910,6 +2003,15 @@ func RemoveCSPNodeGroup(connectionName string, clusterName string, systemID stri
 
 	systemID, err = EmptyCheckAndTrim("systemID", systemID)
 	if err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+
+	// serialize with the other NodeGroup/Cluster changes of this cluster (like RemoveNodeGroup)
+	clusterSPLock.Lock(connectionName, clusterName)
+	defer clusterSPLock.Unlock(connectionName, clusterName)
+
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
 		cblog.Error(err)
 		return false, err
 	}
@@ -1987,6 +2089,11 @@ func UpgradeCluster(connectionName string, clusterName string, newVersion string
 	clusterSPLock.Lock(connectionName, clusterName)
 	defer clusterSPLock.Unlock(connectionName, clusterName)
 
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
+		cblog.Error(err)
+		return cres.ClusterInfo{}, err
+	}
+
 	// (1) Check the Cluster existence(clusetName) and Get the Cluster's DriverIID
 	cluserDriverIID, err := getClusterDriverIID(connectionName, clusterName)
 	if err != nil {
@@ -2060,6 +2167,12 @@ func DeleteCluster(connectionName string, rsType string, nameID string, force st
 	}
 	defer unlock()
 
+	// a delete of this cluster is already waiting for the CSP (it released the lock): reject this one
+	if err := checkClusterNotDeleting(connectionName, nameID); err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+
 	// (1) get spiderIID for creating driverIID
 	var iidInfo *ClusterIIDInfo
 	var iidInfoList []*ClusterIIDInfo
@@ -2111,7 +2224,11 @@ func DeleteCluster(connectionName string, rsType string, nameID string, force st
 		}
 	}
 
-	// release the lock while waiting for the CSP to finish the deletion
+	// Release the lock while waiting for the CSP to finish the deletion. Mark the cluster as being
+	// deleted first, so that other changes of it (Delete, AddNodeGroup, Upgrade, Unregister, ...),
+	// which would get the lock meanwhile, are rejected right away.
+	markClusterDeleting(connectionName, nameID)
+	defer unmarkClusterDeleting(connectionName, nameID)
 	unlock()
 
 	// Wait until the cluster is not found in CSP, like VM deletion flow.
@@ -2298,4 +2415,137 @@ func extractCADataFromKubeconfig(kubeconfig string) string {
 		}
 	}
 	return ""
+}
+
+// clusterCreateRefTargets lists the VPC, Subnets, SecurityGroups and KeyPairs a CreateCluster refers to.
+func clusterCreateRefTargets(reqInfo cres.ClusterInfo) createRefTargets {
+	t := createRefTargets{
+		OwnerKind: "Cluster",
+		OwnerName: reqInfo.IId.NameId,
+		VPCName:   reqInfo.Network.VpcIID.NameId,
+	}
+	for _, sn := range reqInfo.Network.SubnetIIDs {
+		t.SubnetNames = append(t.SubnetNames, sn.NameId)
+	}
+	for _, sg := range reqInfo.Network.SecurityGroupIIDs {
+		t.SGNames = append(t.SGNames, sg.NameId)
+	}
+	keyNames := []string{}
+	for _, ng := range reqInfo.NodeGroupList {
+		keyNames = append(keyNames, ng.KeyPairIID.NameId)
+	}
+	// createRefTargets has one KeyName; register the other KeyPairs through extra targets
+	if names := uniqueNames(keyNames); len(names) > 0 {
+		t.KeyName = names[0]
+		t.extraKeyNames = names[1:]
+	}
+	return t
+}
+
+// clustersDeleting marks the clusters whose DeleteCluster released the cluster lock while waiting
+// for the CSP to finish the deletion. Changes of such a cluster are rejected right away.
+var clustersDeleting = struct {
+	sync.Mutex
+	m map[string]bool // "<connection>/<cluster name>"
+}{m: map[string]bool{}}
+
+func clusterDeletingKey(connectionName, clusterName string) string {
+	return inUseConn(connectionName) + "/" + clusterName
+}
+
+func markClusterDeleting(connectionName, clusterName string) {
+	clustersDeleting.Lock()
+	defer clustersDeleting.Unlock()
+	clustersDeleting.m[clusterDeletingKey(connectionName, clusterName)] = true
+}
+
+func unmarkClusterDeleting(connectionName, clusterName string) {
+	clustersDeleting.Lock()
+	defer clustersDeleting.Unlock()
+	delete(clustersDeleting.m, clusterDeletingKey(connectionName, clusterName))
+}
+
+// checkClusterNotDeleting returns an error if the cluster is being deleted.
+// The caller should hold the cluster's write lock.
+func checkClusterNotDeleting(connectionName, clusterName string) error {
+	clustersDeleting.Lock()
+	deleting := clustersDeleting.m[clusterDeletingKey(connectionName, clusterName)]
+	clustersDeleting.Unlock()
+	if deleting {
+		return fmt.Errorf("Cluster '%s' is being deleted in connection '%s'", clusterName, connectionName)
+	}
+	return nil
+}
+
+// deleteNodeGroupIIDInfos deletes the NodeGroup IIDs of a cluster from metadb (used when the cluster IID is removed).
+func deleteNodeGroupIIDInfos(connectionName string, clusterName string) error {
+	_, err := infostore.DeleteByConditions(&NodeGroupIIDInfo{}, CONNECTION_NAME_COLUMN, connectionName,
+		OWNER_CLUSTER_NAME_COLUMN, clusterName)
+	if err != nil {
+		cblog.Error(err)
+	}
+	return err
+}
+
+// ncpTemporaryNodeGroupSystemIDSuffix marks a NodeGroup SystemId stored before NCP assigned its InstanceNo
+// (the stored SystemId is "<driverNameId>:1").
+const ncpTemporaryNodeGroupSystemIDSuffix = ":1"
+
+// refreshNCPNodeGroupIIDs replaces the temporary IDs of a cluster's NodeGroups in metadb with the IDs
+// in cspNodeGroups (the NodeGroups the CSP returned). It does nothing for other CSPs. Errors are logged only.
+func refreshNCPNodeGroupIIDs(connectionName string, clusterName string, cspNodeGroups []cres.NodeGroupInfo) {
+	var ngIIDInfoList []*NodeGroupIIDInfo
+	if err := infostore.ListByConditions(&ngIIDInfoList, CONNECTION_NAME_COLUMN, connectionName,
+		OWNER_CLUSTER_NAME_COLUMN, clusterName); err != nil {
+		cblog.Error(err)
+		return
+	}
+	for _, ngIIDInfo := range ngIIDInfoList {
+		if !strings.HasSuffix(ngIIDInfo.SystemId, ncpTemporaryNodeGroupSystemIDSuffix) {
+			continue
+		}
+		providerName, err := ccm.GetProviderNameByConnectionName(connectionName)
+		if err != nil || !strings.EqualFold(providerName, "NCP") {
+			return
+		}
+		driverNameId := strings.TrimSuffix(ngIIDInfo.SystemId, ncpTemporaryNodeGroupSystemIDSuffix)
+		for _, cspNG := range cspNodeGroups {
+			if cspNG.IId.NameId != driverNameId || isNCPTemporaryNodeGroupID(providerName, cspNG.IId.SystemId) ||
+				strings.TrimSpace(cspNG.IId.SystemId) == "" {
+				continue
+			}
+			newSystemId := driverNameId + ":" + cspNG.IId.SystemId
+			ngIIDInfo.SystemId = newSystemId
+			// Insert uses gorm Save: it updates the row with the same primary key
+			if err := infostore.Insert(ngIIDInfo); err != nil {
+				cblog.Error(err)
+				break
+			}
+			cblog.Infof("NodeGroup %s/%s: temporary ID replaced with %s", clusterName, ngIIDInfo.NameId, newSystemId)
+			break
+		}
+	}
+}
+
+// resolveNCPNodeGroupDriverIID returns the NodeGroup's driver IID with its real ID. If the ID is still
+// temporary (NCP), it gets the cluster from the CSP and refreshes metadb first.
+func resolveNCPNodeGroupDriverIID(handler cres.ClusterHandler, connectionName string, clusterName string,
+	clusterDriverIID cres.IID, ngDriverIID cres.IID) (cres.IID, error) {
+	providerName, err := ccm.GetProviderNameByConnectionName(connectionName)
+	if err != nil || !isNCPTemporaryNodeGroupID(providerName, ngDriverIID.SystemId) {
+		return ngDriverIID, nil
+	}
+	clusterInfo, err := handler.GetCluster(clusterDriverIID)
+	if err != nil {
+		return ngDriverIID, err
+	}
+	for _, cspNG := range clusterInfo.NodeGroupList {
+		if cspNG.IId.NameId == ngDriverIID.NameId && !isNCPTemporaryNodeGroupID(providerName, cspNG.IId.SystemId) &&
+			strings.TrimSpace(cspNG.IId.SystemId) != "" {
+			refreshNCPNodeGroupIIDs(connectionName, clusterName, clusterInfo.NodeGroupList)
+			return cres.IID{NameId: ngDriverIID.NameId, SystemId: cspNG.IId.SystemId}, nil
+		}
+	}
+	return ngDriverIID, fmt.Errorf("NodeGroup '%s' of cluster '%s' has no InstanceNo assigned by NCP yet; retry later",
+		ngDriverIID.NameId, clusterName)
 }

@@ -10,7 +10,9 @@ package resources
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,12 +36,16 @@ import (
 )
 
 const (
-	clusterTemplateId               = "iaas_console"
-	createTimeout                   = 60
-	secgroupPostfix                 = "secgroup_kube_minion"
-	masterNodeGroup                 = "default-master"
-	publicNetworkSubnet             = "Public Network Subnet"
-	defaultContainerImageNamePrefix = "Ubuntu Server 22"
+	clusterTemplateId   = "iaas_console"
+	createTimeout       = 60
+	secgroupPostfix     = "secgroup_kube_minion"
+	masterNodeGroup     = "default-master"
+	publicNetworkSubnet = "Public Network Subnet"
+	// Preferred name prefix of the default container image used when NodeGroup's ImageIID is "" or "default".
+	defaultContainerImageNamePrefix = "Ubuntu Server 24"
+	// Fallback image family: if no image matches the preferred prefix,
+	// the newest container image of this family is used.
+	defaultContainerImageFamilyPrefix = "Ubuntu Server"
 
 	clusterLabelsAvailabilityZone          = "availability_zone"
 	clusterLabelsCertManagerApi            = "cert_manager_api"
@@ -1262,7 +1268,7 @@ func (nch *NhnCloudClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo
 	imageName := firstNodeGroupInfo.ImageIID.NameId
 
 	if strings.EqualFold(imageName, "") || strings.EqualFold(imageName, "default") {
-		image, err := nch.getContainerImageByNamePrefix(defaultContainerImageNamePrefix)
+		image, err := nch.getDefaultContainerImage()
 		if err != nil {
 			err = fmt.Errorf("failed to create a cluster(%s): %v", clusterName, err)
 			return "", err
@@ -1535,7 +1541,7 @@ func (nch *NhnCloudClusterHandler) createNodeGroup(clusterId string, nodeGroupRe
 	imageId := ""
 
 	if strings.EqualFold(imageName, "") || strings.EqualFold(imageName, "default") {
-		image, err := nch.getContainerImageByNamePrefix(defaultContainerImageNamePrefix)
+		image, err := nch.getDefaultContainerImage()
 		if err != nil {
 			err = fmt.Errorf("failed to create a node group(%s) of cluster(id=%s): %v",
 				nodeGroupName, clusterId, err)
@@ -1640,19 +1646,98 @@ func (nch *NhnCloudClusterHandler) isValidContainerImageId(imageId string) (bool
 	return false, nil
 }
 
-func (nch *NhnCloudClusterHandler) getContainerImageByNamePrefix(imageNamePrefix string) (images.Image, error) {
+// getDefaultContainerImage returns the container image used when no image is specified.
+// It prefers the newest image whose name starts with defaultContainerImageNamePrefix,
+// and falls back to the newest image of defaultContainerImageFamilyPrefix if none matches.
+func (nch *NhnCloudClusterHandler) getDefaultContainerImage() (images.Image, error) {
 	imageList, err := nhnGetContainerImageList(nch.ImageClient)
 	if err != nil {
 		return images.Image{}, err
 	}
 
-	for _, image := range imageList {
-		if strings.Contains(image.Name, imageNamePrefix) {
-			return image, nil
-		}
+	if image, ok := selectNewestContainerImage(imageList, defaultContainerImageNamePrefix); ok {
+		return image, nil
 	}
 
-	return images.Image{}, fmt.Errorf("no container image with name prefix(%s)", imageNamePrefix)
+	if image, ok := selectNewestContainerImage(imageList, defaultContainerImageFamilyPrefix); ok {
+		cblogger.Infof("no container image with name prefix(%s); falling back to the newest %s image(%s[ID=%s])",
+			defaultContainerImageNamePrefix, defaultContainerImageFamilyPrefix, image.Name, image.ID)
+		return image, nil
+	}
+
+	var available []string
+	for _, image := range imageList {
+		available = append(available, fmt.Sprintf("%s[ID=%s]", image.Name, image.ID))
+	}
+	return images.Image{}, fmt.Errorf("no default container image with name prefix(%s) or (%s); available container images: (%s)",
+		defaultContainerImageNamePrefix, defaultContainerImageFamilyPrefix, strings.Join(available, ", "))
+}
+
+var containerImageVersionRegexp = regexp.MustCompile(`\d+(?:\.\d+)*`)
+
+// parseContainerImageVersion extracts the first dotted version number after the given prefix
+// (e.g. "Ubuntu Server 24.04.5 LTS - Container (2026.11.19)" -> [24 4 5]).
+func parseContainerImageVersion(name, prefix string) []int {
+	rest := strings.TrimPrefix(strings.TrimSpace(name), prefix)
+	match := containerImageVersionRegexp.FindString(rest)
+	if match == "" {
+		return nil
+	}
+	var version []int
+	for _, part := range strings.Split(match, ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return nil
+		}
+		version = append(version, n)
+	}
+	return version
+}
+
+func compareVersions(a, b []int) int {
+	for i := 0; i < len(a) || i < len(b); i++ {
+		var x, y int
+		if i < len(a) {
+			x = a[i]
+		}
+		if i < len(b) {
+			y = b[i]
+		}
+		if x != y {
+			if x < y {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+// selectNewestContainerImage deterministically picks the newest image whose name starts with prefix:
+// highest version number first, then lexicographically greatest name (build date suffix), then greatest ID.
+func selectNewestContainerImage(imageList []images.Image, prefix string) (images.Image, bool) {
+	var candidates []images.Image
+	for _, image := range imageList {
+		if strings.HasPrefix(strings.TrimSpace(image.Name), prefix) {
+			candidates = append(candidates, image)
+		}
+	}
+	if len(candidates) == 0 {
+		return images.Image{}, false
+	}
+
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if c := compareVersions(parseContainerImageVersion(candidates[i].Name, prefix),
+			parseContainerImageVersion(candidates[j].Name, prefix)); c != 0 {
+			return c > 0
+		}
+		if candidates[i].Name != candidates[j].Name {
+			return candidates[i].Name > candidates[j].Name
+		}
+		return candidates[i].ID > candidates[j].ID
+	})
+
+	return candidates[0], true
 }
 
 func (nch *NhnCloudClusterHandler) getAvailableContainerImageList() ([]string, error) {
@@ -2277,7 +2362,6 @@ func validateAtChangeNodeGroupScaling(minNodeSize int, maxNodeSize int) error {
 
 	return nil
 }
-
 
 func (nch *NhnCloudClusterHandler) ListIID() ([]*irs.IID, error) {
 	defer func() {

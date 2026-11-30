@@ -1665,11 +1665,15 @@ func (nlbHandler *IbmNLBHandler) getHealthInfoByMembers(members []vpcv1.LoadBala
 			instanceOptions.SetID(*memberTarget.ID)
 			rawVM, _, err := nlbHandler.VpcService.GetInstance(instanceOptions)
 			if err != nil {
-				return irs.HealthInfo{}, err
-			}
-			vmIIDs[i] = irs.IID{
-				NameId:   *rawVM.Name,
-				SystemId: *rawVM.ID,
+				// The member VM can be gone while still registered in the pool (e.g. just deleted):
+				// keep its ID instead of failing the whole NLB query.
+				cblogger.Infof("Failed to get the member VM [%s] of the NLB, so its ID is used : %v", *memberTarget.ID, err)
+				vmIIDs[i] = irs.IID{NameId: *memberTarget.ID, SystemId: *memberTarget.ID}
+			} else {
+				vmIIDs[i] = irs.IID{
+					NameId:   *rawVM.Name,
+					SystemId: *rawVM.ID,
+				}
 			}
 		} else if memberTarget.Address != nil {
 			if allVMS == nil {
@@ -1687,7 +1691,7 @@ func (nlbHandler *IbmNLBHandler) getHealthInfoByMembers(members []vpcv1.LoadBala
 				}
 			}
 		}
-		if checkVmGroupHealth(*member.Health) {
+		if member.Health != nil && checkVmGroupHealth(*member.Health) {
 			healthyVMs = append(healthyVMs, vmIIDs[i])
 		} else {
 			unHealthyVMs = append(unHealthyVMs, vmIIDs[i])
@@ -1741,11 +1745,15 @@ func (nlbHandler *IbmNLBHandler) getAllVMIIDsByMembers(members []vpcv1.LoadBalan
 			instanceOptions.SetID(*memberTarget.ID)
 			rawVM, _, err := nlbHandler.VpcService.GetInstance(instanceOptions)
 			if err != nil {
-				return nil, err
-			}
-			vmIIDs[i] = irs.IID{
-				NameId:   *rawVM.Name,
-				SystemId: *rawVM.ID,
+				// The member VM can be gone while still registered in the pool (e.g. just deleted):
+				// keep its ID instead of failing the whole NLB query.
+				cblogger.Infof("Failed to get the member VM [%s] of the NLB, so its ID is used : %v", *memberTarget.ID, err)
+				vmIIDs[i] = irs.IID{NameId: *memberTarget.ID, SystemId: *memberTarget.ID}
+			} else {
+				vmIIDs[i] = irs.IID{
+					NameId:   *rawVM.Name,
+					SystemId: *rawVM.ID,
+				}
 			}
 		} else if memberTarget.Address != nil {
 			if allVMS == nil {

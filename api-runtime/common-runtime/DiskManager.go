@@ -348,26 +348,25 @@ func ListDisk(connectionName string, rsType string) ([]*cres.DiskInfo, error) {
 	infoList2 := []*cres.DiskInfo{}
 	for _, iidInfo := range iidInfoList {
 
-		diskSPLock.RLock(connectionName, iidInfo.NameId)
-
+		// No diskSPLock here (like ListVM/ListVPC): DeleteDisk holds the write lock while some drivers wait
+		// for the deletion (AWS, GCP), which would stall the whole list. A disk being deleted is returned
+		// as its current CSP state, or as an IID-only entry when it is no longer found.
 		cldConn, err := ccm.GetZoneLevelCloudConnection(connectionName, iidInfo.ZoneId)
 		if err != nil {
-			diskSPLock.RUnlock(connectionName, iidInfo.NameId)
 			cblog.Error(err)
 			return nil, err
 		}
 
 		handler, err := cldConn.CreateDiskHandler()
 		if err != nil {
-			diskSPLock.RUnlock(connectionName, iidInfo.NameId)
 			cblog.Error(err)
 			return nil, err
 		}
 
 		// get resource(SystemId)
-		info, err := handler.GetDisk(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
+		diskIID := getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
+		info, err := callDriver("GetDisk("+iidInfo.NameId+")", func() (cres.DiskInfo, error) { return handler.GetDisk(diskIID) })
 		if err != nil {
-			diskSPLock.RUnlock(connectionName, iidInfo.NameId)
 			if checkNotFoundError(err) {
 				cblog.Error(err)
 				info = cres.DiskInfo{IId: cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}}
@@ -377,34 +376,34 @@ func ListDisk(connectionName string, rsType string) ([]*cres.DiskInfo, error) {
 			cblog.Error(err)
 			return nil, err
 		}
-		diskSPLock.RUnlock(connectionName, iidInfo.NameId)
-
 		info.IId = getUserIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
 
-		if info.Status == cres.DiskAttached {
+		// The owner VM may not be in Spider's metadb (a VM still being created with this data disk,
+		// a VM just deleted while the CSP still reports the disk attached, or a VM not managed by
+		// Spider), so a failed lookup keeps the CSP id instead of failing the whole list, like ListNIC.
+		// An empty SystemId is skipped: GetByContain with "" would match any VM (LIKE '%%').
+		if info.Status == cres.DiskAttached && info.OwnerVM.SystemId != "" {
 			// get Source VM's IID with VM's SystemId
 			var vmIIdInfo VMIIDInfo
+			var lookupErr error
 			if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
 				var iidInfoList []*VMIIDInfo
-				err := getAuthIIDInfoList(connectionName, &iidInfoList)
-				if err != nil {
-					cblog.Error(err)
-					return nil, err
+				if lookupErr = getAuthIIDInfoList(connectionName, &iidInfoList); lookupErr == nil {
+					var castedIIDInfo interface{}
+					castedIIDInfo, lookupErr = getAuthIIDInfoBySystemIdContain(&iidInfoList, info.OwnerVM.SystemId)
+					if lookupErr == nil {
+						vmIIdInfo = *castedIIDInfo.(*VMIIDInfo)
+					}
 				}
-				castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, info.OwnerVM.SystemId)
-				if err != nil {
-					cblog.Error(err)
-					return nil, err
-				}
-				vmIIdInfo = *castedIIDInfo.(*VMIIDInfo)
 			} else {
-				err := infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnerVM.SystemId)
-				if err != nil {
-					cblog.Error(err)
-					return nil, err
-				}
+				lookupErr = infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnerVM.SystemId)
 			}
-			info.OwnerVM.NameId = vmIIdInfo.NameId
+			if lookupErr == nil {
+				info.OwnerVM.NameId = vmIIdInfo.NameId
+			} else {
+				cblog.Info(lookupErr)
+				info.OwnerVM.NameId = info.OwnerVM.SystemId
+			}
 		}
 
 		infoList2 = append(infoList2, &info)
@@ -481,30 +480,31 @@ func GetDisk(connectionName string, rsType string, nameID string) (*cres.DiskInf
 	// set ResourceInfo
 	info.IId = getUserIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
 
-	if info.Status == cres.DiskAttached {
+	// Same as ListDisk: the owner VM may not be in Spider's metadb (being created, just deleted, or
+	// not managed by Spider), so a failed lookup keeps the CSP id instead of failing GetDisk.
+	// An empty SystemId is skipped: GetByContain with "" would match any VM (LIKE '%%').
+	if info.Status == cres.DiskAttached && info.OwnerVM.SystemId != "" {
 		// get Source VM's IID with VM's SystemId
 		var vmIIdInfo VMIIDInfo
+		var lookupErr error
 		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
 			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
+			if lookupErr = getAuthIIDInfoList(connectionName, &iidInfoList); lookupErr == nil {
+				var castedIIDInfo interface{}
+				castedIIDInfo, lookupErr = getAuthIIDInfoBySystemIdContain(&iidInfoList, info.OwnerVM.SystemId)
+				if lookupErr == nil {
+					vmIIdInfo = *castedIIDInfo.(*VMIIDInfo)
+				}
 			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, info.OwnerVM.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			vmIIdInfo = *castedIIDInfo.(*VMIIDInfo)
 		} else {
-			err := infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnerVM.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
+			lookupErr = infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnerVM.SystemId)
 		}
-		info.OwnerVM.NameId = vmIIdInfo.NameId
+		if lookupErr == nil {
+			info.OwnerVM.NameId = vmIIdInfo.NameId
+		} else {
+			cblog.Info(lookupErr)
+			info.OwnerVM.NameId = info.OwnerVM.SystemId
+		}
 	}
 
 	return &info, nil
@@ -531,8 +531,8 @@ func ChangeDiskSize(connectionName string, diskName string, size string) (bool, 
 		return false, err
 	}
 
-	diskSPLock.Lock(connectionName, diskName)
-	defer diskSPLock.Unlock(connectionName, diskName)
+	// No diskSPLock: this does not change Spider's metadb, so concurrent requests are left to the CSP
+	// (e.g. attaching an in-use disk or a used attach point is rejected by the CSP/driver; Azure uses ETag).
 
 	// (1) check exist(diskName) & get IID(NameId)
 	var diskIIDInfo DiskIIDInfo
@@ -604,8 +604,8 @@ func AttachDisk(connectionName string, diskName string, ownerVMName string) (*cr
 		return nil, err
 	}
 
-	diskSPLock.Lock(connectionName, diskName)
-	defer diskSPLock.Unlock(connectionName, diskName)
+	// No diskSPLock: this does not change Spider's metadb, so concurrent requests are left to the CSP
+	// (e.g. attaching an in-use disk or a used attach point is rejected by the CSP/driver; Azure uses ETag).
 
 	// (1) check exist(diskName) and get IID(NameId)
 	var diskIIDInfo DiskIIDInfo
@@ -700,8 +700,8 @@ func DetachDisk(connectionName string, diskName string, ownerVMName string) (boo
 		return false, err
 	}
 
-	diskSPLock.Lock(connectionName, diskName)
-	defer diskSPLock.Unlock(connectionName, diskName)
+	// No diskSPLock: this does not change Spider's metadb, so concurrent requests are left to the CSP
+	// (e.g. attaching an in-use disk or a used attach point is rejected by the CSP/driver; Azure uses ETag).
 
 	// (1) get IID(NameId)
 	var diskIIDInfo DiskIIDInfo

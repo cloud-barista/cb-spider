@@ -301,7 +301,8 @@ func (nicHandler *AzureNICHandler) AttachNIC(nicIID irs.IID, vmIID irs.IID) (irs
 	)
 
 	// 4) Update VM
-	updatePoller, err := nicHandler.VMClient.BeginCreateOrUpdate(nicHandler.Ctx, nicHandler.Region.Region, vmName, vm, nil)
+	updatePoller, err := nicHandler.VMClient.BeginCreateOrUpdate(nicHandler.Ctx, nicHandler.Region.Region, vmName, vm, vmUpdateIfMatch(vm))
+	err = wrapVMConcurrentUpdateErr(err)
 	if err != nil {
 		return irs.NICInfo{}, fmt.Errorf("AttachNIC: failed to update VM NetworkProfile: %w", err)
 	}
@@ -380,7 +381,8 @@ func (nicHandler *AzureNICHandler) DetachNIC(nicIID irs.IID) (bool, error) {
 	vm.Properties.NetworkProfile.NetworkInterfaces = remaining
 
 	// 4) Update VM
-	updatePoller, err := nicHandler.VMClient.BeginCreateOrUpdate(nicHandler.Ctx, nicHandler.Region.Region, vmName, vm, nil)
+	updatePoller, err := nicHandler.VMClient.BeginCreateOrUpdate(nicHandler.Ctx, nicHandler.Region.Region, vmName, vm, vmUpdateIfMatch(vm))
+	err = wrapVMConcurrentUpdateErr(err)
 	if err != nil {
 		return false, fmt.Errorf("DetachNIC: failed to update VM NetworkProfile: %w", err)
 	}
@@ -573,10 +575,10 @@ func (h *AzureNICHandler) AddPrivateIP(nicIID irs.IID, privateIP string) (irs.NI
 
 	nic.Properties.IPConfigurations = append(nic.Properties.IPConfigurations, newCfg)
 
-	poller, err := h.NicClient.BeginCreateOrUpdate(h.Ctx, h.Region.Region, nicName, nic, nil)
+	poller, err := h.NicClient.BeginCreateOrUpdate(nicUpdateCtx(h.Ctx, nic.Etag), h.Region.Region, nicName, nic, nil)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		updateErr := fmt.Errorf("AddPrivateIP: failed to update NIC %s: %w", nicName, err)
+		updateErr := fmt.Errorf("AddPrivateIP: failed to update NIC %s: %w", nicName, wrapNICConcurrentUpdateErr(err))
 		LoggingError(hiscallInfo, updateErr)
 		return irs.NICInfo{}, updateErr
 	}
@@ -631,10 +633,10 @@ func (h *AzureNICHandler) RemovePrivateIP(nicIID irs.IID, privateIP string) (boo
 
 	nic.Properties.IPConfigurations = updatedConfigs
 
-	poller, err := h.NicClient.BeginCreateOrUpdate(h.Ctx, h.Region.Region, nicName, nic, nil)
+	poller, err := h.NicClient.BeginCreateOrUpdate(nicUpdateCtx(h.Ctx, nic.Etag), h.Region.Region, nicName, nic, nil)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		updateErr := fmt.Errorf("RemovePrivateIP: failed to update NIC %s: %w", nicName, err)
+		updateErr := fmt.Errorf("RemovePrivateIP: failed to update NIC %s: %w", nicName, wrapNICConcurrentUpdateErr(err))
 		LoggingError(hiscallInfo, updateErr)
 		return false, updateErr
 	}

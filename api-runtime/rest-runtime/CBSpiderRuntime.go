@@ -442,6 +442,14 @@ func getRoutes() []route {
 
 		{"GET", "/nic/:Name/osconfigscript", GetNICOSConfigScript},
 
+		{"GET", "/allnic", ListAllNIC},
+		{"GET", "/allnicinfo", ListAllNICInfo},
+		{"DELETE", "/cspnic/:Id", DeleteCSPNIC},
+
+		{"GET", "/allpublicip", ListAllPublicIP},
+		{"GET", "/allpublicipinfo", ListAllPublicIPInfo},
+		{"DELETE", "/csppublicip/:Id", DeleteCSPPublicIP},
+
 		{"GET", "/countnic", CountAllNICs},
 		{"GET", "/countnic/:ConnectionName", CountNICsByConnection},
 

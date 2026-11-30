@@ -334,12 +334,12 @@ func ListMyImage(connectionName string, rsType string) ([]*cres.MyImageInfo, err
 	infoList2 := []*cres.MyImageInfo{}
 	for _, iidInfo := range iidInfoList {
 
-		myImageSPLock.RLock(connectionName, iidInfo.NameId)
-
-		// get resource(SystemId)
-		info, err := handler.GetMyImage(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
+		// No myImageSPLock here (like ListVM/ListDisk): DeleteMyImage holds the write lock during the CSP
+		// delete, which can take long, and a read lock here would stall the whole list. A MyImage being
+		// deleted is returned as its current CSP state, or as an IID-only entry when it is no longer found.
+		imageIID := getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
+		info, err := callDriver("GetMyImage("+iidInfo.NameId+")", func() (cres.MyImageInfo, error) { return handler.GetMyImage(imageIID) })
 		if err != nil {
-			myImageSPLock.RUnlock(connectionName, iidInfo.NameId)
 			if checkNotFoundError(err) {
 				cblog.Error(err)
 				info = cres.MyImageInfo{IId: cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}}
@@ -349,32 +349,9 @@ func ListMyImage(connectionName string, rsType string) ([]*cres.MyImageInfo, err
 			cblog.Error(err)
 			return nil, err
 		}
-		myImageSPLock.RUnlock(connectionName, iidInfo.NameId)
 
 		info.IId = getUserIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
-
-		// get Source VM's IID with VM's SystemId
-		var vmIIdInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, info.SourceVM.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			vmIIdInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err = infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.SourceVM.SystemId)
-			if err != nil {
-				cblog.Error(err)
-			}
-		}
-		info.SourceVM.NameId = vmIIdInfo.NameId
+		setMyImageSourceVMNameId(connectionName, &info)
 
 		infoList2 = append(infoList2, &info)
 	}
@@ -451,27 +428,7 @@ func GetMyImage(connectionName string, rsType string, nameID string) (*cres.MyIm
 	info.IId = getUserIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
 
 	// get Source VM's IID with VM's SystemId
-	var vmIIdInfo VMIIDInfo
-	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-		var iidInfoList []*VMIIDInfo
-		err = getAuthIIDInfoList(connectionName, &iidInfoList)
-		if err != nil {
-			cblog.Error(err)
-			return nil, err
-		}
-		castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, info.SourceVM.SystemId)
-		if err != nil {
-			cblog.Error(err)
-			return nil, err
-		}
-		vmIIdInfo = *castedIIDInfo.(*VMIIDInfo)
-	} else {
-		err = infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.SourceVM.SystemId)
-		if err != nil {
-			cblog.Error(err)
-		}
-	}
-	info.SourceVM.NameId = vmIIdInfo.NameId
+	setMyImageSourceVMNameId(connectionName, &info)
 
 	return &info, nil
 }
@@ -581,4 +538,35 @@ func CountMyImagesByConnection(connectionName string) (int64, error) {
 	}
 
 	return count, nil
+}
+
+// setMyImageSourceVMNameId sets the Spider NameId of the MyImage's source VM.
+// The source VM is often deleted after its snapshot was taken, or unknown (a registered MyImage),
+// so a failed lookup keeps the CSP id instead of failing the whole Get/List (it used to fail in
+// PERMISSION mode). An empty SystemId is skipped: GetByContain with "" would match any VM (LIKE '%%').
+func setMyImageSourceVMNameId(connectionName string, info *cres.MyImageInfo) {
+	if info.SourceVM.SystemId == "" {
+		info.SourceVM.NameId = ""
+		return
+	}
+	var vmIIdInfo VMIIDInfo
+	var lookupErr error
+	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
+		var iidInfoList []*VMIIDInfo
+		if lookupErr = getAuthIIDInfoList(connectionName, &iidInfoList); lookupErr == nil {
+			var castedIIDInfo interface{}
+			castedIIDInfo, lookupErr = getAuthIIDInfoBySystemIdContain(&iidInfoList, info.SourceVM.SystemId)
+			if lookupErr == nil {
+				vmIIdInfo = *castedIIDInfo.(*VMIIDInfo)
+			}
+		}
+	} else {
+		lookupErr = infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.SourceVM.SystemId)
+	}
+	if lookupErr != nil {
+		cblog.Info(lookupErr)
+		info.SourceVM.NameId = info.SourceVM.SystemId
+		return
+	}
+	info.SourceVM.NameId = vmIIdInfo.NameId
 }

@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	compute "google.golang.org/api/compute/v1"
+	"google.golang.org/api/googleapi"
 
 	"time"
 
@@ -485,6 +486,12 @@ func (vVPCHandler *GCPVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 			subnet := str[len(str)-1]
 			infoSubnet, err := vVPCHandler.Client.Subnetworks.Get(projectID, region, subnet).Do()
 			if err != nil {
+				// a subnet being deleted can vanish between the network and the subnet lookups: skip it
+				var gErr *googleapi.Error
+				if errors.As(err, &gErr) && gErr.Code == 404 {
+					cblogger.Infof("The subnet [%s] no longer exists, so it is skipped", subnet)
+					continue
+				}
 				cblogger.Error(err)
 				return irs.VPCInfo{}, err
 			}

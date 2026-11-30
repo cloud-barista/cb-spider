@@ -769,8 +769,9 @@ func (securityHandler *GCPSecurityHandler) DeleteSecurity(securityIID irs.IID) (
 		//	vpcIID = tempSecurityInfo.VpcIID
 		//}
 		cblogger.Info("Deleting target SecurityGroup item.", len(firewallInfo.Items), " index = ", index)
-		securityHandler.firewallDelete(securityGroupTag, "", firewallInfo)
-		if err != nil {
+		// use the delete result: it used to be discarded and a stale err was checked, so DeleteSecurity
+		// always reported success even when a firewall rule could not be deleted
+		if _, err := securityHandler.firewallDelete(securityGroupTag, "", firewallInfo); err != nil {
 			//500  convert Error
 			return false, err
 		}
@@ -1998,9 +1999,12 @@ func (securityHandler *GCPSecurityHandler) WaitUntilComplete(resourceId string) 
 
 		//PENDING, RUNNING, or DONE.
 		//if (opSatus.Status == "RUNNING" || opSatus.Status == "DONE") && opSatus.Progress >= 100 {
-		if opSatus.Status == "DONE" {
-			cblogger.Info("The request has been processed successfully, so we are ending the wait.")
-			return nil
+		// a DONE operation can still have failed: check op.Error (see gcpOperationResult)
+		if done, opErr := gcpOperationResult(opSatus); done {
+			if opErr == nil {
+				cblogger.Info("The request has been processed successfully, so we are ending the wait.")
+			}
+			return opErr
 		}
 
 		time.Sleep(time.Second * 1)

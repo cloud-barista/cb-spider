@@ -1609,8 +1609,15 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupHealthInfo(targetGroupArn string)
 	healthyVMs := []irs.IID{}
 	unHealthyVMs := []irs.IID{}
 	for _, cur := range result.TargetHealthDescriptions {
-		allVMs = append(allVMs, irs.IID{SystemId: *cur.Target.Id})
 		cblogger.Debug(cur.TargetHealth.State)
+		// 'draining' means the target was deregistered (RemoveVMs) and only finishes in-flight
+		// connections for the deregistration delay (default 300s). It is no longer a member, so do not
+		// list it: it used to show up for minutes after RemoveVMs returned (verified on AWS).
+		if cur.TargetHealth != nil && strings.EqualFold(aws.StringValue(cur.TargetHealth.State), elbv2.TargetHealthStateEnumDraining) {
+			cblogger.Infof("[%s] is draining (deregistered); not listed as a member", aws.StringValue(cur.Target.Id))
+			continue
+		}
+		allVMs = append(allVMs, irs.IID{SystemId: *cur.Target.Id})
 
 		//상태별 결과 처리
 		//initial | healthy | unhealthy | unused | draining | unavailable

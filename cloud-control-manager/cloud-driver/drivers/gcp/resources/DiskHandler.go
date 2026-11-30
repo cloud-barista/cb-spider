@@ -89,7 +89,11 @@ func (DiskHandler *GCPDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.Dis
 	calllogger.Info(call.String(hiscallInfo))
 
 	// Disk 생성 대기
-	WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3)
+	// use the wait result: it used to be ignored, so a timeout or a failed operation was reported as success
+	if waitErr := WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3); waitErr != nil {
+		cblogger.Error(waitErr)
+		return irs.DiskInfo{}, waitErr
+	}
 	cblogger.Info("GetDisk zone ", DiskHandler.Region)
 	diskInfo, errDiskInfo := DiskHandler.GetDisk(irs.IID{NameId: diskName, SystemId: diskName})
 	if errDiskInfo != nil {
@@ -215,7 +219,11 @@ func (DiskHandler *GCPDiskHandler) ChangeDiskSize(diskIID irs.IID, size string) 
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3)
+	// use the wait result: it used to be ignored, so a timeout or a failed operation was reported as success
+	if waitErr := WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3); waitErr != nil {
+		cblogger.Error(waitErr)
+		return false, waitErr
+	}
 
 	return true, nil
 }
@@ -245,7 +253,11 @@ func (DiskHandler *GCPDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3)
+	// use the wait result: it used to be ignored, so a timeout or a failed operation was reported as success
+	if waitErr := WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3); waitErr != nil {
+		cblogger.Error(waitErr)
+		return false, waitErr
+	}
 
 	return true, nil
 }
@@ -306,7 +318,11 @@ func (DiskHandler *GCPDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.IID) 
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3)
+	// use the wait result: it used to be ignored, so a timeout or a failed operation was reported as success
+	if waitErr := WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3); waitErr != nil {
+		cblogger.Error(waitErr)
+		return irs.DiskInfo{}, waitErr
+	}
 
 	// attach가 끝나면 disk정보 return
 	diskInfo, errDiskInfo := DiskHandler.GetDisk(diskIID)
@@ -359,7 +375,11 @@ func (DiskHandler *GCPDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.IID) 
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3)
+	// use the wait result: it used to be ignored, so a timeout or a failed operation was reported as success
+	if waitErr := WaitOperationComplete(DiskHandler.Client, projectID, region, zone, op.Name, 3); waitErr != nil {
+		cblogger.Error(waitErr)
+		return false, waitErr
+	}
 
 	return true, nil
 }
@@ -399,7 +419,7 @@ func convertGCPStatusToDiskStatus(status string, users []string) (irs.DiskStatus
 	} else if status == GCPDiskFailed {
 		returnStatus = irs.DiskError
 	} else if status == GCPDiskReady {
-		if users != nil {
+		if len(users) > 0 {
 			returnStatus = irs.DiskAttached
 		} else {
 			returnStatus = irs.DiskAvailable
@@ -425,7 +445,7 @@ func convertDiskInfo(diskResp *compute.Disk) (irs.DiskInfo, error) {
 	}
 
 	// Users : the users of the disk (attached instances)
-	if diskResp.Users != nil {
+	if len(diskResp.Users) > 0 {
 		arrUsers := strings.Split(diskResp.Users[0], "/")
 		ownerVM := arrUsers[len(arrUsers)-1]
 		diskInfo.OwnerVM = irs.IID{NameId: ownerVM, SystemId: ownerVM}

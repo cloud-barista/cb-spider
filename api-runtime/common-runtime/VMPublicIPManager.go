@@ -74,6 +74,9 @@ func buildAssociateArgs(connectionName string, vmName string, nicSystemId string
 func AssignVMDefaultPublicIP(connectionName string, vmName string) (*cres.PublicIPInfo, error) {
 	cblog.Info("call AssignVMDefaultPublicIP()")
 
+	vmPublicIPSPLock.Lock(connectionName, vmName)
+	defer vmPublicIPSPLock.Unlock(connectionName, vmName)
+
 	vmInfo, err := GetVM(connectionName, VM, vmName)
 	if err != nil {
 		cblog.Error(err)
@@ -95,7 +98,8 @@ func AssignVMDefaultPublicIP(connectionName string, vmName string) (*cres.Public
 
 	publicIPName := defaultPublicIPName(vmName)
 
-	if _, err := CreatePublicIP(connectionName, PUBLICIP, cres.PublicIPInfo{IId: cres.IID{NameId: publicIPName}}, ""); err != nil {
+	// Created internally by Spider: record the owner VM so that DeleteVM deletes it with the VM.
+	if _, err := createPublicIP(connectionName, PUBLICIP, cres.PublicIPInfo{IId: cres.IID{NameId: publicIPName}}, "", vmName); err != nil {
 		cblog.Error(err)
 		return nil, err
 	}
@@ -152,6 +156,9 @@ func waitUntilVMPublicIPVisible(connectionName string, vmName string) {
 func UnassignVMDefaultPublicIP(connectionName string, vmName string) (bool, error) {
 	cblog.Info("call UnassignVMDefaultPublicIP()")
 
+	vmPublicIPSPLock.Lock(connectionName, vmName)
+	defer vmPublicIPSPLock.Unlock(connectionName, vmName)
+
 	vmInfo, err := GetVM(connectionName, VM, vmName)
 	if err != nil {
 		cblog.Error(err)
@@ -164,9 +171,13 @@ func UnassignVMDefaultPublicIP(connectionName string, vmName string) (bool, erro
 	}
 
 	// (1) Assigned via AssignVMDefaultPublicIP - deterministic name.
+	// Only a PublicIP Spider created for this VM is deleted here; a user-created PublicIP that
+	// happens to have the same name falls through to (2) and is left to the user.
 	publicIPName := defaultPublicIPName(vmName)
-	if _, err := DisassociatePublicIP(connectionName, publicIPName); err == nil {
-		return deletePublicIPWithRetry(connectionName, publicIPName)
+	if isUnassignableDefaultPublicIP(connectionName, vmName, publicIPName) {
+		if _, err := DisassociatePublicIP(connectionName, publicIPName); err == nil {
+			return deletePublicIPWithRetry(connectionName, publicIPName)
+		}
 	}
 
 	// (2) Tracked by cb-spider under some other name - it's the user's own
@@ -270,6 +281,9 @@ func removeNativeDefaultPublicIP(connectionName string, vmName string) (bool, er
 func AttachVMPublicIP(connectionName string, vmName string, publicIPName string) (*cres.PublicIPInfo, error) {
 	cblog.Info("call AttachVMPublicIP()")
 
+	vmPublicIPSPLock.Lock(connectionName, vmName)
+	defer vmPublicIPSPLock.Unlock(connectionName, vmName)
+
 	vmInfo, err := GetVM(connectionName, VM, vmName)
 	if err != nil {
 		cblog.Error(err)
@@ -298,6 +312,9 @@ func AttachVMPublicIP(connectionName string, vmName string, publicIPName string)
 func DetachVMPublicIP(connectionName string, vmName string, publicIPName string) (bool, error) {
 	cblog.Info("call DetachVMPublicIP()")
 
+	vmPublicIPSPLock.Lock(connectionName, vmName)
+	defer vmPublicIPSPLock.Unlock(connectionName, vmName)
+
 	vmInfo, err := GetVM(connectionName, VM, vmName)
 	if err != nil {
 		cblog.Error(err)
@@ -310,4 +327,36 @@ func DetachVMPublicIP(connectionName string, vmName string, publicIPName string)
 	}
 
 	return DisassociatePublicIP(connectionName, publicIPName)
+}
+
+// isUnassignableDefaultPublicIP reports whether publicIPName is the default PublicIP Spider created
+// internally for vmName (recorded owner VM). A record without an owner VM is user-managed, even with
+// the default name: this includes records created by AssignVMDefaultPublicIP before the owner VM was
+// recorded, which are then detached with DetachVMPublicIP and deleted with DeletePublicIP.
+func isUnassignableDefaultPublicIP(connectionName string, vmName string, publicIPName string) bool {
+	var info PublicIPIIDInfo
+	if err := infostore.GetByConditions(&info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, publicIPName); err != nil {
+		return false
+	}
+	return info.OwnerVMName == vmName
+}
+
+// deleteAutoCreatedPublicIPs deletes the PublicIPs Spider created internally for vmName
+// (AssignVMDefaultPublicIP). User-created PublicIPs (no owner VM) are left to the user.
+// It is called after the VM is deleted; a failure is logged and the PublicIP stays registered,
+// so the user can still delete it through the PublicIP API.
+func deleteAutoCreatedPublicIPs(connectionName string, vmName string) {
+	var iidInfoList []*PublicIPIIDInfo
+	err := infostore.ListByConditions(&iidInfoList, CONNECTION_NAME_COLUMN, connectionName, OWNER_VM_NAME_COLUMN, vmName)
+	if err != nil {
+		cblog.Error(err)
+		return
+	}
+	for _, iidInfo := range iidInfoList {
+		if _, err := deletePublicIPWithRetry(connectionName, iidInfo.NameId); err != nil {
+			cblog.Errorf("failed to delete PublicIP '%s' auto-created for deleted VM '%s': %v", iidInfo.NameId, vmName, err)
+		} else {
+			cblog.Infof("deleted PublicIP '%s' auto-created for deleted VM '%s'", iidInfo.NameId, vmName)
+		}
+	}
 }

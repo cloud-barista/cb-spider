@@ -5715,6 +5715,81 @@ paths:
       summary: List All MyImage Info
       tags:
       - '[MyImage Management]'
+  /allnic:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a comprehensive list of all NICs associated with a specific
+        connection, <br> including those mapped between CB-Spider and the CSP, <br>
+        only registered in CB-Spider's metadata, <br> and only existing in the CSP.
+      operationId: list-all-nic
+      parameters:
+      - description: The name of the Connection to list NICs for
+        in: query
+        name: ConnectionName
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of all NICs within the specified connection, including
+            NICs in CB-Spider only, CSP only, and mapped between both.
+          schema:
+            $ref: '#/definitions/spider.AllResourceListResponse'
+        "400":
+          description: Bad Request, possibly due to invalid query parameter
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "404":
+          description: Resource Not Found
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: List All NICs in a Connection
+      tags:
+      - '[NIC Management]'
+  /allnicinfo:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a comprehensive list of all NIC information associated
+        with a specific connection, <br> including those mapped between CB-Spider
+        and the CSP, <br> only registered in CB-Spider's metadata, <br> and only existing
+        in the CSP.
+      operationId: list-all-nic-info
+      parameters:
+      - description: The name of the Connection to list NIC information for
+        in: query
+        name: ConnectionName
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of all NIC information within the specified connection,
+            including NICs in CB-Spider only, CSP only, and mapped between both.
+          schema:
+            $ref: '#/definitions/spider.AllResourceInfoListResponse'
+        "400":
+          description: Bad Request, possibly due to invalid query parameter
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "404":
+          description: Resource Not Found
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: List All NIC Info
+      tags:
+      - '[NIC Management]'
   /allnlb:
     get:
       consumes:
@@ -5793,6 +5868,82 @@ paths:
       summary: List All NLB Info
       tags:
       - '[NLB Management]'
+  /allpublicip:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a comprehensive list of all PublicIPs associated with
+        a specific connection, <br> including those mapped between CB-Spider and the
+        CSP, <br> only registered in CB-Spider's metadata, <br> and only existing
+        in the CSP.
+      operationId: list-all-publicip
+      parameters:
+      - description: The name of the Connection to list PublicIPs for
+        in: query
+        name: ConnectionName
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of all PublicIPs within the specified connection, including
+            PublicIPs in CB-Spider only, CSP only, and mapped between both.
+          schema:
+            $ref: '#/definitions/spider.AllResourceListResponse'
+        "400":
+          description: Bad Request, possibly due to invalid query parameter
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "404":
+          description: Resource Not Found
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: List All PublicIPs in a Connection
+      tags:
+      - '[PublicIP Management]'
+  /allpublicipinfo:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a comprehensive list of all PublicIP information associated
+        with a specific connection, <br> including those mapped between CB-Spider
+        and the CSP, <br> only registered in CB-Spider's metadata, <br> and only existing
+        in the CSP.
+      operationId: list-all-publicip-info
+      parameters:
+      - description: The name of the Connection to list PublicIP information for
+        in: query
+        name: ConnectionName
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of all PublicIP information within the specified connection,
+            including PublicIPs in CB-Spider only, CSP only, and mapped between both.
+          schema:
+            $ref: '#/definitions/spider.AllResourceInfoListResponse'
+        "400":
+          description: Bad Request, possibly due to invalid query parameter
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "404":
+          description: Resource Not Found
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: List All PublicIP Info
+      tags:
+      - '[PublicIP Management]'
   /allrdbms:
     get:
       consumes:
@@ -7975,6 +8126,47 @@ paths:
       summary: Delete CSP MyImage
       tags:
       - '[MyImage Management]'
+  /cspnic/{Id}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete a specified CSP NIC that is not managed by CB-Spider.
+      operationId: delete-csp-nic
+      parameters:
+      - description: Request body for deleting a CSP NIC
+        in: body
+        name: ConnectionRequest
+        required: true
+        schema:
+          $ref: '#/definitions/spider.ConnectionRequest'
+      - description: The CSP NIC ID to delete
+        in: path
+        name: Id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Result of the delete operation
+          schema:
+            $ref: '#/definitions/spider.BooleanInfo'
+        "400":
+          description: Bad Request, possibly due to invalid JSON structure or missing
+            fields
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "404":
+          description: Resource Not Found
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: Delete CSP NIC
+      tags:
+      - '[NIC Management]'
   /cspnlb/{Id}:
     delete:
       consumes:
@@ -8016,6 +8208,47 @@ paths:
       summary: Delete CSP NLB
       tags:
       - '[NLB Management]'
+  /csppublicip/{Id}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete a specified CSP PublicIP that is not managed by CB-Spider.
+      operationId: delete-csp-publicip
+      parameters:
+      - description: Request body for deleting a CSP PublicIP
+        in: body
+        name: ConnectionRequest
+        required: true
+        schema:
+          $ref: '#/definitions/spider.ConnectionRequest'
+      - description: The CSP PublicIP ID to delete
+        in: path
+        name: Id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Result of the delete operation
+          schema:
+            $ref: '#/definitions/spider.BooleanInfo'
+        "400":
+          description: Bad Request, possibly due to invalid JSON structure or missing
+            fields
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "404":
+          description: Resource Not Found
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: Delete CSP PublicIP
+      tags:
+      - '[PublicIP Management]'
   /csprdbms/{Id}:
     delete:
       consumes:

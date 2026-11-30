@@ -101,6 +101,10 @@ func EnableStorageDriver(connectionName string, clusterName string, kind string,
 	clusterSPLock.Lock(connectionName, clusterName)
 	defer clusterSPLock.Unlock(connectionName, clusterName)
 
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
+		return cres.StorageDriverInfo{}, err
+	}
+
 	info, err := handler.EnableStorageDriver(clusterDriverIID, driverKind, strings.TrimSpace(version))
 	if err != nil {
 		cblog.Error(err)
@@ -125,6 +129,10 @@ func DisableStorageDriver(connectionName string, clusterName string, kind string
 
 	clusterSPLock.Lock(connectionName, clusterName)
 	defer clusterSPLock.Unlock(connectionName, clusterName)
+
+	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
+		return false, err
+	}
 
 	result, err := handler.DisableStorageDriver(clusterDriverIID, driverKind)
 	if err != nil {

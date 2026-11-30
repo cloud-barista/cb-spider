@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/awserr"
@@ -196,8 +197,10 @@ func (DiskHandler *AwsDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, error
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	diskInfo, _ := DiskHandler.convertVolumeInfoToDiskInfo(result.Volumes[0])
-	return diskInfo, nil
+	if len(result.Volumes) == 0 {
+		return irs.DiskInfo{}, fmt.Errorf("Disk(%s) Not Found", diskIID.SystemId)
+	}
+	return DiskHandler.convertVolumeInfoToDiskInfo(result.Volumes[0])
 }
 
 /*
@@ -466,12 +469,46 @@ func (DiskHandler *AwsDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.IID) 
 
 	cblogger.Debug(result)
 
-	err = WaitUntilVolumeInUse(DiskHandler.Client, diskIID.SystemId)
+	// DetachVolume is async ('detaching'). It used to wait for 'in-use', which returns at once, so the
+	// disk still read as Attached right after the response (verified on AWS).
+	// Wait until this VM's attachment is gone (not 'available', which a multi-attach volume may never reach).
+	err = waitUntilVolumeDetachedFrom(DiskHandler.Client, diskIID.SystemId, ownerVM.SystemId)
 	if err != nil {
 		return false, err
 	}
 
 	return true, nil
+}
+
+// waitUntilVolumeDetachedFrom waits (up to 5 minutes) until the volume has no attachment to the instance.
+func waitUntilVolumeDetachedFrom(svc *ec2.EC2, volumeID string, instanceID string) error {
+	const interval = 3 * time.Second
+	const timeout = 5 * time.Minute
+	input := &ec2.DescribeVolumesInput{VolumeIds: []*string{aws.String(volumeID)}}
+	lastState := ""
+	for deadline := time.Now().Add(timeout); ; {
+		out, err := svc.DescribeVolumes(input)
+		if err != nil {
+			return fmt.Errorf("failed to describe the volume %s while waiting for the detach: %v", volumeID, err)
+		}
+		if len(out.Volumes) == 0 {
+			return fmt.Errorf("the volume %s was not found while waiting for the detach", volumeID)
+		}
+		attached := false
+		for _, a := range out.Volumes[0].Attachments {
+			if a.InstanceId != nil && (instanceID == "" || *a.InstanceId == instanceID) {
+				attached = true
+				lastState = aws.StringValue(a.State)
+			}
+		}
+		if !attached {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the volume %s was not detached from %s within %v (last state: %s)", volumeID, instanceID, timeout, lastState)
+		}
+		time.Sleep(interval)
+	}
 }
 
 /*

@@ -212,10 +212,13 @@ func extractAlibabaPublicIPInfo(eip vpc.EipAddress) irs.PublicIPInfo {
 
 	// Fix 2: Map all known Alibaba EIP statuses
 	var status irs.PublicIPStatus
+	// a transitional status keeps the previous status: Associating is not associated yet, and
+	// Unassociating is still associated (they used to read as already done, so the next
+	// Disassociate/Delete was rejected by Alibaba with IncorrectEipStatus)
 	switch eip.Status {
-	case "InUse", "Associating", "Binding":
+	case "InUse", "Unassociating", "Unbinding":
 		status = irs.PublicIPAssociated
-	case "Unassociating", "Unbinding", "Deleting", "Available":
+	case "Associating", "Binding", "Deleting", "Available":
 		status = irs.PublicIPAvailable
 	default:
 		status = irs.PublicIPAvailable
@@ -297,6 +300,14 @@ func (h *AlibabaPublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID ir
 	}
 	LoggingInfo(hiscallInfo, start)
 
+	// AssociateEipAddress is async (Associating -> InUse): wait, so that a Disassociate/Delete right
+	// after the response is not rejected with IncorrectEipStatus (verified on Alibaba)
+	if err := h.waitEipStatus(info.IId.SystemId, "InUse"); err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return irs.PublicIPInfo{}, err
+	}
+
 	return h.GetPublicIP(publicIPIID)
 }
 
@@ -334,7 +345,42 @@ func (h *AlibabaPublicIPHandler) DisassociatePublicIP(publicIPIID irs.IID) (bool
 	}
 	LoggingInfo(hiscallInfo, start)
 
+	// UnassociateEipAddress is async (Unassociating -> Available): wait, so that a Delete or a new
+	// Associate right after the response is not rejected
+	if err := h.waitEipStatus(info.IId.SystemId, "Available"); err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
+
 	return true, nil
+}
+
+// waitEipStatus waits (up to 2 minutes) until the EIP has the Alibaba status; it returns an error on timeout.
+func (h *AlibabaPublicIPHandler) waitEipStatus(allocationId string, status string) error {
+	const interval = 2 * time.Second
+	const timeout = 2 * time.Minute
+	lastStatus := ""
+	for deadline := time.Now().Add(timeout); ; {
+		req := vpc.CreateDescribeEipAddressesRequest()
+		req.RegionId = h.Region.Region
+		req.AllocationId = allocationId
+		resp, err := h.VpcClient.DescribeEipAddresses(req)
+		if err != nil {
+			return fmt.Errorf("failed to get the PublicIP [%s] while waiting for '%s': %v", allocationId, status, err)
+		}
+		if len(resp.EipAddresses.EipAddress) == 0 {
+			return fmt.Errorf("the PublicIP [%s] was not found while waiting for '%s'", allocationId, status)
+		}
+		lastStatus = resp.EipAddresses.EipAddress[0].Status
+		if lastStatus == status {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the PublicIP [%s] did not become '%s' within %v (last status: %s)", allocationId, status, timeout, lastStatus)
+		}
+		time.Sleep(interval)
+	}
 }
 
 // RemoveDefaultPublicIP removes the CSP-native auto-assigned (non-EIP) public

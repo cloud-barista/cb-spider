@@ -13,6 +13,7 @@ import (
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -89,6 +90,36 @@ func (diskHandler *IbmDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.Dis
 	}
 
 	LoggingInfo(hiscallInfo, start)
+
+	// CreateVolume returns while the volume is still 'pending'; wait until it can be used
+	// (e.g. a VM created right after with this disk failed with "volume not in available ... state").
+	// Waits up to 10 minutes and returns an error on timeout.
+	if createdDisk.ID != nil {
+		volumeReady := false
+		for i := 0; i < 300 && !volumeReady; i++ {
+			vol, _, getErr := diskHandler.VpcService.GetVolumeWithContext(diskHandler.Ctx, &vpcv1.GetVolumeOptions{ID: createdDisk.ID})
+			if getErr == nil && vol.Status != nil {
+				if *vol.Status == vpcv1.VolumeStatusAvailableConst {
+					createdDisk = vol
+					volumeReady = true
+					break
+				}
+				if *vol.Status == vpcv1.VolumeStatusFailedConst {
+					createErr := fmt.Errorf("Failed to Create Disk. the volume status is '%s'", *vol.Status)
+					cblogger.Error(createErr.Error())
+					LoggingError(hiscallInfo, createErr)
+					return irs.DiskInfo{}, createErr
+				}
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if !volumeReady {
+			createErr := fmt.Errorf("Failed to Create Disk. the volume [%s] did not become available within 10 minutes", *createdDisk.ID)
+			cblogger.Error(createErr.Error())
+			LoggingError(hiscallInfo, createErr)
+			return irs.DiskInfo{}, createErr
+		}
+	}
 
 	return *diskHandler.ToIRSDisk(createdDisk), nil
 }
@@ -208,20 +239,56 @@ func (diskHandler *IbmDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.IID) 
 
 	targetVolumeSystemId, getDiskSystemIdErr := getDiskSystemId(diskHandler.VpcService, diskHandler.Ctx, diskIID)
 	if getDiskSystemIdErr != nil {
-		attachErr := errors.New(fmt.Sprintf("Failed to Attach Disk. err = %s", getInstanceError.Error()))
+		attachErr := errors.New(fmt.Sprintf("Failed to Attach Disk. err = %s", getDiskSystemIdErr.Error()))
 		cblogger.Error(attachErr.Error())
 		LoggingError(hiscallInfo, attachErr)
 		return irs.DiskInfo{}, attachErr
 	}
+
+	// serialize attach/detach of this volume (see lockVolumeAttachOps)
+	unlockVolume := lockVolumeAttachOps(targetVolumeSystemId)
+	defer unlockVolume()
 
 	createInstanceVolumeAttachmentOptions := &vpcv1.CreateInstanceVolumeAttachmentOptions{}
 	createInstanceVolumeAttachmentOptions.SetInstanceID(*instance.ID)
 	createInstanceVolumeAttachmentOptions.SetVolume(&vpcv1.VolumeAttachmentPrototypeVolumeVolumeIdentityVolumeIdentityByID{ID: &targetVolumeSystemId})
 	createInstanceVolumeAttachmentOptions.SetDeleteVolumeOnInstanceDelete(false)
 
-	_, _, attachDiskErr := diskHandler.VpcService.CreateInstanceVolumeAttachmentWithContext(diskHandler.Ctx, createInstanceVolumeAttachmentOptions)
+	attachment, _, attachDiskErr := diskHandler.VpcService.CreateInstanceVolumeAttachmentWithContext(diskHandler.Ctx, createInstanceVolumeAttachmentOptions)
 	if attachDiskErr != nil {
 		attachErr := errors.New(fmt.Sprintf("Failed to Attach Disk. err = %s", attachDiskErr.Error()))
+		cblogger.Error(attachErr.Error())
+		LoggingError(hiscallInfo, attachErr)
+		return irs.DiskInfo{}, attachErr
+	}
+
+	// The attachment is created as 'attaching' and may still fail (e.g. two VMs attaching the same disk
+	// at once were both accepted; verified on IBM). Wait until it is 'attached'.
+	if attachment == nil || attachment.ID == nil {
+		attachErr := errors.New("Failed to Attach Disk. err = no volume attachment returned")
+		cblogger.Error(attachErr.Error())
+		LoggingError(hiscallInfo, attachErr)
+		return irs.DiskInfo{}, attachErr
+	}
+	if waitErr := diskHandler.waitVolumeAttachment(*instance.ID, *attachment.ID, true); waitErr != nil {
+		attachErr := errors.New(fmt.Sprintf("Failed to Attach Disk. err = %s", waitErr.Error()))
+		cblogger.Error(attachErr.Error())
+		LoggingError(hiscallInfo, attachErr)
+		return irs.DiskInfo{}, attachErr
+	}
+	// IBM accepts two VMs attaching the same disk at once: both attachments become 'attached' while the
+	// volume lists none and reads as available (verified on IBM). Keep the attachment only if the volume
+	// shows it as its sole attachment; otherwise remove it and fail.
+	if soleErr := diskHandler.checkSoleVolumeAttachment(targetVolumeSystemId, *attachment.ID); soleErr != nil {
+		delOpts := &vpcv1.DeleteInstanceVolumeAttachmentOptions{}
+		delOpts.SetInstanceID(*instance.ID)
+		delOpts.SetID(*attachment.ID)
+		if _, delErr := diskHandler.VpcService.DeleteInstanceVolumeAttachmentWithContext(diskHandler.Ctx, delOpts); delErr != nil {
+			soleErr = fmt.Errorf("%v; removing this attachment also failed: %v", soleErr, delErr)
+		} else if wErr := diskHandler.waitVolumeAttachment(*instance.ID, *attachment.ID, false); wErr != nil {
+			soleErr = fmt.Errorf("%v; removing this attachment did not finish: %v", soleErr, wErr)
+		}
+		attachErr := errors.New(fmt.Sprintf("Failed to Attach Disk. err = %s", soleErr.Error()))
 		cblogger.Error(attachErr.Error())
 		LoggingError(hiscallInfo, attachErr)
 		return irs.DiskInfo{}, attachErr
@@ -258,6 +325,10 @@ func (diskHandler *IbmDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.IID) 
 		return false, detachErr
 	}
 
+	// serialize attach/detach of this volume (see lockVolumeAttachOps)
+	unlockVolume := lockVolumeAttachOps(targetVolumeSystemId)
+	defer unlockVolume()
+
 	listInstanceVolumeAttachmentsOptions := &vpcv1.ListInstanceVolumeAttachmentsOptions{}
 	listInstanceVolumeAttachmentsOptions.SetInstanceID(*instance.ID)
 	volumeAttachments, _, listVolumeAttachmentsErr := diskHandler.VpcService.ListInstanceVolumeAttachmentsWithContext(diskHandler.Ctx, listInstanceVolumeAttachmentsOptions)
@@ -293,8 +364,91 @@ func (diskHandler *IbmDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.IID) 
 		LoggingError(hiscallInfo, detachErr)
 		return false, detachErr
 	}
+	// the attachment is removed asynchronously ('detaching'); wait until it is gone, so the disk is
+	// 'Available' right after the response
+	if waitErr := diskHandler.waitVolumeAttachment(*instance.ID, targetVolumeAttachmentId, false); waitErr != nil {
+		detachErr := errors.New(fmt.Sprintf("Failed to Detach Disk. err = %s", waitErr.Error()))
+		cblogger.Error(detachErr.Error())
+		LoggingError(hiscallInfo, detachErr)
+		return false, detachErr
+	}
 	LoggingInfo(hiscallInfo, start)
 	return true, nil
+}
+
+// checkSoleVolumeAttachment waits (up to 30 seconds) until the volume lists the attachment as its only
+// attachment. It returns an error if the volume lists another attachment or never lists this one.
+// volumeAttachOpLocks holds one mutex per volume ID for attach/detach.
+var volumeAttachOpLocks sync.Map // volume ID -> *sync.Mutex
+
+// lockVolumeAttachOps serializes attach/detach of one volume in this process and returns the unlock func.
+// IBM accepts two VMs attaching the same volume at the same time; the volume then lists no attachment,
+// so neither request can tell which one should stay and both are rolled back (observed). Serialized,
+// the second request sees the first attachment and IBM rejects it, so exactly one attach succeeds.
+func lockVolumeAttachOps(volumeID string) func() {
+	m, _ := volumeAttachOpLocks.LoadOrStore(volumeID, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+func (diskHandler *IbmDiskHandler) checkSoleVolumeAttachment(volumeID, attachmentID string) error {
+	const interval = 3 * time.Second
+	const timeout = 30 * time.Second
+	opts := &vpcv1.GetVolumeOptions{}
+	opts.SetID(volumeID)
+	for deadline := time.Now().Add(timeout); ; {
+		vol, _, err := diskHandler.VpcService.GetVolumeWithContext(diskHandler.Ctx, opts)
+		if err != nil {
+			return fmt.Errorf("failed to get the volume %s to check its attachments: %v", volumeID, err)
+		}
+		for _, va := range vol.VolumeAttachments {
+			if va.ID != nil && *va.ID != attachmentID {
+				return fmt.Errorf("the disk %s is attached to another VM (concurrent attach)", volumeID)
+			}
+		}
+		if len(vol.VolumeAttachments) == 1 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the disk %s does not show the attachment %s after %v (concurrent attach to another VM?)", volumeID, attachmentID, timeout)
+		}
+		time.Sleep(interval)
+	}
+}
+
+// waitVolumeAttachment waits until the volume attachment is 'attached' (attach=true) or removed
+// (attach=false). It returns an error if an awaited attachment disappears or on timeout (5 minutes).
+func (diskHandler *IbmDiskHandler) waitVolumeAttachment(instanceID, attachmentID string, attach bool) error {
+	const interval = 3 * time.Second
+	const timeout = 5 * time.Minute
+	opts := &vpcv1.GetInstanceVolumeAttachmentOptions{}
+	opts.SetInstanceID(instanceID)
+	opts.SetID(attachmentID)
+	lastStatus := ""
+	for deadline := time.Now().Add(timeout); ; {
+		va, resp, err := diskHandler.VpcService.GetInstanceVolumeAttachmentWithContext(diskHandler.Ctx, opts)
+		if err != nil {
+			if resp != nil && resp.StatusCode == 404 {
+				if attach {
+					return fmt.Errorf("the volume attachment %s was removed before it became attached (is the disk being attached to another VM?)", attachmentID)
+				}
+				return nil
+			}
+			return fmt.Errorf("failed to get the volume attachment %s: %v", attachmentID, err)
+		}
+		if va != nil && va.Status != nil {
+			lastStatus = *va.Status
+			if attach && lastStatus == vpcv1.VolumeAttachmentStatusAttachedConst {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the volume attachment %s did not become %s within %v (last status: %s)",
+				attachmentID, map[bool]string{true: "attached", false: "removed"}[attach], timeout, lastStatus)
+		}
+		time.Sleep(interval)
+	}
 }
 
 func (diskHandler *IbmDiskHandler) ToIRSDisk(disk *vpcv1.Volume) *irs.DiskInfo {
@@ -450,7 +604,11 @@ func getDiskStatus(status string) irs.DiskStatus {
 	switch status {
 	case "available":
 		return irs.DiskAvailable
-	case "failed", "unusable", "updating":
+	case "updating":
+		// transitional (e.g. capacity expansion in progress), not an error. This function is used only for
+		// unattached disks (attached ones are reported as Attached), so the disk stays usable as Available.
+		return irs.DiskAvailable
+	case "failed", "unusable":
 		return irs.DiskError
 	case "pending":
 		return irs.DiskCreating

@@ -211,9 +211,10 @@ func RegisterSecurity(connectionName string, vpcUserID string, userIID cres.IID)
 		return nil, err
 	}
 
+	// VPC is only referenced (not modified) here: RLock is enough; SG name is guarded by sgSPLock.
 	if vpcUserID != "" {
-		vpcSPLock.Lock(connectionName, vpcUserID)
-		defer vpcSPLock.Unlock(connectionName, vpcUserID)
+		vpcSPLock.RLock(connectionName, vpcUserID)
+		defer vpcSPLock.RUnlock(connectionName, vpcUserID)
 	}
 	sgSPLock.Lock(connectionName, userIID.NameId)
 	defer sgSPLock.Unlock(connectionName, userIID.NameId)
@@ -352,8 +353,9 @@ func CreateSecurity(connectionName string, rsType string, reqInfo cres.SecurityR
 	   }
 	*/
 
-	vpcSPLock.Lock(connectionName, reqInfo.VpcIID.NameId)
-	defer vpcSPLock.Unlock(connectionName, reqInfo.VpcIID.NameId)
+	// VPC is only referenced (not modified) here: RLock is enough; SG name is guarded by sgSPLock below.
+	vpcSPLock.RLock(connectionName, reqInfo.VpcIID.NameId)
+	defer vpcSPLock.RUnlock(connectionName, reqInfo.VpcIID.NameId)
 
 	//+++++++++++++++++++++++++++++++++++++++++++
 	// set VPC's SystemId
@@ -702,10 +704,12 @@ func ListVpcSecurity(connectionName, rsType, vpcName string) ([]*cres.SecurityIn
 	// (2) Get Security Group list with iidInfoList
 	infoList := []*cres.SecurityInfo{}
 	for _, iidInfo := range iidInfoList {
+		// Lock only around this SG's CSP call (like ListSecurity): deferring inside the loop
+		// would hold every SG's read lock until return, in metadb order, which can deadlock
+		// with a request read-locking the same SGs in another order while writers are queued.
 		sgSPLock.RLock(connectionName, iidInfo.NameId)
-		defer sgSPLock.RUnlock(connectionName, iidInfo.NameId)
-
 		info, err := handler.GetSecurity(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
+		sgSPLock.RUnlock(connectionName, iidInfo.NameId)
 
 		if err != nil {
 			if checkNotFoundError(err) {
@@ -1104,6 +1108,12 @@ func DeleteSecurity(connectionName string, rsType string, nameID string, force s
 
 	sgSPLock.Lock(connectionName, nameID)
 	defer sgSPLock.Unlock(connectionName, nameID)
+
+	// reject while a VM being created refers to it (see InUseRegistry.go)
+	if err := checkNotInUse(connectionName, inUseSG, nameID, nameID); err != nil {
+		cblog.Error(err)
+		return false, err
+	}
 
 	// (1) get spiderIID for creating driverIID
 	var iidInfo SGIIDInfo

@@ -798,9 +798,41 @@ func (handler *IbmRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) {
 		LoggingError(hiscallInfo, err)
 		return false, err
 	}
+
+	// The Resource Controller deletes asynchronously. Wait until the instance is removed,
+	// so the caller does not drop the metadata (and the user does not delete the VPC/subnet
+	// it uses) while the instance still exists. On a timeout an error is returned, so the
+	// metadata is kept and the deletion can be checked later.
+	if err := handler.waitForResourceInstanceRemoved(rdbmsIID.SystemId, 30*time.Minute); err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
 	calllogger.Info(call.String(hiscallInfo))
 
 	return true, nil
+}
+
+// waitForResourceInstanceRemoved polls until the resource instance is gone (404/410) or in a
+// removed state ("removed" / "pending_reclamation").
+func (handler *IbmRDBMSHandler) waitForResourceInstanceRemoved(instanceId string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		result, resp, err := handler.ResourceController.GetResourceInstance(&resourcecontrollerv2.GetResourceInstanceOptions{ID: &instanceId})
+		if err != nil {
+			if resp != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone) {
+				return nil
+			}
+			cblogger.Warnf("[IBM] GetResourceInstance(%s) failed while waiting for deletion: %v; retrying", instanceId, err)
+		} else if result != nil && result.State != nil {
+			if isIBMInstanceRemovedState(*result.State) {
+				return nil
+			}
+			cblogger.Infof("[IBM] RDBMS %s state while waiting for deletion: %s", instanceId, *result.State)
+		}
+		time.Sleep(15 * time.Second)
+	}
+	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be removed", timeout, instanceId)
 }
 
 // ===== Helper Functions =====

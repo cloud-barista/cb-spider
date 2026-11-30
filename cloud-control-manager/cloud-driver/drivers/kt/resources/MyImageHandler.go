@@ -75,6 +75,10 @@ func (myImageHandler *KTVpcMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyImag
 
 	newImageIID := irs.IID{SystemId: volumeImage.ImageID}
 
+
+	// Note: the image is uploaded from the boot volume, so it carries no source VM info, and KT rejects
+	// recording it afterwards (Glance image PATCH: 400, image tag PUT: 500; tested 2026-11-28).
+	// So the source VM is only known in this response (filled below from the request).
 	myImageInfo, err := myImageHandler.GetMyImage(newImageIID)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get New Image Info. [%v]", err.Error())
@@ -415,3 +419,4 @@ func (myImageHandler *KTVpcMyImageHandler) ListIID() ([]*irs.IID, error) {
     }
     return iidList, nil
 }
+

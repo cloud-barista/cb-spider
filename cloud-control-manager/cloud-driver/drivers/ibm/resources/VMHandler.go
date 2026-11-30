@@ -1182,7 +1182,7 @@ type vmNetworkInfo struct {
 
 // getBootVolumeInfo fetches the boot volume once; size, profile and OS are all read from it.
 func (vmHandler *IbmVMHandler) getBootVolumeInfo(instance vpcv1.Instance) *vpcv1.Volume {
-	if instance.BootVolumeAttachment == nil || instance.BootVolumeAttachment.Volume.ID == nil {
+	if instance.BootVolumeAttachment == nil || instance.BootVolumeAttachment.Volume == nil || instance.BootVolumeAttachment.Volume.ID == nil {
 		return nil
 	}
 	rawVolume, err := getRawVolume(irs.IID{SystemId: *instance.BootVolumeAttachment.Volume.ID}, vmHandler.VpcService, vmHandler.Ctx)
@@ -1333,11 +1333,23 @@ func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) vmNetwork
 }
 
 func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, error) {
+	// Volume is absent until the volume is provisioned (e.g. a pending instance or a new attachment)
+	bootVolumeID := ""
+	if instance.BootVolumeAttachment != nil && instance.BootVolumeAttachment.Volume != nil && instance.BootVolumeAttachment.Volume.ID != nil {
+		bootVolumeID = *instance.BootVolumeAttachment.Volume.ID
+	}
 	var dataDiskIIDs []irs.IID
 	for _, rawDataDisk := range instance.VolumeAttachments {
-		if *rawDataDisk.Volume.ID != *instance.BootVolumeAttachment.Volume.ID {
+		if rawDataDisk.Volume == nil || rawDataDisk.Volume.ID == nil {
+			continue
+		}
+		if *rawDataDisk.Volume.ID != bootVolumeID {
+			name := ""
+			if rawDataDisk.Volume.Name != nil {
+				name = *rawDataDisk.Volume.Name
+			}
 			dataDiskIIDs = append(dataDiskIIDs, irs.IID{
-				NameId:   *rawDataDisk.Volume.Name,
+				NameId:   name,
 				SystemId: *rawDataDisk.Volume.ID,
 			})
 		}
@@ -1360,10 +1372,6 @@ func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, e
 		SubnetIID: irs.IID{
 			NameId:   *instance.PrimaryNetworkInterface.Subnet.Name,
 			SystemId: *instance.PrimaryNetworkInterface.Subnet.ID,
-		},
-		ImageIId: irs.IID{
-			NameId:   *instance.Image.Name,
-			SystemId: *instance.Image.ID,
 		},
 		PrivateIP:      *instance.PrimaryNetworkInterface.PrimaryIP.Address,
 		VMUserId:       CBDefaultVmUserName,
@@ -1418,8 +1426,15 @@ func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, e
 	}
 
 	vmInfo.RootDiskType = "general-purpose"
-	if instance.BootVolumeAttachment != nil && instance.BootVolumeAttachment.Volume.ID != nil {
-		vmInfo.VMBootDisk = *instance.BootVolumeAttachment.Volume.ID
+	if bootVolumeID != "" {
+		vmInfo.VMBootDisk = bootVolumeID
+	}
+	// Image is absent for an instance not provisioned from an image (e.g. booted from a volume)
+	if instance.Image != nil && instance.Image.ID != nil {
+		vmInfo.ImageIId = irs.IID{NameId: *instance.Image.ID, SystemId: *instance.Image.ID}
+		if instance.Image.Name != nil {
+			vmInfo.ImageIId.NameId = *instance.Image.Name
+		}
 	}
 	if bootVolume != nil {
 		if bootVolume.Capacity != nil {

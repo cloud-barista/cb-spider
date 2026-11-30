@@ -48,8 +48,10 @@ func CreateFileSystem(connectionName string, reqInfo cres.FileSystemInfo) (*cres
 		return nil, err
 	}
 
-	vpcSPLock.RLock(connectionName, reqInfo.VpcIID.NameId)
-	defer vpcSPLock.RUnlock(connectionName, reqInfo.VpcIID.NameId)
+	// referenced VPC is read-locked only while resolving IIDs (released before CSP call)
+	var refLocks refRLocks
+	defer refLocks.release()
+	refLocks.rLock(vpcSPLock, connectionName, reqInfo.VpcIID.NameId)
 
 	//+++++++++++++++++++++++++++++++++++++++++++
 	// set VPC's SystemId
@@ -106,6 +108,9 @@ func CreateFileSystem(connectionName string, reqInfo cres.FileSystemInfo) (*cres
 		}
 	}
 	//+++++++++++++++++++++++++++++++++++++++++++
+
+	// IIDs are resolved: do not hold the VPC lock during the CSP create call
+	refLocks.release()
 
 	fsSPLock.Lock(connectionName, reqInfo.IId.NameId)
 	defer fsSPLock.Unlock(connectionName, reqInfo.IId.NameId)

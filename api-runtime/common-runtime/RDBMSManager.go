@@ -367,8 +367,30 @@ func CreateRDBMS(connectionName string, rsType string, reqInfo cres.RDBMSInfo, I
 		return nil, err
 	}
 
-	vpcSPLock.RLock(connectionName, reqInfo.VpcIID.NameId)
-	defer vpcSPLock.RUnlock(connectionName, reqInfo.VpcIID.NameId)
+	// Mark the VPC, Subnets and SecurityGroups as in use until this create ends, so that deleting them
+	// meanwhile is rejected right away (see InUseRegistry.go). The RLocks below are held only while
+	// resolving IIDs: holding the SG RLocks for the whole create (5-20 minutes) made a waiting
+	// DeleteSecurity/AddRules block GetSecurity/ListSecurity of the connection for that long.
+	subnetNames := make([]string, 0, len(reqInfo.SubnetIIDs))
+	for _, sn := range reqInfo.SubnetIIDs {
+		subnetNames = append(subnetNames, sn.NameId)
+	}
+	refSGNames := make([]string, 0, len(reqInfo.SecurityGroupIIDs))
+	for _, sg := range reqInfo.SecurityGroupIIDs {
+		refSGNames = append(refSGNames, sg.NameId)
+	}
+	createRefs := registerCreateRefs(connectionName, createRefTargets{
+		OwnerKind:   "RDBMS",
+		OwnerName:   reqInfo.IId.NameId,
+		VPCName:     reqInfo.VpcIID.NameId,
+		SubnetNames: subnetNames,
+		SGNames:     refSGNames, // NHN ignores SGs; marking them is harmless
+	})
+	defer createRefs.release()
+
+	var refLocks refRLocks
+	defer refLocks.release()
+	refLocks.rLock(vpcSPLock, connectionName, reqInfo.VpcIID.NameId)
 
 	//+++++++++++++++++++++++++++++++++++++++++++
 	// set VPC's SystemId
@@ -443,9 +465,13 @@ func CreateRDBMS(connectionName string, rsType string, reqInfo cres.RDBMSInfo, I
 		return nil, err
 	}
 	if !strings.EqualFold(providerName, "NHN") {
+		// lock all SGs first in sorted order (see rLockAll); duplicated names are locked once
+		sgNames := make([]string, 0, len(reqInfo.SecurityGroupIIDs))
+		for _, sgIID := range reqInfo.SecurityGroupIIDs {
+			sgNames = append(sgNames, sgIID.NameId)
+		}
+		refLocks.rLockAll(sgSPLock, connectionName, sgNames)
 		for idx, sgIID := range reqInfo.SecurityGroupIIDs {
-			sgSPLock.RLock(connectionName, sgIID.NameId)
-			defer sgSPLock.RUnlock(connectionName, sgIID.NameId)
 			var sgIIdInfo SGIIDInfo
 			if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
 				var iidInfoList []*SGIIDInfo
@@ -471,6 +497,9 @@ func CreateRDBMS(connectionName string, rsType string, reqInfo cres.RDBMSInfo, I
 		}
 	}
 	//+++++++++++++++++++++++++++++++++++++++++++
+
+	// IIDs are resolved: do not hold the VPC/SG locks during the long CSP create call
+	refLocks.release()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -715,12 +744,11 @@ func ListRDBMS(connectionName string, rsType string) ([]*cres.RDBMSInfo, error) 
 	infoList2 := []*cres.RDBMSInfo{}
 	for _, iidInfo := range iidInfoList {
 
-		rdbmsSPLock.RLock(connectionName, iidInfo.NameId)
-
+		// No per-item RLock (same as ListVM): DeleteRDBMS holds the write lock while the driver waits for
+		// the CSP deletion (minutes), which blocked the whole list. An item deleted meanwhile is not-found.
 		// get resource(SystemId)
 		info, err := handler.GetRDBMS(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
 		if err != nil {
-			rdbmsSPLock.RUnlock(connectionName, iidInfo.NameId)
 			if checkNotFoundError(err) {
 				cblog.Error(err)
 				info = cres.RDBMSInfo{IId: cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}}
@@ -730,7 +758,6 @@ func ListRDBMS(connectionName string, rsType string) ([]*cres.RDBMSInfo, error) 
 			cblog.Error(err)
 			return nil, err
 		}
-		rdbmsSPLock.RUnlock(connectionName, iidInfo.NameId)
 
 		// (3) set ResourceInfo(IID.NameId)
 		info.IId = getUserIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})

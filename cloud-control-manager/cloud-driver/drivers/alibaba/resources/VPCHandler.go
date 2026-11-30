@@ -508,6 +508,11 @@ func (VPCHandler *AlibabaVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 		subnetInfo, errSubnet := GetSubnet(VPCHandler.Client, curSubnet, VPCHandler.Region.Zone)
 
 		if errSubnet != nil {
+			// a VSwitch being deleted can vanish between DescribeVpcs and DescribeVSwitches: skip it
+			if msg := errSubnet.Error(); strings.Contains(msg, "Not found") || strings.Contains(msg, "NotFound") || strings.Contains(msg, "does not exist") {
+				cblogger.Infof("[%s] VSwitch no longer exists, so it is skipped", curSubnet)
+				continue
+			}
 			cblogger.Errorf("[%s] VSwitch Information retrieval failed", curSubnet)
 			cblogger.Error(errSubnet)
 			return irs.VPCInfo{}, errSubnet

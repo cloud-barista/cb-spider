@@ -22,7 +22,16 @@ import (
 // ====================================================================
 // type for GORM
 
-type PublicIPIIDInfo FirstIIDInfo
+type PublicIPIIDInfo struct {
+	ConnectionName string `gorm:"primaryKey"` // ex) "aws-seoul-config"
+	NameId         string `gorm:"primaryKey"` // ex) "my_resource"
+	SystemId       string // ID in CSP, ex) "eipalloc-0abc..."
+	// OwnerVMName is set only for a PublicIP that Spider created internally for a VM's default
+	// PublicIP (AssignVMDefaultPublicIP). Such a PublicIP is deleted together with the VM.
+	// It is empty for a PublicIP the user created or registered through the PublicIP API,
+	// which stays user-managed (reusable) after the VM is deleted.
+	OwnerVMName string `gorm:"column:owner_vm_name"`
+}
 
 func (PublicIPIIDInfo) TableName() string {
 	return "publicip_iid_infos"
@@ -131,6 +140,12 @@ func RegisterPublicIP(connectionName string, userIID cres.IID) (*cres.PublicIPIn
 // (6) create userIID
 func CreatePublicIP(connectionName string, rsType string, reqInfo cres.PublicIPInfo, IDTransformMode string) (*cres.PublicIPInfo, error) {
 	cblog.Info("call CreatePublicIP()")
+	return createPublicIP(connectionName, rsType, reqInfo, IDTransformMode, "")
+}
+
+// createPublicIP creates a PublicIP. ownerVMName is non-empty only when Spider creates it internally
+// as a VM's default PublicIP; it is recorded so that DeleteVM can delete it with the VM.
+func createPublicIP(connectionName string, rsType string, reqInfo cres.PublicIPInfo, IDTransformMode string, ownerVMName string) (*cres.PublicIPInfo, error) {
 
 	connectionName, err := EmptyCheckAndTrim("connectionName", connectionName)
 	if err != nil {
@@ -178,7 +193,9 @@ func CreatePublicIP(connectionName string, rsType string, reqInfo cres.PublicIPI
 		// Idempotent check: if the resource exists in both IID store and the CSP, return it
 		// (handles browser timeout + retry scenario where Spider registered but client got error)
 		var existingIID PublicIPIIDInfo
-		if getErr := infostore.GetByConditions(&existingIID, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, reqInfo.IId.NameId); getErr == nil {
+		// Only for the same kind of request: a user-created PublicIP must not be taken over as
+		// a VM's auto-created default PublicIP (it would then be deleted with the VM), and vice versa.
+		if getErr := infostore.GetByConditions(&existingIID, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, reqInfo.IId.NameId); getErr == nil && existingIID.OwnerVMName == ownerVMName {
 			driverIID := getDriverIID(cres.IID{NameId: existingIID.NameId, SystemId: existingIID.SystemId})
 			if info, getCSPErr := handler.GetPublicIP(driverIID); getCSPErr == nil {
 				info.IId.NameId = existingIID.NameId
@@ -220,7 +237,7 @@ func CreatePublicIP(connectionName string, rsType string, reqInfo cres.PublicIPI
 	spiderIId := cres.IID{NameId: reqIId.NameId, SystemId: spUUID + ":" + info.IId.SystemId}
 
 	// (5) insert spiderIID
-	err = infostore.Insert(&PublicIPIIDInfo{ConnectionName: connectionName, NameId: spiderIId.NameId, SystemId: spiderIId.SystemId})
+	err = infostore.Insert(&PublicIPIIDInfo{ConnectionName: connectionName, NameId: spiderIId.NameId, SystemId: spiderIId.SystemId, OwnerVMName: ownerVMName})
 	if err != nil {
 		cblog.Error(err)
 		// rollback
@@ -286,16 +303,16 @@ func ListPublicIP(connectionName string, rsType string) ([]*cres.PublicIPInfo, e
 	// (2) get PublicIPInfo:list
 	infoList2 := []*cres.PublicIPInfo{}
 	for _, iidInfo := range iidInfoList {
-		publicipSPLock.RLock(connectionName, iidInfo.NameId)
-		info, err := handler.GetPublicIP(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
+		// No lock here (like ListVM/ListDisk): a write lock held by another request on this resource
+		// would stall the whole list. A resource not found in the CSP is returned as a *NotFound entry.
+		pipIID := getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
+		info, err := callDriver("GetPublicIP("+iidInfo.NameId+")", func() (cres.PublicIPInfo, error) { return handler.GetPublicIP(pipIID) })
 		if err != nil {
-			publicipSPLock.RUnlock(connectionName, iidInfo.NameId)
 			cblog.Error(err)
 			info = cres.PublicIPInfo{IId: cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}, Status: cres.PublicIPNotFound}
 			infoList2 = append(infoList2, &info)
 			continue
 		}
-		publicipSPLock.RUnlock(connectionName, iidInfo.NameId)
 		info.IId.NameId = iidInfo.NameId
 		// Resolve OwnedVM SystemId → Spider NameId
 		if info.OwnedVM.SystemId != "" && info.OwnedVM.NameId == info.OwnedVM.SystemId {
@@ -504,6 +521,9 @@ func AssociatePublicIP(connectionName string, publicIPName string, vmName string
 	handler, err := cldConn.CreatePublicIPHandler()
 	if err != nil { cblog.Error(err); return nil, err }
 
+	// Policy: a PublicIP that is already associated is rejected (never moved). Some CSPs
+	// (AWS by default, OpenStack, IBM, NHN) silently move it, so Spider checks the status first.
+	// publicipSPLock makes this check-then-associate atomic against other Associate/Disassociate requests.
 	publicipSPLock.Lock(connectionName, publicIPName)
 	defer publicipSPLock.Unlock(connectionName, publicIPName)
 
@@ -521,6 +541,16 @@ func AssociatePublicIP(connectionName string, publicIPName string, vmName string
 		}
 	}
 	pipDriverIID := getDriverIID(cres.IID{NameId: pipIIDInfo.NameId, SystemId: pipIIDInfo.SystemId})
+
+	// Reject a PublicIP that is already associated, so behavior is the same on every CSP.
+	curInfo, err := handler.GetPublicIP(pipDriverIID)
+	if err != nil { cblog.Error(err); return nil, err }
+	if curInfo.Status == cres.PublicIPAssociated {
+		err := fmt.Errorf("PublicIP '%s' is already associated (VM: '%s', NIC: '%s', PrivateIP: '%s'); disassociate it first",
+			publicIPName, curInfo.OwnedVM.NameId, curInfo.OwnedNIC.SystemId, curInfo.OwnedPrivateIP)
+		cblog.Error(err)
+		return nil, err
+	}
 
 	// Resolve VM IID (used by NCP, and by GCP's AssociatePublicIP which keys
 	// off vmIID.NameId alone and ignores nicIID - so when the caller used the
@@ -588,6 +618,7 @@ func DisassociatePublicIP(connectionName string, publicIPName string) (bool, err
 		return false, err
 	}
 
+	// Serialized with AssociatePublicIP, whose status check-then-associate must not interleave with this.
 	publicipSPLock.Lock(connectionName, publicIPName)
 	defer publicipSPLock.Unlock(connectionName, publicIPName)
 

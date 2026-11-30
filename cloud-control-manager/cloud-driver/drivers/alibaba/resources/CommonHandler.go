@@ -120,6 +120,10 @@ func DescribeDiskByDiskId(client *ecs.Client, regionInfo idrv.RegionInfo, diskII
 		return ecs.Disk{}, err
 	}
 
+	// a disk deleted meanwhile (e.g. ListDisk while DeleteDisk runs) must read as not found, not as a failure
+	if len(diskList) == 0 {
+		return ecs.Disk{}, fmt.Errorf("the Disk [%s] does not exist (not found)", diskIID.SystemId)
+	}
 	if len(diskList) != 1 {
 		return ecs.Disk{}, errors.New("search failed")
 	}
@@ -273,17 +277,97 @@ func DescribeAvailableSystemDisksByInstanceType(client *ecs.Client, regionId str
 	result, err := client.DescribeAvailableResource(request)
 	cblogger.Debug(result)
 	if err != nil {
+		// return the API error: swallowing it made the caller report only "no available system disk"
 		cblogger.Errorf("DescribeAvailableResource %v.", err)
+		return ecs.AvailableZonesInDescribeAvailableResource{}, fmt.Errorf("failed to describe available system disks of instance type '%s' in zone '%s': %w", insTanceType, zoneId, err)
 	}
-
-	metaValue := reflect.ValueOf(result).Elem()
-	fieldAvailableZones := metaValue.FieldByName("AvailableZones")
-	if fieldAvailableZones == (reflect.Value{}) {
-		cblogger.Errorf("Field not exist")
-		cblogger.Errorf("Not available in this region")
+	if result == nil {
 		return ecs.AvailableZonesInDescribeAvailableResource{}, errors.New("Not available in this region")
 	}
 	return result.AvailableZones, nil
+}
+
+// explainNoAvailableSystemDisk tells why DescribeAvailableResource returned no system disk for an
+// instance type in a zone: the type is sold out or not offered in that zone (with the zone's
+// Status/StatusCategory), and in which zones of the region the type is available instead.
+func explainNoAvailableSystemDisk(client *ecs.Client, regionId string, zoneId string, instanceType string) string {
+	describe := func(zone string) ([]ecs.AvailableZone, error) {
+		request := ecs.CreateDescribeAvailableResourceRequest()
+		request.Scheme = "https"
+		request.RegionId = regionId
+		request.ZoneId = zone
+		request.InstanceChargeType = "PostPaid"
+		request.DestinationResource = "InstanceType"
+		request.InstanceType = instanceType
+		result, err := client.DescribeAvailableResource(request)
+		if err != nil {
+			return nil, err
+		}
+		if result == nil {
+			return nil, nil
+		}
+		return result.AvailableZones.AvailableZone, nil
+	}
+
+	var reasons []string
+
+	// (1) the instance type in the requested zone
+	zones, err := describe(zoneId)
+	if err != nil {
+		reasons = append(reasons, fmt.Sprintf("could not check instance type availability in zone '%s': %v", zoneId, err))
+	} else {
+		found := false
+		for _, z := range zones {
+			if z.ZoneId != zoneId {
+				continue
+			}
+			for _, res := range z.AvailableResources.AvailableResource {
+				for _, sr := range res.SupportedResources.SupportedResource {
+					if sr.Value == instanceType {
+						found = true
+						reasons = append(reasons, fmt.Sprintf("instance type '%s' in zone '%s' is %s (%s); zone status: %s (%s)",
+							instanceType, zoneId, sr.Status, sr.StatusCategory, z.Status, z.StatusCategory))
+					}
+				}
+			}
+			if !found {
+				found = true
+				reasons = append(reasons, fmt.Sprintf("instance type '%s' is not offered in zone '%s'; zone status: %s (%s)",
+					instanceType, zoneId, z.Status, z.StatusCategory))
+			}
+		}
+		if !found {
+			reasons = append(reasons, fmt.Sprintf("instance type '%s' is not offered in zone '%s' (the zone may be closed for sale or not exist in region '%s')",
+				instanceType, zoneId, regionId))
+		}
+	}
+
+	// (2) zones of the region where the instance type can be created
+	allZones, err := describe("")
+	if err != nil {
+		reasons = append(reasons, fmt.Sprintf("could not check other zones of region '%s': %v", regionId, err))
+	} else {
+		var available []string
+		for _, z := range allZones {
+			if z.Status != "Available" {
+				continue
+			}
+			for _, res := range z.AvailableResources.AvailableResource {
+				for _, sr := range res.SupportedResources.SupportedResource {
+					if sr.Value == instanceType && sr.Status == "Available" {
+						available = append(available, z.ZoneId)
+					}
+				}
+			}
+		}
+		if len(available) > 0 {
+			reasons = append(reasons, fmt.Sprintf("zones in region '%s' where '%s' is available: %v", regionId, instanceType, available))
+		} else {
+			reasons = append(reasons, fmt.Sprintf("'%s' is not available in any zone of region '%s'", instanceType, regionId))
+		}
+	}
+
+	return strings.Join(reasons, "; ")
 }
 
 // Check if a specific instanceType is available in a given region and zone
@@ -1934,7 +2018,7 @@ func GetSubnet(VpcClient *vpc.Client, reqSubnetId string, zone string) (irs.Subn
 		return irs.SubnetInfo{}, errors.New("Notfound: '" + reqSubnetId + "' Subnet Not found")
 	}
 
-	if !reflect.ValueOf(result.VSwitches.VSwitch).IsNil() {
+	if len(result.VSwitches.VSwitch) > 0 {
 		retSubnetInfo := ExtractSubnetDescribeInfo(result.VSwitches.VSwitch[0])
 		return retSubnetInfo, nil
 	} else {

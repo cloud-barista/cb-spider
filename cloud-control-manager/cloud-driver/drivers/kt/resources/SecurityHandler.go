@@ -988,7 +988,13 @@ func (securityHandler *KTVpcSecurityHandler) RemoveRules(sgIID irs.IID, security
 	}
 
 	if len(vmIDs) == 0 {
+		// no KT firewall/port-forwarding rules to remove, but the SG file still has to be updated
+		// (it used to return here, so the rules stayed in the SG; AddRules updates the file in this case)
 		cblogger.Infof("No running VMs currently attached to Security Group [%s].", sgIID.SystemId)
+		if err := securityHandler.removeRulesFromSGFile(sgIID, rulesToDelete); err != nil {
+			loggingError(callLogInfo, err)
+			return false, err
+		}
 		return true, nil
 	}
 
@@ -1147,27 +1153,40 @@ func (securityHandler *KTVpcSecurityHandler) RemoveRules(sgIID irs.IID, security
 		}
 	}
 
-	// Best-effort update local cache
+	if err := securityHandler.removeRulesFromSGFile(sgIID, rulesToDelete); err != nil {
+		loggingError(callLogInfo, err)
+		return false, err
+	}
+	return true, nil
+}
+
+// removeRulesFromSGFile removes the rules from the stored SG file, which is the source of the SG's rules.
+func (securityHandler *KTVpcSecurityHandler) removeRulesFromSGFile(sgIID irs.IID, rulesToDelete []irs.SecurityRuleInfo) error {
 	sgInfo, err := securityHandler.GetSecurity(sgIID)
-	if err == nil && sgInfo.SecurityRules != nil {
-		var remainingRules []irs.SecurityRuleInfo
-		for _, curRule := range *sgInfo.SecurityRules {
-			toDelete := false
-			for _, reqRule := range rulesToDelete {
-				if isSameSecurityRule(curRule, reqRule) {
-					toDelete = true
-					break
-				}
-			}
-			if !toDelete {
-				remainingRules = append(remainingRules, curRule)
+	if err != nil {
+		return fmt.Errorf("failed to get the Security Group [%s] to update its rules: %w", sgIID.SystemId, err)
+	}
+	if sgInfo.SecurityRules == nil {
+		return nil
+	}
+	var remainingRules []irs.SecurityRuleInfo
+	for _, curRule := range *sgInfo.SecurityRules {
+		toDelete := false
+		for _, reqRule := range rulesToDelete {
+			if isSameSecurityRule(curRule, reqRule) {
+				toDelete = true
+				break
 			}
 		}
-		sgInfo.SecurityRules = &remainingRules
-		_ = securityHandler.writeSGFile(sgInfo)
+		if !toDelete {
+			remainingRules = append(remainingRules, curRule)
+		}
 	}
-
-	return true, nil
+	sgInfo.SecurityRules = &remainingRules
+	if err := securityHandler.writeSGFile(sgInfo); err != nil {
+		return fmt.Errorf("failed to update the rules of the Security Group [%s]: %w", sgIID.SystemId, err)
+	}
+	return nil
 }
 
 func (securityHandler *KTVpcSecurityHandler) mappingSecurityInfo(sg SecurityGroup) (irs.SecurityInfo, error) {

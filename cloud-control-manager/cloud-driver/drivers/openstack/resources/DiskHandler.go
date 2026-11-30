@@ -56,6 +56,14 @@ func (diskHandler *OpenstackDiskHandler) CreateDisk(DiskReqInfo irs.DiskInfo) (i
 		LoggingError(hiscallInfo, createErr)
 		return irs.DiskInfo{}, createErr
 	}
+	// The create call returns while the volume is still 'creating'; wait until it can be used.
+	vol, err = diskHandler.waitForVolumeAvailable(vol)
+	if err != nil {
+		createErr := errors.New(fmt.Sprintf("Failed to Create Disk. err = %s", err.Error()))
+		cblogger.Error(createErr.Error())
+		LoggingError(hiscallInfo, createErr)
+		return irs.DiskInfo{}, createErr
+	}
 	info, err := diskHandler.setterDisk(vol)
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create Disk. err = %s", err.Error()))
@@ -889,4 +897,23 @@ func (diskHandler *OpenstackDiskHandler) ListIID() ([]*irs.IID, error) {
 	LoggingInfo(hiscallInfo, start)
 
 	return iidList, nil
+}
+
+// waitForVolumeAvailable waits until a just-created volume leaves 'creating'.
+// It returns an error if the volume ends up in an error state.
+func (diskHandler *OpenstackDiskHandler) waitForVolumeAvailable(vol volumes3.Volume) (volumes3.Volume, error) {
+	for i := 0; i < 90; i++ {
+		switch strings.ToLower(vol.Status) {
+		case "available":
+			return vol, nil
+		case "error":
+			return vol, fmt.Errorf("the volume [%s] is in 'error' status", vol.ID)
+		}
+		time.Sleep(2 * time.Second)
+		cur, err := getRawDisk(irs.IID{SystemId: vol.ID}, diskHandler.VolumeClient)
+		if err == nil {
+			vol = cur
+		}
+	}
+	return vol, fmt.Errorf("the volume [%s] did not become 'available' (status: %s)", vol.ID, vol.Status)
 }
