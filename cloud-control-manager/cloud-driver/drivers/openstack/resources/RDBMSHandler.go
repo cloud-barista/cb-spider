@@ -13,6 +13,7 @@ package resources
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -132,11 +133,9 @@ func (handler *OpenStackRDBMSHandler) fetchSupportedEngines() (map[string][]stri
 			continue
 		}
 
-		versions := make([]string, 0, len(ds.Versions))
-		for _, v := range ds.Versions {
-			if v.Name != "" {
-				versions = append(versions, v.Name)
-			}
+		versions, err := handler.listActiveVersionNames(ds)
+		if err != nil {
+			return nil, err
 		}
 		if len(versions) == 0 {
 			return nil, fmt.Errorf("Trove datastore %s returned no versions", dsName)
@@ -150,6 +149,52 @@ func (handler *OpenStackRDBMSHandler) fetchSupportedEngines() (map[string][]stri
 	}
 
 	return supportedEngines, nil
+}
+
+// listActiveVersionNames returns the names of the datastore's versions that can be used to create an instance.
+// The datastore list also includes inactive versions (e.g. old versions kept after an upgrade), and
+// creating with one fails with "Datastore version '<name>' is not active.". The gophercloud Version type
+// has no active field, so the raw "active" value of each version is read from the versions API.
+// A version without an "active" value is kept.
+func (handler *OpenStackRDBMSHandler) listActiveVersionNames(ds datastores.Datastore) ([]string, error) {
+	allPages, err := datastores.ListVersions(handler.DBClient, ds.ID).AllPages(context.TODO())
+	if err != nil {
+		return nil, fmt.Errorf("failed to list versions of Trove datastore %s: %w", ds.Name, err)
+	}
+
+	var raw struct {
+		Versions []struct {
+			Name   string          `json:"name"`
+			Active json.RawMessage `json:"active"`
+		} `json:"versions"`
+	}
+	if err := allPages.(datastores.VersionPage).ExtractInto(&raw); err != nil {
+		return nil, fmt.Errorf("failed to extract versions of Trove datastore %s: %w", ds.Name, err)
+	}
+
+	versions := make([]string, 0, len(raw.Versions))
+	for _, v := range raw.Versions {
+		if v.Name == "" {
+			continue
+		}
+		if !isTroveVersionActive(v.Active) {
+			cblogger.Infof("Trove datastore %s version %s is not active; excluded from SupportedVersions", ds.Name, v.Name)
+			continue
+		}
+		versions = append(versions, v.Name)
+	}
+	return versions, nil
+}
+
+// isTroveVersionActive interprets Trove's "active" value (true/false, 1/0 or their string forms).
+// A missing value is treated as active.
+func isTroveVersionActive(active json.RawMessage) bool {
+	switch strings.Trim(strings.ToLower(strings.TrimSpace(string(active))), `"`) {
+	case "false", "0":
+		return false
+	default:
+		return true
+	}
 }
 
 func (handler *OpenStackRDBMSHandler) fetchStorageTypeOptions(supportedEngines map[string][]string) (map[string][]string, error) {
@@ -587,6 +632,16 @@ func (handler *OpenStackRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error
 		return false, fmt.Errorf("failed to delete RDBMS instance '%s': %w", instanceID, result.Err)
 	}
 
+	// Trove deletes asynchronously. Wait until the instance is gone, so the caller does not
+	// drop the metadata (and the user does not delete the network/subnet, whose ports are
+	// still in use) while the instance still exists. On a timeout an error is returned, so
+	// the metadata is kept and the deletion can be checked later.
+	if err := handler.waitForTroveDeleted(instanceID, 30*time.Minute); err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
+
 	LoggingInfo(hiscallInfo, start)
 	return true, nil
 }
@@ -652,6 +707,24 @@ func joinFlavorNames(fl []computeflavors.Flavor) string {
 
 // waitForTroveActive polls the Trove instance status every 10 s until it
 // reaches ACTIVE (or ERROR / timeout).
+// waitForTroveDeleted polls until the Trove instance is no longer found (404).
+func (handler *OpenStackRDBMSHandler) waitForTroveDeleted(instanceID string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		inst, err := instances.Get(context.TODO(), handler.DBClient, instanceID).Extract()
+		if err != nil {
+			if isNotFoundError(err) {
+				return nil
+			}
+			cblogger.Warnf("Trove instance %s: get failed while waiting for deletion: %v; retrying", instanceID, err)
+		} else {
+			cblogger.Infof("Trove instance %s status while waiting for deletion: %s", instanceID, inst.Status)
+		}
+		time.Sleep(10 * time.Second)
+	}
+	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be deleted", timeout, instanceID)
+}
+
 func (handler *OpenStackRDBMSHandler) waitForTroveActive(instanceID string, timeoutSec int) error {
 	deadline := time.Now().Add(time.Duration(timeoutSec) * time.Second)
 	for time.Now().Before(deadline) {

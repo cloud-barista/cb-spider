@@ -141,13 +141,15 @@ ssh -i /private_key_경로/private_key_파일명(~~.pem) cb-user@VM의_public_ip
      - https://guide.ncloud-docs.com/docs/server-create-vpc
 
   O NCP VPC driver를 이용해 Root disk 외의 추가 Disk Volume(Block Storage) 생성시 다음 사항을 참고
-   - (주의-1) NCP VPC에서 추가로 disk를 생성하기 위해서는 해당 region에 최소 하나의 VM이 생성되어있어야함.(Suspended or Running 상태의 VM)
-   - (주의-2) 추가로 생성된 disk를 특정 VM에 data disk로 attach 한 후에 다음 사항을 주의
-     - Data disk가 attach된 그 VM을 바로 삭제할 수 없고, 그 disk를 detach 한 후에 VM을 삭제할 수 있음.
-     - 그 data disk를 삭제할 경우에도, VM에 attach된 상태에서는 삭제할 수 없고 detach 한 후에 삭제할 수 있음.
+   - 3세대(KVM) disk는 zone만 지정하여 생성하므로, 해당 region에 VM이 없어도 disk를 생성할 수 있음.
+     - (참고) 이전 세대(XEN) disk는 생성시 VM이 필요하였으나, 본 driver는 KVM disk만 생성함.
+   - 추가로 생성된 disk를 특정 VM에 data disk로 attach 한 후에 다음 사항을 참고
+     - Data disk가 attach된 VM을 삭제하면, 본 driver가 그 data disk들을 먼저 detach 한 후에 VM을 삭제함.(data disk 자체는 삭제되지 않고 남음)
+       - NCP는 data disk가 attach된 상태의 VM 삭제를 허용하지 않음.(1101040 "Please return the added storage and try again.")
+     - 그 data disk를 삭제할 경우에는, VM에 attach된 상태에서는 삭제할 수 없고 detach 한 후에 삭제할 수 있음.
    - Disk Voulme 생성시 option으로 DiskType과 DiskSize를 다음과 같이 지정할 수 있음.
      - DiskType : 'default', 'SSD' or 'HDD' ('default'로 지정하면 'SSD'로 생성됨.)
-     - DiskSize : 'default' or 10~2000(GB)의 범위로 숫자만 기입. ('default'로 지정하면 10GB가 생성됨.)
+     - DiskSize : 'default' or 100~16380(GB)의 범위(10GB 단위)로 숫자만 기입. ('default'로 지정하면 100GB가 생성됨.)
 
   O NCP VPC driver를 이용해 LoadBalancer 생성시 다음 사항을 참고('Network' Type LoadBalancer 기준임)
    - (주의) NLB 생성을 위해서는 타 CSP와 다르게 LB 전용(LB type)의 subnet을 이용해야하므로, NLB 생성시 driver 자체에서 LB 전용 subnet 유무를 확인 후 없으면 자동으로 생성함.(해당 VPC의 마지막 LB 삭제시, 이 subnet도 자동 삭제됨)

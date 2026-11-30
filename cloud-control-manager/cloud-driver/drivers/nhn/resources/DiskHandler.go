@@ -414,7 +414,39 @@ func (diskHandler *NhnCloudDiskHandler) DetachDisk(diskIID irs.IID, vmIID irs.II
 	}
 	LoggingInfo(callLogInfo, start)
 
+	// The detach is async ('detaching' is reported as Attached): wait until the disk is Available,
+	// so that a Get, attach or delete right after this sees the detached disk.
+	if waitErr := diskHandler.waitForDiskDetachment(diskIID); waitErr != nil {
+		newErr := fmt.Errorf("Failed to Wait for the Disk Detachment. [%v]", waitErr)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+
 	return true, nil
+}
+
+// Waiting for up to 5 minutes during Disk Detachment until the Disk is Available
+func (diskHandler *NhnCloudDiskHandler) waitForDiskDetachment(diskIID irs.IID) error {
+	const interval = 2 * time.Second
+	const timeout = 5 * time.Minute
+	for deadline := time.Now().Add(timeout); ; {
+		_, curStatus, err := diskHandler.getDiskStatus(diskIID)
+		if err != nil {
+			return fmt.Errorf("Failed to Get the Disk Status of [%s] : [%v]", diskIID.NameId, err)
+		}
+		switch curStatus {
+		case irs.DiskAvailable:
+			return nil
+		case irs.DiskError:
+			return fmt.Errorf("The Disk [%s] status is '%s' during the Disk 'Detachment'", diskIID.NameId, curStatus)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("Despite waiting for %v, the Disk [%s] status is '%s'", timeout, diskIID.NameId, curStatus)
+		}
+		cblogger.Infof("The Disk is still [%s], so wait during the Disk 'Detachment'.", curStatus)
+		time.Sleep(interval)
+	}
 }
 
 // Waiting for up to 500 seconds during Disk creation until Disk info. can be get
@@ -514,6 +546,12 @@ func convertDiskStatus(diskStatus string) irs.DiskStatus {
 		resultStatus = irs.DiskAvailable
 	case "in-use":
 		resultStatus = irs.DiskAttached
+	// Transitional statuses are reported with the 5 standard statuses (Creating, Available, Attached,
+	// Deleting, Error): a disk keeps its previous status until the attach/detach is done.
+	case "attaching", "reserved": // 'reserved' precedes 'attaching' in the Cinder attach flow
+		resultStatus = irs.DiskAvailable
+	case "detaching":
+		resultStatus = irs.DiskAttached
 	case "deleting":
 		resultStatus = irs.DiskDeleting
 	case "error":
@@ -591,9 +629,10 @@ func (diskHandler *NhnCloudDiskHandler) mappingDiskInfo(volume volumes.Volume) (
 		for _, attachment := range volume.Attachments {
 			nhnVm, err := servers.Get(diskHandler.VMClient, attachment.ServerID).Extract()
 			if err != nil {
-				newErr := fmt.Errorf("Failed to Get Volume Info list!! : [%v] ", err)
-				cblogger.Error(newErr.Error())
-				return irs.DiskInfo{}, newErr
+				// The VM can be gone while the volume still shows the attachment (e.g. during VM deletion).
+				// Keep the server ID instead of failing the whole GetDisk (and so ListDisk).
+				cblogger.Infof("Failed to Get the VM [%s] of the Disk attachment, so use its ID : [%v]", attachment.ServerID, err)
+				diskInfo.OwnerVM = irs.IID{NameId: attachment.ServerID, SystemId: attachment.ServerID}
 			} else {
 				diskInfo.OwnerVM = irs.IID{
 					NameId:   nhnVm.Name,

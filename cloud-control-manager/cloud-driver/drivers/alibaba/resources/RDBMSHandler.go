@@ -629,6 +629,16 @@ func (handler *AlibabaRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs
 		}
 	}
 
+	// The post-create steps above (public connection, master account, deletion protection)
+	// can leave the instance in a transitional state for a while. Wait until it is Running
+	// again, so the caller does not treat an instance that is still changing as finished
+	// (e.g., an immediate DeleteRDBMS would fail with IncorrectDBInstanceState).
+	if rdbmsReqInfo.PublicAccess || rdbmsReqInfo.MasterUserName != "" || rdbmsReqInfo.DeletionProtection {
+		if waitErr := handler.waitForDBInstanceStatus(dbInstanceId, "Running", 600); waitErr != nil {
+			cblogger.Warnf("[Alibaba] RDBMS %s did not return to Running after the post-create steps: %v", dbInstanceId, waitErr)
+		}
+	}
+
 	// Get the created instance info.
 	// Retry the final info fetch so a transient API error does not destroy a
 	// successfully created instance.
@@ -739,12 +749,31 @@ func (handler *AlibabaRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) 
 		}
 	}
 
-	request := rds.CreateDeleteDBInstanceRequest()
-	request.DBInstanceId = rdbmsIID.SystemId
-
-	_, err = handler.Client.DeleteDBInstance(request)
+	// The instance rejects deletion with IncorrectDBInstanceState while another operation
+	// is in progress (e.g., right after creation); retry for a while before giving up.
+	deadline := time.Now().Add(alibabaRDBMSBusyRetryTimeout)
+	for {
+		request := rds.CreateDeleteDBInstanceRequest()
+		request.DBInstanceId = rdbmsIID.SystemId
+		_, err = handler.Client.DeleteDBInstance(request)
+		if err == nil || !strings.Contains(err.Error(), "IncorrectDBInstanceState") || time.Now().After(deadline) {
+			break
+		}
+		cblogger.Warnf("[Alibaba] DeleteRDBMS %s: the instance is busy (IncorrectDBInstanceState); retrying in 15s", rdbmsIID.SystemId)
+		time.Sleep(15 * time.Second)
+	}
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
+
+	// Alibaba deletes asynchronously. Wait until the instance is gone, so the caller does
+	// not drop the metadata (and the user does not delete the VPC/VSwitch, which fails with
+	// DependencyViolation.Rds) while the instance still exists in the CSP. On a timeout an
+	// error is returned, so the metadata is kept and the deletion can be checked later.
+	if err := handler.waitForDBInstanceDeleted(rdbmsIID.SystemId, alibabaRDBMSDeleteTimeout); err != nil {
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -752,6 +781,35 @@ func (handler *AlibabaRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) 
 	calllogger.Info(call.String(hiscallInfo))
 
 	return true, nil
+}
+
+const (
+	alibabaRDBMSBusyRetryTimeout = 10 * time.Minute
+	alibabaRDBMSDeleteTimeout    = 30 * time.Minute
+)
+
+// waitForDBInstanceDeleted polls until DescribeDBInstanceAttribute no longer finds the instance.
+func (handler *AlibabaRDBMSHandler) waitForDBInstanceDeleted(dbInstanceId string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		request := rds.CreateDescribeDBInstanceAttributeRequest()
+		request.DBInstanceId = dbInstanceId
+		response, err := handler.Client.DescribeDBInstanceAttribute(request)
+		if err != nil {
+			// A deleted instance is reported as InvalidDBInstanceName.NotFound (observed) or
+			// InvalidDBInstanceId.NotFound.
+			if strings.Contains(err.Error(), "InvalidDBInstanceName.NotFound") || strings.Contains(err.Error(), "InvalidDBInstanceId.NotFound") {
+				return nil
+			}
+			cblogger.Warnf("[Alibaba] DescribeDBInstanceAttribute(%s) failed while waiting for deletion: %v; retrying", dbInstanceId, err)
+		} else if len(response.Items.DBInstanceAttribute) == 0 {
+			return nil
+		} else {
+			cblogger.Infof("[Alibaba] RDBMS %s status while waiting for deletion: %s", dbInstanceId, response.Items.DBInstanceAttribute[0].DBInstanceStatus)
+		}
+		time.Sleep(15 * time.Second)
+	}
+	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be deleted", timeout, dbInstanceId)
 }
 
 // ===== Helper Functions =====
@@ -932,7 +990,9 @@ func convertAlibabaStatusToRDBMSStatus(status string) irs.RDBMSStatus {
 		// transient statuses of a working instance, e.g. while the public connection is allocated
 		// right after the creation (DBInstanceNetTypeChanging): they were reported as Error
 		"DBInstanceNetTypeChanging", "NET_MODIFYING", "TRANSING", "ImportingFromOthers",
-		"GuardSwitching", "INS_CLONING", "MAINTAINING", "DBInstanceRenewing":
+		"GuardSwitching", "INS_CLONING", "MAINTAINING", "DBInstanceRenewing",
+		// transient status right after the master account is created (observed during CreateRDBMS)
+		"ACCOUNT_MODE_UPGRADING":
 		return irs.RDBMSAvailable
 	case "Locked", "LockMode":
 		return irs.RDBMSStopped

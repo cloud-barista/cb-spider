@@ -153,6 +153,10 @@ func ListNIC(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	// To support for Get-Query Param Type API
+	if req.ConnectionName == "" {
+		req.ConnectionName = c.QueryParam("ConnectionName")
+	}
 	infoList, err := cmrt.ListNIC(req.ConnectionName, NIC)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
@@ -180,6 +184,10 @@ func GetNIC(c echo.Context) error {
 	var req ConnectionRequest
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	// To support for Get-Query Param Type API
+	if req.ConnectionName == "" {
+		req.ConnectionName = c.QueryParam("ConnectionName")
 	}
 	result, err := cmrt.GetNIC(req.ConnectionName, NIC, c.Param("Name"))
 	if err != nil {
@@ -413,4 +421,83 @@ func CountNICsByConnection(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, CountResponse{Count: int(count)})
+}
+
+// listAllNIC godoc
+// @ID list-all-nic
+// @Summary List All NICs in a Connection
+// @Description Retrieve a comprehensive list of all NICs associated with a specific connection, <br> including those mapped between CB-Spider and the CSP, <br> only registered in CB-Spider's metadata, <br> and only existing in the CSP.
+// @Tags [NIC Management]
+// @Accept  json
+// @Produce  json
+// @Param ConnectionName query string true "The name of the Connection to list NICs for"
+// @Success 200 {object} AllResourceListResponse "List of all NICs within the specified connection, including NICs in CB-Spider only, CSP only, and mapped between both."
+// @Failure 400 {object} SimpleMsg "Bad Request, possibly due to invalid query parameter"
+// @Failure 404 {object} SimpleMsg "Resource Not Found"
+// @Failure 500 {object} SimpleMsg "Internal Server Error"
+// @Router /allnic [get]
+func ListAllNIC(c echo.Context) error {
+	cblog.Info("call ListAllNIC()")
+
+	var req ConnectionRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	// To support for Get-Query Param Type API
+	if req.ConnectionName == "" {
+		req.ConnectionName = c.QueryParam("ConnectionName")
+	}
+
+	allResourceList, err := cmrt.ListAllResource(req.ConnectionName, NIC)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	return c.JSON(http.StatusOK, &allResourceList)
+}
+
+// listAllNICInfo godoc
+// @ID list-all-nic-info
+// @Summary List All NIC Info
+// @Description Retrieve a comprehensive list of all NIC information associated with a specific connection, <br> including those mapped between CB-Spider and the CSP, <br> only registered in CB-Spider's metadata, <br> and only existing in the CSP.
+// @Tags [NIC Management]
+// @Accept  json
+// @Produce  json
+// @Param ConnectionName query string true "The name of the Connection to list NIC information for"
+// @Success 200 {object} AllResourceInfoListResponse "List of all NIC information within the specified connection, including NICs in CB-Spider only, CSP only, and mapped between both."
+// @Failure 400 {object} SimpleMsg "Bad Request, possibly due to invalid query parameter"
+// @Failure 404 {object} SimpleMsg "Resource Not Found"
+// @Failure 500 {object} SimpleMsg "Internal Server Error"
+// @Router /allnicinfo [get]
+func ListAllNICInfo(c echo.Context) error { return listAllResourceInfo(c, cres.NIC) }
+
+// deleteCSPNIC godoc
+// @ID delete-csp-nic
+// @Summary Delete CSP NIC
+// @Description Delete a specified CSP NIC that is not managed by CB-Spider.
+// @Tags [NIC Management]
+// @Accept  json
+// @Produce  json
+// @Param ConnectionRequest body restruntime.ConnectionRequest true "Request body for deleting a CSP NIC"
+// @Param Id path string true "The CSP NIC ID to delete"
+// @Success 200 {object} BooleanInfo "Result of the delete operation"
+// @Failure 400 {object} SimpleMsg "Bad Request, possibly due to invalid JSON structure or missing fields"
+// @Failure 404 {object} SimpleMsg "Resource Not Found"
+// @Failure 500 {object} SimpleMsg "Internal Server Error"
+// @Router /cspnic/{Id} [delete]
+func DeleteCSPNIC(c echo.Context) error {
+	cblog.Info("call DeleteCSPNIC()")
+
+	var req ConnectionRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	result, _, err := cmrt.DeleteCSPResource(req.ConnectionName, NIC, c.Param("Id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	return c.JSON(http.StatusOK, &BooleanInfo{Result: strconv.FormatBool(result)})
 }

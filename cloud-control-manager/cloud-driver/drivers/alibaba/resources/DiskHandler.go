@@ -2,6 +2,7 @@ package resources
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -99,6 +100,23 @@ func (diskHandler *AlibabaDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 
 	cblogger.Infof("Created Disk %q %s\n %s\n", result.DiskId, diskReqInfo.IId.NameId, result.RequestId)
 	//cblogger.Debug(result)
+
+	// Wait until the new disk is 'Available' (CreateDisk is asynchronous), up to 10 minutes.
+	diskReady := false
+	for i := 0; i < 300; i++ {
+		disk, descErr := DescribeDiskByDiskId(diskHandler.Client, diskHandler.Region, irs.IID{SystemId: result.DiskId})
+		if descErr == nil && disk.Status == ALIBABA_DISK_STATUS_AVAILABLE && len(disk.OperationLocks.OperationLock) == 0 {
+			diskReady = true
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if !diskReady {
+		waitErr := fmt.Errorf("the Disk [%s] did not become Available within 10 minutes", result.DiskId)
+		cblogger.Error(waitErr)
+		LoggingError(hiscallInfo, waitErr)
+		return irs.DiskInfo{}, waitErr
+	}
 
 	// 생성된 Disk 정보 획득 후, Image 정보 리턴
 	diskInfo, err := diskHandler.GetDisk(irs.IID{SystemId: result.DiskId})
@@ -329,7 +347,13 @@ func (diskHandler *AlibabaDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error)
 
 	request.DiskId = diskIID.SystemId
 
+	// A disk that is still initializing right after creation is rejected with
+	// IncorrectDiskStatus.Initializing although its status is already 'Available': retry a while.
 	result, err := diskHandler.Client.DeleteDisk(request)
+	for i := 0; i < 20 && err != nil && strings.Contains(err.Error(), "IncorrectDiskStatus.Initializing"); i++ {
+		time.Sleep(3 * time.Second)
+		result, err = diskHandler.Client.DeleteDisk(request)
+	}
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	cblogger.Debug(result)
 	if err != nil {
@@ -393,7 +417,12 @@ func (diskHandler *AlibabaDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.I
 	//
 	//callLogStart := call.Start()
 	//result, err := diskHandler.Client.AttachDisk(request)
+	// Same as DeleteDisk: retry while the new disk is still initializing.
 	err = AttachDisk(diskHandler.Client, diskHandler.Region, ownerVM, diskIID)
+	for i := 0; i < 20 && err != nil && strings.Contains(err.Error(), "IncorrectDiskStatus.Initializing"); i++ {
+		time.Sleep(3 * time.Second)
+		err = AttachDisk(diskHandler.Client, diskHandler.Region, ownerVM, diskIID)
+	}
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	//callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
@@ -403,6 +432,14 @@ func (diskHandler *AlibabaDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.I
 		return irs.DiskInfo{}, err
 	}
 	calllogger.Info(call.String(hiscallInfo))
+
+	// AttachDisk is async ('Attaching'): wait until the disk is 'In_use' on this VM, so the owner is set
+	// right after the response (it used to be empty; verified on Alibaba)
+	if err := diskHandler.waitDiskStatus(diskIID.SystemId, ALIBABA_DISK_STATUS_INUSE, ownerVM.SystemId); err != nil {
+		cblogger.Errorf("Unable to attach Disk: %s, %v.", diskIID.SystemId, err)
+		LoggingError(hiscallInfo, err)
+		return irs.DiskInfo{}, err
+	}
 
 	cblogger.Infof("Successfully attached  %q Disk\n", diskIID.SystemId)
 	newDiskInfo, err := diskHandler.GetDisk(irs.IID{SystemId: diskIID.SystemId})
@@ -465,8 +502,40 @@ func (diskHandler *AlibabaDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.I
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
+	// DetachDisk is async ('Detaching'): wait until the disk is 'Available'
+	if err := diskHandler.waitDiskStatus(diskIID.SystemId, ALIBABA_DISK_STATUS_AVAILABLE, ""); err != nil {
+		cblogger.Errorf("Unable to detach Disk: %s, %v.", diskIID.SystemId, err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
+
 	cblogger.Infof("Successfully detached  %q Disk\n", diskIID.SystemId)
 	return true, nil
+}
+
+// waitDiskStatus waits (up to 5 minutes) until the disk has the Alibaba status (and, if instanceId is
+// given, is attached to that instance). It returns an error on timeout or if the disk ends up on another instance.
+func (diskHandler *AlibabaDiskHandler) waitDiskStatus(diskId string, status string, instanceId string) error {
+	const interval = 3 * time.Second
+	const timeout = 5 * time.Minute
+	lastStatus := ""
+	for deadline := time.Now().Add(timeout); ; {
+		disk, err := DescribeDiskByDiskId(diskHandler.Client, diskHandler.Region, irs.IID{SystemId: diskId})
+		if err != nil {
+			return fmt.Errorf("failed to get the Disk [%s] while waiting for '%s': %v", diskId, status, err)
+		}
+		lastStatus = disk.Status
+		if disk.Status == status {
+			if instanceId == "" || disk.InstanceId == instanceId {
+				return nil
+			}
+			return fmt.Errorf("the Disk [%s] is attached to another instance [%s]", diskId, disk.InstanceId)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the Disk [%s] did not become '%s' within %v (last status: %s)", diskId, status, timeout, lastStatus)
+		}
+		time.Sleep(interval)
+	}
 }
 
 /*
@@ -554,7 +623,9 @@ func ExtractDiskDescribeInfo(aliDisk *ecs.Disk) (irs.DiskInfo, error) {
 	}
 
 	if errStatus != nil {
-		return irs.DiskInfo{}, errStatus
+		// An unmapped (e.g. new or transitional) CSP status must not fail the whole GetDisk (and so ListDisk):
+		// report DiskError; the raw CSP status stays in KeyValueList ("Status").
+		cblogger.Info(errStatus)
 	}
 	diskInfo.Status = diskStatus
 
@@ -630,7 +701,8 @@ func convertAlibabaDiskStatusToDiskStatus(aliDiskStaus string) (irs.DiskStatus, 
 	case ALIBABA_DISK_STATUS_ATTACHING:
 		returnStatus = irs.DiskAvailable
 	case ALIBABA_DISK_STATUS_DETACHING:
-		returnStatus = irs.DiskDeleting
+		// still attached until the detach ends (it used to read as Deleting)
+		returnStatus = irs.DiskAttached
 	case ALIBABA_DISK_STATUS_CREATING:
 		returnStatus = irs.DiskCreating
 	case ALIBABA_DISK_STATUS_REINITING:

@@ -9,7 +9,6 @@
 package commonruntime
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -343,8 +342,10 @@ func CreateNLB(connectionName string, rsType string, reqInfo cres.NLBInfo, IDTra
 	   }
 	*/
 
-	vpcSPLock.RLock(connectionName, reqInfo.VpcIID.NameId)
-	defer vpcSPLock.RUnlock(connectionName, reqInfo.VpcIID.NameId)
+	// referenced VPC is read-locked only while resolving IIDs (released before CSP call)
+	var refLocks refRLocks
+	defer refLocks.release()
+	refLocks.rLock(vpcSPLock, connectionName, reqInfo.VpcIID.NameId)
 
 	//+++++++++++++++++++++++++++++++++++++++++++
 	// set VPC's SystemId
@@ -401,6 +402,9 @@ func CreateNLB(connectionName string, rsType string, reqInfo cres.NLBInfo, IDTra
 		}
 	}
 	//+++++++++++++++++++++++++++++++++++++++++++
+
+	// IIDs are resolved: do not hold the VPC lock during the CSP create call
+	refLocks.release()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -521,6 +525,9 @@ func CreateNLB(connectionName string, rsType string, reqInfo cres.NLBInfo, IDTra
 	// (6) create userIID: {reqNameID, driverSystemID}
 	//     ex) userIID {"seoul-service", "i-0bc7123b7e5cbf79d"}
 	info.IId = getUserIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
+	// return Spider names for the VPC and VMs, like Get/List (the response showed driver names)
+	info.VpcIID = getUserIID(cres.IID{NameId: vpcIIDInfo.NameId, SystemId: vpcIIDInfo.SystemId})
+	setNLBVMNameIds(connectionName, info.VMGroup.VMs)
 
 	return &info, nil
 }
@@ -630,12 +637,13 @@ func ListNLB(connectionName string, rsType string) ([]*cres.NLBInfo, error) {
 	infoList2 := []*cres.NLBInfo{}
 	for _, iidInfo := range iidInfoList {
 
-		nlbSPLock.RLock(connectionName, iidInfo.NameId)
+		// No nlbSPLock here (like ListVM/ListDisk): Delete/Add/Remove/Change hold the write lock during
+		// slow CSP calls, which would stall the whole list.
 
 		// get resource(SystemId)
-		info, err := handler.GetNLB(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
+		nlbIID := getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
+		info, err := callDriver("GetNLB("+iidInfo.NameId+")", func() (cres.NLBInfo, error) { return handler.GetNLB(nlbIID) })
 		if err != nil {
-			nlbSPLock.RUnlock(connectionName, iidInfo.NameId)
 			if checkNotFoundError(err) {
 				cblog.Error(err)
 				info = cres.NLBInfo{IId: cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}}
@@ -645,8 +653,6 @@ func ListNLB(connectionName string, rsType string) ([]*cres.NLBInfo, error) {
 			cblog.Error(err)
 			return nil, err
 		}
-		nlbSPLock.RUnlock(connectionName, iidInfo.NameId)
-
 		// Protocol: to upper
 		transformArgsToUpper(&info)
 
@@ -679,30 +685,7 @@ func ListNLB(connectionName string, rsType string) ([]*cres.NLBInfo, error) {
 		info.VpcIID = getUserIID(cres.IID{NameId: vpcIIDInfo.NameId, SystemId: vpcIIDInfo.SystemId})
 
 		// set VM's UserIID
-		for idx, vmIID := range *info.VMGroup.VMs {
-			var vmIIDInfo VMIIDInfo
-			if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-				var iidInfoList []*VMIIDInfo
-				err := getAuthIIDInfoList(connectionName, &iidInfoList)
-				if err != nil {
-					cblog.Error(err)
-					return nil, err
-				}
-				castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vmIID.SystemId)
-				if err != nil {
-					cblog.Error(err)
-					return nil, err
-				}
-				vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-			} else {
-				err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vmIID.SystemId)
-				if err != nil {
-					cblog.Error(err)
-					return nil, err
-				}
-			}
-			(*info.VMGroup.VMs)[idx].NameId = vmIIDInfo.NameId
-		}
+		setNLBVMNameIds(connectionName, info.VMGroup.VMs)
 
 		infoList2 = append(infoList2, &info)
 	}
@@ -813,30 +796,7 @@ func GetNLB(connectionName string, rsType string, nameID string) (*cres.NLBInfo,
 	info.VpcIID = getUserIID(cres.IID{NameId: vpcIIDInfo.NameId, SystemId: vpcIIDInfo.SystemId})
 
 	// set VM's UserIID
-	for idx, vmIID := range *info.VMGroup.VMs {
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err = getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-		}
-		(*info.VMGroup.VMs)[idx].NameId = vmIIDInfo.NameId
-	}
+	setNLBVMNameIds(connectionName, info.VMGroup.VMs)
 
 	return &info, nil
 }
@@ -1008,30 +968,7 @@ func AddNLBVMs(connectionName string, nlbName string, vmNames []string) (*cres.N
 	info.VpcIID = getUserIID(cres.IID{NameId: vpcIIDInfo.NameId, SystemId: vpcIIDInfo.SystemId})
 
 	// set VM's UserIID
-	for idx, vmIID := range *info.VMGroup.VMs {
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-		}
-		(*info.VMGroup.VMs)[idx].NameId = vmIIDInfo.NameId
-	}
+	setNLBVMNameIds(connectionName, info.VMGroup.VMs)
 
 	return &info, nil
 }
@@ -1265,30 +1202,7 @@ func ChangeListener(connectionName string, nlbName string, listener cres.Listene
 	info.VpcIID = getUserIID(cres.IID{NameId: vpcIIDInfo.NameId, SystemId: vpcIIDInfo.SystemId})
 
 	// set VM's UserIID
-	for idx, vmIID := range *info.VMGroup.VMs {
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-		}
-		(*info.VMGroup.VMs)[idx].NameId = vmIIDInfo.NameId
-	}
+	setNLBVMNameIds(connectionName, info.VMGroup.VMs)
 
 	return &info, nil
 }
@@ -1396,30 +1310,7 @@ func ChangeVMGroup(connectionName string, nlbName string, vmGroup cres.VMGroupIn
 	info.IId = getUserIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
 
 	// set VM's UserIID
-	for idx, vmIID := range *info.VMGroup.VMs {
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-		}
-		(*info.VMGroup.VMs)[idx].NameId = vmIIDInfo.NameId
-	}
+	setNLBVMNameIds(connectionName, info.VMGroup.VMs)
 
 	// set VPC SystemId
 	var vpcIIDInfo VPCIIDInfo
@@ -1572,30 +1463,7 @@ func ChangeHealthChecker(connectionName string, nlbName string, healthChecker cr
 	info.VpcIID = getUserIID(cres.IID{NameId: vpcIIDInfo.NameId, SystemId: vpcIIDInfo.SystemId})
 
 	// set VM's UserIID
-	for idx, vmIID := range *info.VMGroup.VMs {
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vmIID.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
-			}
-		}
-		(*info.VMGroup.VMs)[idx].NameId = vmIIDInfo.NameId
-	}
+	setNLBVMNameIds(connectionName, info.VMGroup.VMs)
 
 	return &info, nil
 }
@@ -1644,8 +1512,9 @@ func GetVMGroupHealthInfo(connectionName string, nlbName string) (*cres.HealthIn
 		return nil, err
 	}
 
-	nlbSPLock.Lock(connectionName, nlbName)
-	defer nlbSPLock.Unlock(connectionName, nlbName)
+	// read-only query: a read lock is enough (it used to take the write lock)
+	nlbSPLock.RLock(connectionName, nlbName)
+	defer nlbSPLock.RUnlock(connectionName, nlbName)
 
 	// (1) check exist(nlbName)
 	var iidInfoList []*NLBIIDInfo
@@ -1698,118 +1567,11 @@ func GetVMGroupHealthInfo(connectionName string, nlbName string) (*cres.HealthIn
 }
 
 func setVMUserIIDwithSystemId(connectionName string, nlbName string, healthInfo *cres.HealthInfo) error {
-	var errList []string
-
-	// If AllVMs is nil or empty, return early (no VMs to process)
-	if healthInfo.AllVMs == nil || len(*healthInfo.AllVMs) == 0 {
-		return nil
-	}
-
-	vmIIDList := healthInfo.AllVMs
-	for idx, vm := range *vmIIDList {
-		foundFlag := false
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vm.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vm.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-		}
-		if vm.SystemId == getDriverSystemId(cres.IID{NameId: vmIIDInfo.NameId, SystemId: vmIIDInfo.SystemId}) {
-			foundFlag = true
-			(*vmIIDList)[idx].NameId = vmIIDInfo.NameId
-		}
-		if !foundFlag {
-			errList = append(errList, connectionName+":CSP-VM:"+vm.SystemId+" is not owned by CB-Spider!")
-		}
-	}
-
-	vmIIDList = healthInfo.HealthyVMs
-	for idx, vm := range *vmIIDList {
-		foundFlag := false
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vm.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vm.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-		}
-		if vm.SystemId == getDriverSystemId(cres.IID{NameId: vmIIDInfo.NameId, SystemId: vmIIDInfo.SystemId}) {
-			foundFlag = true
-			(*vmIIDList)[idx].NameId = vmIIDInfo.NameId
-		}
-		if !foundFlag {
-			errList = append(errList, connectionName+":CSP-VM:"+vm.SystemId+" is not owned by CB-Spider!")
-		}
-	}
-
-	vmIIDList = healthInfo.UnHealthyVMs
-	for idx, vm := range *vmIIDList {
-		foundFlag := false
-		var vmIIDInfo VMIIDInfo
-		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
-			var iidInfoList []*VMIIDInfo
-			err := getAuthIIDInfoList(connectionName, &iidInfoList)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, vm.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-			vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
-		} else {
-			err := infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vm.SystemId)
-			if err != nil {
-				cblog.Error(err)
-				return err
-			}
-		}
-		if vm.SystemId == getDriverSystemId(cres.IID{NameId: vmIIDInfo.NameId, SystemId: vmIIDInfo.SystemId}) {
-			foundFlag = true
-			(*vmIIDList)[idx].NameId = vmIIDInfo.NameId
-		}
-		if !foundFlag {
-			errList = append(errList, connectionName+":CSP-VM:"+vm.SystemId+" is not owned by CB-Spider!")
-		}
-	}
-
-	// check error existence
-	if len(errList) > 0 {
-		cblog.Error(strings.Join(errList, "\n"))
-		return errors.New(strings.Join(errList, "\n"))
-	}
-
+	// VMs not in Spider's metadb (e.g. deleted while still registered, or added outside Spider) keep their
+	// CSP id instead of failing the whole health query; nil lists are skipped.
+	setNLBVMNameIds(connectionName, healthInfo.AllVMs)
+	setNLBVMNameIds(connectionName, healthInfo.HealthyVMs)
+	setNLBVMNameIds(connectionName, healthInfo.UnHealthyVMs)
 	return nil
 }
 
@@ -1931,4 +1693,39 @@ func CountNLBsByConnection(connectionName string) (int64, error) {
 	}
 
 	return count, nil
+}
+
+// setNLBVMNameIds sets the Spider NameId of the NLB's VMs from their CSP ids.
+// A VM can be missing from Spider's metadb (deleted while still registered in the NLB, or added outside
+// Spider), so a failed lookup keeps the CSP id instead of failing the whole Get/List/update (it used to).
+// A nil list and empty SystemIds are skipped: GetByContain with "" would match any VM (LIKE '%%').
+func setNLBVMNameIds(connectionName string, vms *[]cres.IID) {
+	if vms == nil {
+		return
+	}
+	for idx, vmIID := range *vms {
+		if vmIID.SystemId == "" {
+			continue
+		}
+		var vmIIDInfo VMIIDInfo
+		var lookupErr error
+		if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
+			var iidInfoList []*VMIIDInfo
+			if lookupErr = getAuthIIDInfoList(connectionName, &iidInfoList); lookupErr == nil {
+				var castedIIDInfo interface{}
+				castedIIDInfo, lookupErr = getAuthIIDInfoBySystemIdContain(&iidInfoList, vmIID.SystemId)
+				if lookupErr == nil {
+					vmIIDInfo = *castedIIDInfo.(*VMIIDInfo)
+				}
+			}
+		} else {
+			lookupErr = infostore.GetByContain(&vmIIDInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, vmIID.SystemId)
+		}
+		if lookupErr != nil {
+			cblog.Info(lookupErr)
+			(*vms)[idx].NameId = vmIID.SystemId
+			continue
+		}
+		(*vms)[idx].NameId = vmIIDInfo.NameId
+	}
 }

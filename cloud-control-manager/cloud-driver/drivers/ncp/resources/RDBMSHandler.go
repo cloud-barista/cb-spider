@@ -421,15 +421,23 @@ func (handler *NcpVpcRDBMSHandler) createMysqlInstance(reqInfo irs.RDBMSInfo, hi
 	instanceNo := derefStr(resp.CloudMysqlInstanceList[0].CloudMysqlInstanceNo)
 	instForInfo := resp.CloudMysqlInstanceList[0]
 
-	if reqInfo.NCPAutoOpenACG {
-		port := "3306"
-		// NCP only populates AccessControlGroupNoList once the instance reaches "running" state.
-		cblogger.Infof("NCP MySQL: waiting for instance %s to reach running state before configuring ACG...", instanceNo)
-		runningInst, waitErr := handler.waitForMysqlRunningAndGet(instanceNo, 40*time.Minute)
-		if waitErr != nil {
-			cblogger.Warnf("NCP MySQL: error waiting for running state: %v; ACG not configured", waitErr)
-		} else {
-			instForInfo = runningInst
+	// Always wait until the instance is running, so the caller does not treat an instance
+	// that is still being created as finished (e.g., the VPC/Subnet it uses could otherwise
+	// be deleted while the creation is still in progress). NCP also only populates
+	// AccessControlGroupNoList once the instance is running, which NCPAutoOpenACG needs.
+	// On a wait failure the current info is returned without an error, so the instance is
+	// still registered and can be managed (deleted) later instead of becoming an orphan.
+	cblogger.Infof("NCP MySQL: waiting for instance %s to reach running state...", instanceNo)
+	runningInst, waitErr := handler.waitForMysqlRunningAndGet(instanceNo, 40*time.Minute)
+	if waitErr != nil {
+		cblogger.Warnf("NCP MySQL: instance %s did not reach running state: %v", instanceNo, waitErr)
+		if reqInfo.NCPAutoOpenACG {
+			cblogger.Warnf("NCP MySQL: ACG not configured for instance %s (NCPAutoOpenACG)", instanceNo)
+		}
+	} else {
+		instForInfo = runningInst
+		if reqInfo.NCPAutoOpenACG {
+			port := "3306"
 			if len(runningInst.AccessControlGroupNoList) > 0 {
 				acgNo := derefStr(runningInst.AccessControlGroupNoList[0])
 				if err := handler.addPublicACGInboundRule(reqInfo.VpcIID.SystemId, acgNo, port); err != nil {
@@ -524,14 +532,23 @@ func (handler *NcpVpcRDBMSHandler) createPostgresqlInstance(reqInfo irs.RDBMSInf
 	instanceNo := derefStr(resp.CloudPostgresqlInstanceList[0].CloudPostgresqlInstanceNo)
 	instForInfo := resp.CloudPostgresqlInstanceList[0]
 
-	if reqInfo.NCPAutoOpenACG {
-		port := "5432"
-		cblogger.Infof("NCP PostgreSQL: waiting for instance %s to reach running state before configuring ACG...", instanceNo)
-		runningInst, waitErr := handler.waitForPostgresqlRunningAndGet(instanceNo, 40*time.Minute)
-		if waitErr != nil {
-			cblogger.Warnf("NCP PostgreSQL: error waiting for running state: %v; ACG not configured", waitErr)
-		} else {
-			instForInfo = runningInst
+	// Always wait until the instance is running, so the caller does not treat an instance
+	// that is still being created as finished (e.g., the VPC/Subnet it uses could otherwise
+	// be deleted while the creation is still in progress). NCP also only populates
+	// AccessControlGroupNoList once the instance is running, which NCPAutoOpenACG needs.
+	// On a wait failure the current info is returned without an error, so the instance is
+	// still registered and can be managed (deleted) later instead of becoming an orphan.
+	cblogger.Infof("NCP PostgreSQL: waiting for instance %s to reach running state...", instanceNo)
+	runningInst, waitErr := handler.waitForPostgresqlRunningAndGet(instanceNo, 40*time.Minute)
+	if waitErr != nil {
+		cblogger.Warnf("NCP PostgreSQL: instance %s did not reach running state: %v", instanceNo, waitErr)
+		if reqInfo.NCPAutoOpenACG {
+			cblogger.Warnf("NCP PostgreSQL: ACG not configured for instance %s (NCPAutoOpenACG)", instanceNo)
+		}
+	} else {
+		instForInfo = runningInst
+		if reqInfo.NCPAutoOpenACG {
+			port := "5432"
 			if len(runningInst.AccessControlGroupNoList) > 0 {
 				acgNo := derefStr(runningInst.AccessControlGroupNoList[0])
 				if err := handler.addPublicACGInboundRule(reqInfo.VpcIID.SystemId, acgNo, port); err != nil {
@@ -604,62 +621,119 @@ func (handler *NcpVpcRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 }
 
 // GetRDBMS retrieves a specific RDBMS instance by IID.
+//
+// "Not found" is returned only when the authoritative list lookups for both engines
+// succeed with an empty result. Any API error is returned as-is: callers (e.g. the
+// Spider manager's DeleteRDBMS) treat "not found" as "already deleted in the CSP",
+// so turning an API error into "not found" would drop the metadata of a live instance.
 func (handler *NcpVpcRDBMSHandler) GetRDBMS(rdbmsIID irs.IID) (irs.RDBMSInfo, error) {
 	hiscallInfo := GetCallLogScheme(handler.RegionInfo.Region, call.RDBMS, rdbmsIID.NameId, "GetRDBMS()")
 	start := call.Start()
 
-	// Try MySQL first
+	if rdbmsIID.SystemId == "" && rdbmsIID.NameId == "" {
+		err := errors.New("RDBMS IID has neither SystemId nor NameId")
+		LoggingError(hiscallInfo, err)
+		return irs.RDBMSInfo{}, err
+	}
+
 	if rdbmsIID.SystemId != "" {
-		mysqlResp, err := handler.MysqlClient.V2Api.GetCloudMysqlInstanceDetail(&vmysql.GetCloudMysqlInstanceDetailRequest{
+		// Detail APIs first: they return the most complete info for a ready instance.
+		// Their errors are not decisive (the other engine's API also fails for this
+		// instance number, and the Detail API can be empty while the instance is being
+		// created), so they are only kept for logging.
+		mysqlDetail, mysqlDetailErr := handler.MysqlClient.V2Api.GetCloudMysqlInstanceDetail(&vmysql.GetCloudMysqlInstanceDetailRequest{
 			RegionCode:           &handler.RegionInfo.Region,
 			CloudMysqlInstanceNo: &rdbmsIID.SystemId,
 		})
-		if err == nil && len(mysqlResp.CloudMysqlInstanceList) > 0 {
+		if mysqlDetailErr == nil && len(mysqlDetail.CloudMysqlInstanceList) > 0 {
 			LoggingInfo(hiscallInfo, start)
-			return handler.convertMysqlInstanceToRDBMSInfo(mysqlResp.CloudMysqlInstanceList[0]), nil
+			return handler.convertMysqlInstanceToRDBMSInfo(mysqlDetail.CloudMysqlInstanceList[0]), nil
 		}
-
-		// Try PostgreSQL
-		pgResp, err := handler.PostgresClient.V2Api.GetCloudPostgresqlInstanceDetail(&vpostgresql.GetCloudPostgresqlInstanceDetailRequest{
+		pgDetail, pgDetailErr := handler.PostgresClient.V2Api.GetCloudPostgresqlInstanceDetail(&vpostgresql.GetCloudPostgresqlInstanceDetailRequest{
 			RegionCode:                &handler.RegionInfo.Region,
 			CloudPostgresqlInstanceNo: &rdbmsIID.SystemId,
 		})
-		if err == nil && len(pgResp.CloudPostgresqlInstanceList) > 0 {
+		if pgDetailErr == nil && len(pgDetail.CloudPostgresqlInstanceList) > 0 {
 			LoggingInfo(hiscallInfo, start)
-			return handler.convertPostgresqlInstanceToRDBMSInfo(pgResp.CloudPostgresqlInstanceList[0]), nil
+			return handler.convertPostgresqlInstanceToRDBMSInfo(pgDetail.CloudPostgresqlInstanceList[0]), nil
 		}
-
-		notFoundErr := fmt.Errorf("RDBMS instance with SystemId '%s' not found", rdbmsIID.SystemId)
-		LoggingError(hiscallInfo, notFoundErr)
-		return irs.RDBMSInfo{}, notFoundErr
+		cblogger.Infof("NCP GetRDBMS(%s): detail lookup found nothing (MySQL err: %v, PostgreSQL err: %v); checking the instance lists",
+			rdbmsIID.SystemId, mysqlDetailErr, pgDetailErr)
 	}
 
-	// Search by NameId
-	if rdbmsIID.NameId != "" {
-		// Search MySQL
-		mysqlResp, err := handler.MysqlClient.V2Api.GetCloudMysqlInstanceList(&vmysql.GetCloudMysqlInstanceListRequest{
-			RegionCode:            &handler.RegionInfo.Region,
-			CloudMysqlServiceName: &rdbmsIID.NameId,
-		})
-		if err == nil && len(mysqlResp.CloudMysqlInstanceList) > 0 {
-			LoggingInfo(hiscallInfo, start)
-			return handler.convertMysqlInstanceToRDBMSInfo(mysqlResp.CloudMysqlInstanceList[0]), nil
-		}
+	// Authoritative lookup by the instance lists (filtered by instance number or service name).
+	mysqlReq := &vmysql.GetCloudMysqlInstanceListRequest{RegionCode: &handler.RegionInfo.Region}
+	pgReq := &vpostgresql.GetCloudPostgresqlInstanceListRequest{RegionCode: &handler.RegionInfo.Region}
+	if rdbmsIID.SystemId != "" {
+		mysqlReq.CloudMysqlInstanceNoList = []*string{&rdbmsIID.SystemId}
+		pgReq.CloudPostgresqlInstanceNoList = []*string{&rdbmsIID.SystemId}
+	} else {
+		mysqlReq.CloudMysqlServiceName = &rdbmsIID.NameId
+		pgReq.CloudPostgresqlServiceName = &rdbmsIID.NameId
+	}
 
-		// Search PostgreSQL
-		pgResp, err := handler.PostgresClient.V2Api.GetCloudPostgresqlInstanceList(&vpostgresql.GetCloudPostgresqlInstanceListRequest{
-			RegionCode:                 &handler.RegionInfo.Region,
-			CloudPostgresqlServiceName: &rdbmsIID.NameId,
-		})
-		if err == nil && len(pgResp.CloudPostgresqlInstanceList) > 0 {
-			LoggingInfo(hiscallInfo, start)
-			return handler.convertPostgresqlInstanceToRDBMSInfo(pgResp.CloudPostgresqlInstanceList[0]), nil
+	mysqlResp, mysqlErr := handler.MysqlClient.V2Api.GetCloudMysqlInstanceList(mysqlReq)
+	if mysqlErr == nil {
+		for _, inst := range mysqlResp.CloudMysqlInstanceList {
+			if ncpRDBMSMatches(rdbmsIID, derefStr(inst.CloudMysqlInstanceNo), derefStr(inst.CloudMysqlServiceName)) {
+				LoggingInfo(hiscallInfo, start)
+				return handler.convertMysqlInstanceToRDBMSInfo(inst), nil
+			}
+		}
+	}
+	pgResp, pgErr := handler.PostgresClient.V2Api.GetCloudPostgresqlInstanceList(pgReq)
+	if pgErr == nil {
+		for _, inst := range pgResp.CloudPostgresqlInstanceList {
+			if ncpRDBMSMatches(rdbmsIID, derefStr(inst.CloudPostgresqlInstanceNo), derefStr(inst.CloudPostgresqlServiceName)) {
+				LoggingInfo(hiscallInfo, start)
+				return handler.convertPostgresqlInstanceToRDBMSInfo(inst), nil
+			}
 		}
 	}
 
-	notFoundErr := fmt.Errorf("RDBMS instance '%s/%s' not found", rdbmsIID.NameId, rdbmsIID.SystemId)
+	if mysqlErr != nil || pgErr != nil {
+		err := fmt.Errorf("failed to get RDBMS instance '%s/%s': MySQL list error: %v, PostgreSQL list error: %v",
+			rdbmsIID.NameId, rdbmsIID.SystemId, mysqlErr, pgErr)
+		LoggingError(hiscallInfo, err)
+		return irs.RDBMSInfo{}, err
+	}
+
+	notFoundErr := fmt.Errorf("RDBMS instance '%s/%s' %w", rdbmsIID.NameId, rdbmsIID.SystemId, errNcpRDBMSNotFound)
 	LoggingError(hiscallInfo, notFoundErr)
 	return irs.RDBMSInfo{}, notFoundErr
+}
+
+// errNcpRDBMSNotFound marks a GetRDBMS result where both engines' instance lists were
+// read successfully and the instance is in neither of them.
+var errNcpRDBMSNotFound = errors.New("not found")
+
+// waitForRDBMSDeleted polls until the instance disappears from the instance lists.
+// It relies on GetRDBMS returning errNcpRDBMSNotFound only for a confirmed absence;
+// other lookup errors are retried until the timeout.
+func (handler *NcpVpcRDBMSHandler) waitForRDBMSDeleted(rdbmsIID irs.IID, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		info, err := handler.GetRDBMS(rdbmsIID)
+		if err != nil {
+			if errors.Is(err, errNcpRDBMSNotFound) {
+				return nil
+			}
+			cblogger.Warnf("NCP RDBMS %s: lookup failed while waiting for deletion: %v; retrying", rdbmsIID.SystemId, err)
+		} else {
+			cblogger.Infof("NCP RDBMS %s status while waiting for deletion: %s", rdbmsIID.SystemId, info.Status)
+		}
+		time.Sleep(15 * time.Second)
+	}
+	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be deleted", timeout, rdbmsIID.SystemId)
+}
+
+// ncpRDBMSMatches reports whether a listed instance is the one the IID refers to.
+// The SystemId (instance number) takes precedence over the NameId (service name).
+func ncpRDBMSMatches(iid irs.IID, instanceNo, serviceName string) bool {
+	if iid.SystemId != "" {
+		return instanceNo == iid.SystemId
+	}
+	return serviceName == iid.NameId
 }
 
 // DeleteRDBMS deletes an NCP managed database instance.
@@ -695,6 +769,15 @@ func (handler *NcpVpcRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) {
 	if err != nil {
 		LoggingError(hiscallInfo, err)
 		return false, fmt.Errorf("failed to delete RDBMS instance '%s': %w", systemID, err)
+	}
+
+	// NCP deletes asynchronously. Wait until the instance is gone, so the caller does not
+	// drop the metadata (and the user does not delete the VPC/Subnet) while the instance
+	// still exists in the CSP. On a timeout an error is returned, so the metadata is kept
+	// and the deletion can be checked or retried later.
+	if err := handler.waitForRDBMSDeleted(irs.IID{NameId: info.IId.NameId, SystemId: systemID}, 30*time.Minute); err != nil {
+		LoggingError(hiscallInfo, err)
+		return false, err
 	}
 
 	LoggingInfo(hiscallInfo, start)

@@ -76,6 +76,7 @@ const (
 // Reference: https://api.ncloud-docs.com/docs/nks
 const (
 	ncpClusterStatusCreating = "CREATING"
+	ncpClusterStatusWorking  = "WORKING" // an operation (e.g. node pool create/update) is in progress
 	ncpClusterStatusRunning  = "RUNNING"
 	ncpClusterStatusDeleting = "DELETING"
 	ncpClusterStatusReturned = "RETURNED"
@@ -93,6 +94,8 @@ func convertNCPClusterStatus(ncpStatus string) irs.ClusterStatus {
 	switch ncpStatus {
 	case ncpClusterStatusCreating:
 		return irs.ClusterCreating
+	case ncpClusterStatusWorking:
+		return irs.ClusterUpdating
 	case ncpClusterStatusRunning:
 		return irs.ClusterActive
 	case ncpClusterStatusDeleting:

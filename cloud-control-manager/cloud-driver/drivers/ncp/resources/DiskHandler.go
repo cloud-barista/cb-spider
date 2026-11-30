@@ -577,7 +577,7 @@ func (diskHandler *NcpVpcDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.II
 
 	// Wait for Disk Detachment finished
 	curStatus, waitErr := diskHandler.waitForDiskDetachment(diskIID)
-	if err != nil {
+	if waitErr != nil {
 		newErr := fmt.Errorf("Failed to Wait to Get Disk Info. [%v]", waitErr.Error())
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
@@ -609,8 +609,9 @@ func (diskHandler *NcpVpcDiskHandler) getNcpDiskInfo(diskIID irs.IID) (*vserver.
 	}
 
 	if len(result.BlockStorageInstanceList) < 1 {
-		cblogger.Debug("### BlockStorageInstance does Not Exist!!")
-		return nil, nil
+		// Return an error, not (nil, nil): every caller dereferences the result
+		// (e.g. a disk deleted while its metadb row still exists).
+		return nil, fmt.Errorf("Block Storage Instance [%s] Not Found", diskIID.SystemId)
 	}
 	return result.BlockStorageInstanceList[0], nil
 }
@@ -634,7 +635,7 @@ func (diskHandler *NcpVpcDiskHandler) waitForDiskCreation(diskIID irs.IID) (irs.
 		cblogger.Infof("==> Disk Status : [%s]", string(curStatus))
 
 		switch string(curStatus) {
-		case "Creating":
+		case "Creating", "Unknown": // right after creation NCP may report an initial status that is not mapped yet ('Unknown')
 			curRetryCnt++
 			cblogger.Infof("The Disk is still 'Creating', so wait for a second more before inquiring the Disk info.")
 			time.Sleep(time.Second * 2)
@@ -702,7 +703,7 @@ func (diskHandler *NcpVpcDiskHandler) waitForDiskDetachment(diskIID irs.IID) (ir
 		cblogger.Infof("==> Disk Status : [%s]", string(curStatus))
 
 		switch string(curStatus) {
-		case string(irs.DiskCreating), string(irs.DiskAttached), string(irs.DiskDeleting), string(irs.DiskError), "Detaching", "Unknown" :
+		case string(irs.DiskCreating), string(irs.DiskAttached), string(irs.DiskDeleting), string(irs.DiskError), "Unknown" :
 			curRetryCnt++
 			cblogger.Infof("The Disk is still [%s], so wait for a second more during the Disk 'Detachment'.", string(curStatus))
 			time.Sleep(time.Second * 2)
@@ -785,16 +786,15 @@ func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStora
 			VMClient:    	diskHandler.VMClient,
 		}
 
-		vmInfo, err := vmHandler.getNcpVMInfo(ncloud.StringValue(storage.ServerInstanceNo))
+		serverInstanceNo := ncloud.StringValue(storage.ServerInstanceNo)
+		diskInfo.OwnerVM = irs.IID{NameId: serverInstanceNo, SystemId: serverInstanceNo}
+		vmInfo, err := vmHandler.getNcpVMInfo(serverInstanceNo)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Get the VM Info. : [%v] ", err)
-			cblogger.Error(newErr.Error())
-			return irs.DiskInfo{}, newErr
-		}
-
-		diskInfo.OwnerVM = irs.IID{
-			NameId: 	ncloud.StringValue(vmInfo.ServerName),
-			SystemId: 	ncloud.StringValue(storage.ServerInstanceNo),
+			// The VM can be gone while the disk is still reported attached (e.g. during VM deletion).
+			// Keep the server ID instead of failing the whole GetDisk (and so ListDisk).
+			cblogger.Infof("Failed to Get the VM [%s] of the attached Disk, so use its ID : [%v]", serverInstanceNo, err)
+		} else if vmInfo != nil {
+			diskInfo.OwnerVM.NameId = ncloud.StringValue(vmInfo.ServerName)
 		}
 	}
 
@@ -827,8 +827,12 @@ func convertDiskStatus(diskStatus string) irs.DiskStatus {
 		resultStatus = irs.DiskDeleting
 	case "error":
 		resultStatus = irs.DiskError
+	// Transitional statuses are reported with the 5 standard statuses: a disk keeps its previous status
+	// until the attach/detach is done (raw NCP values: 'attaching' / 'detaching' with operation ATTAC / DETAC).
+	case "attaching":
+		resultStatus = irs.DiskAvailable
 	case "detaching":
-		resultStatus = "Detaching"		
+		resultStatus = irs.DiskAttached
 	default:
 		resultStatus = "Unknown"
 	}

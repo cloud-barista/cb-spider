@@ -383,6 +383,12 @@ func CreateS3Bucket(connectionName, bucketName string) (*minio.BucketInfo, error
 		cblog.Error(err)
 		return nil, err
 	}
+
+	// Hold the lock from the existence check to the metadata insert: otherwise concurrent creates of the
+	// same name all pass the check, and the one whose insert fails rolls back by removing the bucket that
+	// the winner created (some CSPs return success to MakeBucket for a bucket the account already owns).
+	s3BucketSPLock.Lock(connectionName, bucketName)
+	defer s3BucketSPLock.Unlock(connectionName, bucketName)
 	exist, err := infostore.HasByConditions(&S3BucketIIDInfo{}, "connection_name", connectionName, "name_id", bucketName)
 	if err != nil {
 		cblog.Error(err)
@@ -686,6 +692,14 @@ func GetS3BucketRegionInfo(connectionName, bucketName string) (string, error) {
 func DeleteS3Bucket(connectionName, bucketName string, force string) (bool, error) {
 	cblog.Info("call DeleteS3Bucket()")
 
+	s3BucketSPLock.Lock(connectionName, bucketName)
+	defer s3BucketSPLock.Unlock(connectionName, bucketName)
+
+	return deleteS3Bucket(connectionName, bucketName, force)
+}
+
+// deleteS3Bucket deletes the bucket from the CSP and its metadata. The caller must hold s3BucketSPLock.
+func deleteS3Bucket(connectionName, bucketName string, force string) (bool, error) {
 	// (1) get IID for the bucket
 	var iidInfo S3BucketIIDInfo
 	err := infostore.GetByConditions(&iidInfo, "connection_name", connectionName, "name_id", bucketName)
@@ -2642,6 +2656,10 @@ func deleteGCPBucketCORS(connectionName string, bucketName string) (bool, error)
 func SetS3BucketCORS(connectionName string, bucketName string, allowedOrigins []string, allowedMethods []string, allowedHeaders []string, exposeHeaders []string, maxAgeSeconds int) (bool, error) {
 	cblog.Info("call SetS3BucketCORS()")
 
+	// serialize CORS writes and bucket deletes: a concurrent CORS delete would break the propagation check below
+	s3BucketSPLock.Lock(connectionName, bucketName)
+	defer s3BucketSPLock.Unlock(connectionName, bucketName)
+
 	connInfo, err := GetS3ConnectionInfo(connectionName)
 	if err != nil {
 		return false, err
@@ -2783,6 +2801,9 @@ func GetS3BucketCORS(connectionName string, bucketName string) (*cors.Config, er
 
 func DeleteS3BucketCORS(connectionName string, bucketName string) (bool, error) {
 	cblog.Info("call DeleteS3BucketCORS()")
+
+	s3BucketSPLock.Lock(connectionName, bucketName)
+	defer s3BucketSPLock.Unlock(connectionName, bucketName)
 
 	connInfo, err := GetS3ConnectionInfo(connectionName)
 	if err != nil {
@@ -3560,6 +3581,19 @@ func ForceEmptyAndDeleteBucket(connectionName, bucketName string) (bool, error) 
 	cblog.Info("call ForceEmptyAndDeleteBucket()")
 	cblog.Infof("Parameters - Connection: %s, Bucket: %s", connectionName, bucketName)
 
+	s3BucketSPLock.Lock(connectionName, bucketName)
+	defer s3BucketSPLock.Unlock(connectionName, bucketName)
+
+	// a concurrent force-delete of the same bucket may have finished while this one waited for the lock
+	exist, err := infostore.HasByConditions(&S3BucketIIDInfo{}, "connection_name", connectionName, "name_id", bucketName)
+	if err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+	if !exist {
+		return false, fmt.Errorf("S3 Bucket '%s' does not exist in connection '%s'", bucketName, connectionName)
+	}
+
 	connInfo, err := GetS3ConnectionInfo(connectionName)
 	if err != nil {
 		return false, err
@@ -3601,7 +3635,9 @@ func ForceEmptyAndDeleteBucket(connectionName, bucketName string) (bool, error) 
 	for attempt := 1; attempt <= maxRetries; attempt++ {
 		cblog.Infof("Attempt %d/%d to delete bucket %s", attempt, maxRetries, bucketName)
 
-		success, err = DeleteS3Bucket(connectionName, bucketName, "true")
+		// force "false": with "true" a failed RemoveBucket (e.g. an object put after emptying) would still
+		// delete the metadata and report success, leaving the bucket in the CSP, and the retries would never run
+		success, err = deleteS3Bucket(connectionName, bucketName, "false")
 		if err == nil && success {
 			cblog.Infof("Successfully force-emptied and deleted bucket %s on attempt %d", bucketName, attempt)
 			return true, nil
@@ -3666,6 +3702,9 @@ func RegisterS3Bucket(connectionName string, userIID cres.IID) (*S3BucketWithIID
 		cblog.Error(err)
 		return nil, err
 	}
+
+	s3BucketSPLock.Lock(connectionName, userIID.NameId)
+	defer s3BucketSPLock.Unlock(connectionName, userIID.NameId)
 
 	// Check if already registered
 	exist, err := infostore.HasByConditions(&S3BucketIIDInfo{}, "connection_name", connectionName, "name_id", userIID.NameId)
@@ -3770,6 +3809,9 @@ func UnregisterS3Bucket(connectionName string, nameId string) (bool, error) {
 		cblog.Error(err)
 		return false, err
 	}
+
+	s3BucketSPLock.Lock(connectionName, nameId)
+	defer s3BucketSPLock.Unlock(connectionName, nameId)
 
 	exist, err := infostore.HasByConditions(&S3BucketIIDInfo{}, "connection_name", connectionName, "name_id", nameId)
 	if err != nil {

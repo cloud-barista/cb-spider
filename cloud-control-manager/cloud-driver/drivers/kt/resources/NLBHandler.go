@@ -10,6 +10,7 @@
 package resources
 
 import (
+	"sort"
 	// "errors"
 	"context"
 	"fmt"
@@ -108,7 +109,7 @@ func (nlbHandler *KTVpcNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (createNLB 
 		loggingError(callLogInfo, newErr)
 		return irs.NLBInfo{}, newErr
 	}
-	
+
 	healthCheckURL := ""
 	if strings.EqualFold(nlbReqInfo.HealthChecker.Protocol, "HTTP") || strings.EqualFold(nlbReqInfo.HealthChecker.Protocol, "HTTPS") {
 		healthCheckURL = DefaultHealthCheckURL
@@ -706,6 +707,21 @@ func (nlbHandler *KTVpcNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (ir
 		time.Sleep(time.Second * 5)
 	}
 
+	// Wait until the added VMs are in the list, so that a Get or RemoveVMs right after this sees them.
+	addedIDs := map[string]bool{}
+	for _, vm := range vmInfoList {
+		addedIDs[vm.VmID] = true
+	}
+	if _, met, waitErr := nlbHandler.pollNLBVMList(nlbIID, nlbChangeWaitTimeout, func(list []ktvpclb.LbServer) bool {
+		missing, _ := nlbMembership(list, addedIDs)
+		return len(missing) == 0
+	}); waitErr != nil || !met {
+		newErr := fmt.Errorf("The added VM(s) do not appear in the NLB member list after waiting %v (err: %v)", nlbChangeWaitTimeout, waitErr)
+		cblogger.Error(newErr.Error())
+		loggingError(callLogInfo, newErr)
+		return irs.VMGroupInfo{}, newErr
+	}
+
 	nlbInfo, getErr := nlbHandler.GetNLB(nlbIID)
 	if getErr != nil {
 		newErr := fmt.Errorf("Failed to Get New NLB Info : [%v]", getErr)
@@ -728,23 +744,6 @@ func (nlbHandler *KTVpcNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) 
 	if len(*vmIIDs) < 1 {
 		newErr := fmt.Errorf("Failded to Find any VM to Add to the VMGroup!!")
 		cblogger.Error(newErr.Error())
-		return false, newErr
-	}
-
-	// Check current VM count in the NLB
-	_, currentVMCount, err := nlbHandler.getNLBVMList(nlbIID)
-	if err != nil {
-		newErr := fmt.Errorf("Failed to get current VM count of NLB: %v", err)
-		cblogger.Error(newErr.Error())
-		loggingError(callLogInfo, newErr)
-		return false, newErr
-	}
-
-	// KT Cloud requires at least one VM in the NLB at all times
-	if currentVMCount-len(*vmIIDs) < 1 {
-		newErr := fmt.Errorf("Cannot remove all VMs from NLB. KT Cloud NLB requires at least one VM. Current VM count: %d, Requested removal: %d. Please ensure at least one VM remains in the NLB", currentVMCount, len(*vmIIDs))
-		cblogger.Error(newErr.Error())
-		loggingError(callLogInfo, newErr)
 		return false, newErr
 	}
 
@@ -781,14 +780,46 @@ func (nlbHandler *KTVpcNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) 
 		return false, newErr
 	}
 
+	removeIDs := map[string]bool{}
 	for _, vm := range vmInfoList {
-		serviceId, err := nlbHandler.getNlbServiceIdWithVMId(nlbIID.SystemId, vm.VmID)
-		if err != nil {
-			newErr := fmt.Errorf("Failed to Get the Service ID of the VM on the NLB. [%v]", err.Error())
-			cblogger.Error(newErr.Error())
-			loggingError(callLogInfo, newErr)
-			return false, newErr
+		removeIDs[vm.VmID] = true
+	}
+
+	// KT's server list can briefly miss a just-added member (seen right after AddVMs), so re-read it
+	// for a while before rejecting: all requested VMs must be members and at least one VM must remain.
+	nlbVmList, met, err := nlbHandler.pollNLBVMList(nlbIID, nlbRemoveListTimeout, func(list []ktvpclb.LbServer) bool {
+		missing, remaining := nlbMembership(list, removeIDs)
+		return len(missing) == 0 && remaining >= 1
+	})
+	if err != nil {
+		newErr := fmt.Errorf("Failed to get the current VM list of the NLB: %v", err)
+		cblogger.Error(newErr.Error())
+		loggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+	if !met {
+		var newErr error
+		if missing, remaining := nlbMembership(nlbVmList, removeIDs); len(missing) > 0 {
+			newErr = fmt.Errorf("The VM(s) %v are not members of the NLB", missing)
+		} else {
+			// KT Cloud requires at least one VM in the NLB at all times
+			newErr = fmt.Errorf("Cannot remove all VMs from NLB. KT Cloud NLB requires at least one VM. Current VM count: %d, Requested removal: %d. Please ensure at least one VM remains in the NLB", remaining+len(removeIDs), len(removeIDs))
 		}
+		cblogger.Error(newErr.Error())
+		loggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+	serviceIDs := map[string]string{}
+	for _, server := range nlbVmList {
+		serviceIDs[server.VmID] = server.ServiceID
+	}
+
+	for _, vm := range vmInfoList {
+		serviceId := serviceIDs[vm.VmID]
+		if serviceId == "" {
+			continue // the same VM is requested twice
+		}
+		delete(serviceIDs, vm.VmID)
 
 		removeOpts := ktvpclb.RemoveServerOpts{
 			NlbID:     nlbIID.SystemId, // Required
@@ -809,7 +840,62 @@ func (nlbHandler *KTVpcNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) 
 		time.Sleep(time.Second * 5)
 	}
 
+	// Wait until the removed VMs are gone from the list, so that a Get right after this does not show them.
+	if _, met, err := nlbHandler.pollNLBVMList(nlbIID, nlbChangeWaitTimeout, func(list []ktvpclb.LbServer) bool {
+		missing, _ := nlbMembership(list, removeIDs)
+		return len(missing) == len(removeIDs)
+	}); err != nil || !met {
+		newErr := fmt.Errorf("The removed VM(s) still remain in the NLB member list after waiting %v (err: %v)", nlbChangeWaitTimeout, err)
+		cblogger.Error(newErr.Error())
+		loggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+
 	return true, nil
+}
+
+const (
+	nlbRemoveListTimeout = 30 * time.Second
+	nlbChangeWaitTimeout = 2 * time.Minute
+)
+
+// nlbMembership returns the VM IDs in targetIDs that are not in the list and the count of
+// list members that are not in targetIDs.
+func nlbMembership(list []ktvpclb.LbServer, targetIDs map[string]bool) (missing []string, others int) {
+	present := map[string]bool{}
+	for _, server := range list {
+		if targetIDs[server.VmID] {
+			present[server.VmID] = true
+		} else {
+			others++
+		}
+	}
+	for id := range targetIDs {
+		if !present[id] {
+			missing = append(missing, id)
+		}
+	}
+	sort.Strings(missing)
+	return missing, others
+}
+
+// pollNLBVMList re-reads the NLB server list (3s interval) until cond is true or the timeout passes.
+// It returns the last list read and whether cond was met.
+func (nlbHandler *KTVpcNLBHandler) pollNLBVMList(nlbIID irs.IID, timeout time.Duration, cond func([]ktvpclb.LbServer) bool) ([]ktvpclb.LbServer, bool, error) {
+	for deadline := time.Now().Add(timeout); ; {
+		list, _, err := nlbHandler.getNLBVMList(nlbIID)
+		if err != nil {
+			return nil, false, err
+		}
+		if cond(list) {
+			return list, true, nil
+		}
+		if time.Now().After(deadline) {
+			return list, false, nil
+		}
+		cblogger.Infof("The NLB [%s] member list does not show the expected change yet, so re-reading it", nlbIID.SystemId)
+		time.Sleep(3 * time.Second)
+	}
 }
 
 func (nlbHandler *KTVpcNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.HealthInfo, error) {
@@ -848,9 +934,10 @@ func (nlbHandler *KTVpcNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.Hea
 	for _, vm := range nlbVmList {
 		vmName, err := vmHandler.getVmNameWithId(vm.VmID)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Get the VM Name with the VM ID : [%v]", err)
-			cblogger.Error(newErr.Error())
-			return irs.HealthInfo{}, newErr
+			// The member VM can be gone while still registered in the NLB (e.g. just deleted):
+			// keep its ID instead of failing the whole NLB query (and so DeleteNLB, which reads it first).
+			cblogger.Infof("Failed to get the name of the member VM [%s] of the NLB, so its ID is used : %v", vm.VmID, err)
+			vmName = vm.VmID
 		}
 
 		allVMs = append(allVMs, irs.IID{NameId: vmName, SystemId: vm.VmID})
@@ -964,7 +1051,7 @@ func (nlbHandler *KTVpcNLBHandler) getVMGroupInfo(nlbId string) (irs.VMGroupInfo
 	}
 
 	vmGroupInfo := irs.VMGroupInfo{
-		Protocol: ktNLB.ServiceType,                    // Caution!!
+		Protocol: ktNLB.ServiceType,                     // Caution!!
 		Port:     strconv.Itoa(nlbVmList[0].PublicPort), // In case, Any VM exists
 		// CspID:    	"NA",
 		KeyValueList: irs.StructToKeyValueList(nlbVmList[0]),
@@ -978,10 +1065,10 @@ func (nlbHandler *KTVpcNLBHandler) getVMGroupInfo(nlbId string) (irs.VMGroupInfo
 	for _, vm := range nlbVmList {
 		vmName, err := vmHandler.getVmNameWithId(vm.VmID)
 		if err != nil {
-			newErr := fmt.Errorf("failed to get VM name with ID [%s]: %w", vm.VmID, err)
-			cblogger.Error(newErr.Error())
-			loggingError(callLogInfo, newErr)
-			return irs.VMGroupInfo{}, newErr
+			// The member VM can be gone while still registered in the NLB (e.g. just deleted):
+			// keep its ID instead of failing the whole NLB query (and so DeleteNLB, which reads it first).
+			cblogger.Infof("Failed to get the name of the member VM [%s] of the NLB, so its ID is used : %v", vm.VmID, err)
+			vmName = vm.VmID
 		}
 
 		vmIIds = append(vmIIds, irs.IID{
@@ -1056,7 +1143,7 @@ func (nlbHandler *KTVpcNLBHandler) mappingNlbInfo(nlb *ktvpclb.LoadBalancer) (ir
 
 	if strings.EqualFold(nlb.NetworkID, "") {
 		newErr := fmt.Errorf("Invalid nlb.NetworkID!!")
-		cblogger.Error(newErr.Error())		
+		cblogger.Error(newErr.Error())
 		return irs.NLBInfo{}, newErr
 	}
 
@@ -1532,8 +1619,8 @@ func (nlbHandler *KTVpcNLBHandler) getTierNetIdOfVMGroup(ctx context.Context, vm
 			return "", newErr
 		}
 
-		tierNetIds 	= append(tierNetIds, *tierNetId)
-		vmNames		= append(vmNames, vmIID.NameId)
+		tierNetIds = append(tierNetIds, *tierNetId)
+		vmNames = append(vmNames, vmIID.NameId)
 
 		cblogger.Infof("VM %s (ID: %s) is in subnet %s (tier name: %s)", vmIID.NameId, vmId, *tierNetId, subnetName)
 	}

@@ -11,6 +11,8 @@ package commonruntime
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -70,9 +72,82 @@ var rdbmsSPLock = splock.New()
 var publicipSPLock = splock.New()
 var nicSPLock = splock.New()
 
+// vmPublicIPSPLock serializes the VM-level PublicIP operations (Assign/Unassign/Attach/DetachVMPublicIP) per VM.
+// Each of them is a check-then-act over several calls (GetVM -> Create/Associate/Disassociate/DeletePublicIP)
+// that take their own locks one at a time; without this, two requests on the same VM can both pass the check.
+// It is always taken first and never while holding vmSPLock/publicipSPLock, so it cannot deadlock with them.
+var vmPublicIPSPLock = splock.New()
+
 // vpcSharedResourceSPLock protects VPC-level shared resources (e.g., GCP Service Networking Peering, Azure Private DNS Zone)
 // that are created/deleted per VPC but shared by multiple RDBMS instances.
 var vpcSharedResourceSPLock = splock.New()
+
+// s3BucketSPLock serializes the operations that change a bucket's existence or its mapping
+// (create, register, unregister, delete, force-delete) and the bucket CORS writes, per (connection, bucket name).
+// Object operations do not take it: deleting a non-empty bucket is rejected by the CSP.
+var s3BucketSPLock = splock.New()
+
+// refRLocks is a set of read locks on the resources a create request refers to (VPC, SG, KeyPair, ...).
+// Typical use: read-lock the VPC only while IIDs are resolved from metadb and release() it before the
+// long CSP create call (a CSP refuses to delete an in-use VPC/Subnet). Keep resources a CSP lets you
+// delete while in use (e.g. KeyPair) marked with registerCreateRefs (see InUseRegistry.go) instead.
+// Usage:
+//
+//	var refLocks refRLocks
+//	defer refLocks.release() // for early-return paths
+//	refLocks.rLock(vpcSPLock, connectionName, vpcName)
+//	... resolve IIDs ...
+//	refLocks.release()
+//	... CSP create call ...
+//
+// The same (lock, id) is read-locked only once: re-RLocking one RWMutex in a goroutine
+// deadlocks if a writer queues between the two RLocks.
+type refRLocks struct {
+	held []refRLockKey
+	seen map[refRLockKey]bool
+}
+
+type refRLockKey struct {
+	spLock *splock.SPLOCK
+	conn   string
+	id     string
+}
+
+func (r *refRLocks) rLock(spLock *splock.SPLOCK, conn string, id string) {
+	key := refRLockKey{spLock, conn, id}
+	if r.seen == nil {
+		r.seen = map[refRLockKey]bool{}
+	}
+	if r.seen[key] {
+		return
+	}
+	spLock.RLock(conn, id)
+	r.seen[key] = true
+	r.held = append(r.held, key)
+}
+
+// rLockAll read-locks several ids of one lock type in sorted order.
+// Holding one read lock while waiting for another can deadlock when two requests lock
+// the same ids in different orders and writers are queued on both (RWMutex writer
+// preference): e.g. CreateCluster[sgA,sgB] + CreateCluster[sgB,sgA] + AddRules(sgA) + AddRules(sgB).
+// A global (lock type, then sorted id) order prevents that cycle.
+func (r *refRLocks) rLockAll(spLock *splock.SPLOCK, conn string, ids []string) {
+	sorted := append([]string(nil), ids...)
+	sort.Strings(sorted)
+	for _, id := range sorted {
+		r.rLock(spLock, conn, id)
+	}
+}
+
+// release unlocks all held locks in reverse order; safe to call more than once.
+func (r *refRLocks) release() {
+	for i := len(r.held) - 1; i >= 0; i-- {
+		k := r.held[i]
+		k.spLock.RUnlock(k.conn, k.id)
+	}
+	r.held = nil
+	r.seen = nil
+}
 
 // ====================================================================
 // Common column name and struct for GORM
@@ -81,6 +156,7 @@ const NAME_ID_COLUMN = "name_id"
 const SYSTEM_ID_COLUMN = "system_id"
 const OWNER_VPC_NAME_COLUMN = "owner_vpc_name"
 const OWNER_CLUSTER_NAME_COLUMN = "owner_cluster_name"
+const OWNER_VM_NAME_COLUMN = "owner_vm_name"
 
 type FirstIIDInfo struct {
 	ConnectionName string `gorm:"primaryKey"` // ex) "aws-seoul-config"
@@ -222,6 +298,23 @@ func getAWSNLBShortID(inID string) string {
 //     the wait on this check. A message it cannot recognize turns a successful
 //     deletion into an error and leaves a stale IID in the meta DB.
 //   - ListXXX() degrades to a stub IID instead of failing the whole listing.
+// callDriver calls a driver function and turns a panic inside it into an error.
+// List APIs run without resource locks, so drivers can see half-built or half-deleted CSP
+// resources (e.g. a terminating VM without NICs) and may dereference a missing field.
+// Several List paths call drivers in their own goroutines, which Echo's Recover middleware
+// does not cover, so a driver panic there would otherwise crash the whole server.
+func callDriver[T any](what string, f func() (T, error)) (ret T, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			var zero T
+			ret = zero
+			err = fmt.Errorf("%s: driver panic: %v", what, r)
+			cblog.Errorf("%v\n%s", err, debug.Stack())
+		}
+	}()
+	return f()
+}
+
 func checkNotFoundError(err error) bool {
 	msg := err.Error()
 	msg = strings.ReplaceAll(msg, " ", "")
@@ -229,7 +322,8 @@ func checkNotFoundError(err error) bool {
 
 	return strings.Contains(msg, "notexist") || strings.Contains(msg, "notfound") ||
 		strings.Contains(msg, "failedtofind") || strings.Contains(msg, "failedtogetthevm") ||
-		strings.Contains(msg, "noresult") || strings.Contains(msg, "isundefined")
+		strings.Contains(msg, "noresult") || strings.Contains(msg, "isundefined") ||
+		strings.Contains(msg, "cannotbefound") // e.g. IBM: "The load balancer with ID '...' cannot be found."
 }
 
 func getUserIIDList(iidInfoList []*iidm.IIDInfo) []*cres.IID {
@@ -341,8 +435,31 @@ func UnregisterResource(connectionName string, rsType string, nameId string) (bo
 	case RDBMS:
 		rdbmsSPLock.Lock(connectionName, nameId)
 		defer rdbmsSPLock.Unlock(connectionName, nameId)
+	case PUBLICIP:
+		publicipSPLock.Lock(connectionName, nameId)
+		defer publicipSPLock.Unlock(connectionName, nameId)
+	case NIC:
+		nicSPLock.Lock(connectionName, nameId)
+		defer nicSPLock.Unlock(connectionName, nameId)
 	default:
 		return false, fmt.Errorf(rsType + " is not supported Resource!!")
+	}
+
+	// reject while a VM/RDBMS/Cluster being created refers to it (see InUseRegistry.go)
+	inUseKind := map[string]string{VPC: inUseVPC, SG: inUseSG, KEY: inUseKey}[rsType]
+	if inUseKind != "" {
+		if err := checkNotInUse(connectionName, inUseKind, nameId, nameId); err != nil {
+			cblog.Error(err)
+			return false, err
+		}
+	}
+
+	// reject while the cluster is being deleted (DeleteCluster releases the lock while waiting)
+	if rsType == CLUSTER {
+		if err := checkClusterNotDeleting(connectionName, nameId); err != nil {
+			cblog.Error(err)
+			return false, err
+		}
 	}
 
 	// check existence(UserID) and unregister it from metadb
@@ -684,6 +801,9 @@ func UnregisterResource(connectionName string, rsType string, nameId string) (bo
 						cblog.Error(err2)
 						return false, err2
 					}
+					if err := deleteNodeGroupIIDInfos(OneIIdInfo.ConnectionName, nameId); err != nil {
+						return false, err
+					}
 					return true, nil
 				}
 			}
@@ -703,6 +823,9 @@ func UnregisterResource(connectionName string, rsType string, nameId string) (bo
 					if err2 != nil {
 						cblog.Error(err2)
 						return false, err2
+					}
+					if err := deleteNodeGroupIIDInfos(OneIIdInfo.ConnectionName, nameId); err != nil {
+						return false, err
 					}
 					return true, nil
 				}
@@ -758,11 +881,47 @@ func UnregisterResource(connectionName string, rsType string, nameId string) (bo
 			}
 		}
 
+	case PUBLICIP:
+		return unregisterFirstIIDInfo(connectionName, rsType, nameId, &PublicIPIIDInfo{})
+	case NIC:
+		return unregisterFirstIIDInfo(connectionName, rsType, nameId, &NICIIDInfo{})
+
 	default:
 		return false, fmt.Errorf(rsType + " is not supported Resource!!")
 	}
 
 	return false, fmt.Errorf("The %s '%s' does not exist!", RSTypeString(rsType), nameId)
+}
+
+// unregisterFirstIIDInfo removes the metadb entry of a resource without an owner VPC (PublicIP, NIC).
+// It follows the same name scope as their Register/Create: global NameId in PERMISSION_BASED_CONTROL_MODE,
+// (connection, NameId) otherwise.
+func unregisterFirstIIDInfo(connectionName string, rsType string, nameId string, info interface{}) (bool, error) {
+	var isExist bool
+	var err error
+	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
+		isExist, err = infostore.HasByCondition(info, NAME_ID_COLUMN, nameId)
+	} else {
+		isExist, err = infostore.HasByConditions(info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, nameId)
+	}
+	if err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+	if !isExist {
+		return false, fmt.Errorf("The %s '%s' does not exist!", RSTypeString(rsType), nameId)
+	}
+
+	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
+		_, err = infostore.DeleteByCondition(info, NAME_ID_COLUMN, nameId)
+	} else {
+		_, err = infostore.DeleteByConditions(info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, nameId)
+	}
+	if err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+	return true, nil
 }
 
 // list all Resources for management
@@ -806,6 +965,10 @@ func ListAllResource(connectionName string, rsType string) (AllResourceList, err
 		handler, err = cldConn.CreateClusterHandler()
 	case RDBMS:
 		handler, err = cldConn.CreateRDBMSHandler()
+	case PUBLICIP:
+		handler, err = cldConn.CreatePublicIPHandler()
+	case NIC:
+		handler, err = cldConn.CreateNICHandler()
 	default:
 		return AllResourceList{}, fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -918,6 +1081,28 @@ func ListAllResource(connectionName string, rsType string) (AllResourceList, err
 			iidList = append(iidList, &iid)
 		}
 
+	case PUBLICIP:
+		var iidInfoList []*PublicIPIIDInfo
+		err = infostore.ListByCondition(&iidInfoList, CONNECTION_NAME_COLUMN, connectionName)
+		if err != nil {
+			cblog.Error(err)
+			return AllResourceList{}, err
+		}
+		for _, info := range iidInfoList {
+			iid := makeUserIID(info.NameId, info.SystemId)
+			iidList = append(iidList, &iid)
+		}
+	case NIC:
+		var iidInfoList []*NICIIDInfo
+		err = infostore.ListByCondition(&iidInfoList, CONNECTION_NAME_COLUMN, connectionName)
+		if err != nil {
+			cblog.Error(err)
+			return AllResourceList{}, err
+		}
+		for _, info := range iidInfoList {
+			iid := makeUserIID(info.NameId, info.SystemId)
+			iidList = append(iidList, &iid)
+		}
 	default:
 		return AllResourceList{}, fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -1032,6 +1217,24 @@ func ListAllResource(connectionName string, rsType string) (AllResourceList, err
 			}
 		}
 
+	case PUBLICIP:
+		infoList, err := handler.(cres.PublicIPHandler).ListPublicIP()
+		if err != nil {
+			cblog.Error(err)
+			return AllResourceList{}, err
+		}
+		for _, info := range infoList {
+			iidCSPList = append(iidCSPList, &info.IId)
+		}
+	case NIC:
+		infoList, err := handler.(cres.NICHandler).ListNIC()
+		if err != nil {
+			cblog.Error(err)
+			return AllResourceList{}, err
+		}
+		for _, info := range infoList {
+			iidCSPList = append(iidCSPList, &info.IId)
+		}
 	default:
 		return AllResourceList{}, fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -1141,6 +1344,10 @@ func ListAllResourceInfo(connectionName string, rsType cres.RSType) (AllResource
 		handler, err = cldConn.CreateClusterHandler()
 	case cres.RDBMS:
 		handler, err = cldConn.CreateRDBMSHandler()
+	case cres.PUBLICIP:
+		handler, err = cldConn.CreatePublicIPHandler()
+	case cres.NIC:
+		handler, err = cldConn.CreateNICHandler()
 	default:
 		return AllResourceInfoList{}, fmt.Errorf("%s is not a supported resource type", rsType)
 	}
@@ -1232,6 +1439,18 @@ func fetchIIDList(connectionName string, rsType cres.RSType, iidList *[]*cres.II
 		for _, info := range iidInfoList {
 			*iidList = append(*iidList, &cres.IID{NameId: info.NameId, SystemId: info.SystemId})
 		}
+	case cres.PUBLICIP:
+		var iidInfoList []*PublicIPIIDInfo
+		err = infostore.ListByCondition(&iidInfoList, CONNECTION_NAME_COLUMN, connectionName)
+		for _, info := range iidInfoList {
+			*iidList = append(*iidList, &cres.IID{NameId: info.NameId, SystemId: info.SystemId})
+		}
+	case cres.NIC:
+		var iidInfoList []*NICIIDInfo
+		err = infostore.ListByCondition(&iidInfoList, CONNECTION_NAME_COLUMN, connectionName)
+		for _, info := range iidInfoList {
+			*iidList = append(*iidList, &cres.IID{NameId: info.NameId, SystemId: info.SystemId})
+		}
 	default:
 		return fmt.Errorf("%s is not a supported resource type", rsType)
 	}
@@ -1272,6 +1491,12 @@ func fetchResourceInfoList(handler interface{}, rsType cres.RSType) ([]interface
 		for _, info := range infoList {
 			redactRDBMSMasterCredentials(info)
 		}
+		return convertToInterfaceSlice(infoList), err
+	case cres.PUBLICIP:
+		infoList, err := handler.(cres.PublicIPHandler).ListPublicIP()
+		return convertToInterfaceSlice(infoList), err
+	case cres.NIC:
+		infoList, err := handler.(cres.NICHandler).ListNIC()
 		return convertToInterfaceSlice(infoList), err
 	default:
 		return nil, fmt.Errorf("%s is not a supported resource type", rsType)
@@ -1334,6 +1559,10 @@ func resourceInfoMatchesIID(info interface{}, driverSystemId string) bool {
 		return v.IId.SystemId == driverSystemId
 	case *cres.RDBMSInfo:
 		return v.IId.SystemId == driverSystemId
+	case *cres.PublicIPInfo:
+		return v.IId.SystemId == driverSystemId
+	case *cres.NICInfo:
+		return v.IId.SystemId == driverSystemId
 	default:
 		return false
 	}
@@ -1376,6 +1605,14 @@ func resourceInfoInMappedList(rsType cres.RSType, info interface{}, mappedList [
 			}
 		case cres.RDBMS:
 			if mapped, ok := mappedInfo.(*cres.RDBMSInfo); ok && mapped.IId.SystemId == info.(*cres.RDBMSInfo).IId.SystemId {
+				return true
+			}
+		case cres.PUBLICIP:
+			if mapped, ok := mappedInfo.(*cres.PublicIPInfo); ok && mapped.IId.SystemId == info.(*cres.PublicIPInfo).IId.SystemId {
+				return true
+			}
+		case cres.NIC:
+			if mapped, ok := mappedInfo.(*cres.NICInfo); ok && mapped.IId.SystemId == info.(*cres.NICInfo).IId.SystemId {
 				return true
 			}
 		default:
@@ -1481,6 +1718,10 @@ func DeleteCSPResource(connectionName string, rsType string, systemID string) (b
 		handler, err = cldConn.CreateClusterHandler()
 	case RDBMS:
 		handler, err = cldConn.CreateRDBMSHandler()
+	case PUBLICIP:
+		handler, err = cldConn.CreatePublicIPHandler()
+	case NIC:
+		handler, err = cldConn.CreateNICHandler()
 	default:
 		return false, "", fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -1550,6 +1791,18 @@ func DeleteCSPResource(connectionName string, rsType string, systemID string) (b
 			return false, "", err
 		}
 
+	case PUBLICIP:
+		result, err = handler.(cres.PublicIPHandler).DeletePublicIP(iid)
+		if err != nil {
+			cblog.Error(err)
+			return false, "", err
+		}
+	case NIC:
+		result, err = handler.(cres.NICHandler).DeleteNIC(iid)
+		if err != nil {
+			cblog.Error(err)
+			return false, "", err
+		}
 	default:
 		return false, "", fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -1690,6 +1943,10 @@ func GetCSPResourceInfo(connectionName string, rsType string, systemID string) (
 		handler, err = cldConn.CreateClusterHandler()
 	case RDBMS:
 		handler, err = cldConn.CreateRDBMSHandler()
+	case PUBLICIP:
+		handler, err = cldConn.CreatePublicIPHandler()
+	case NIC:
+		handler, err = cldConn.CreateNICHandler()
 	default:
 		return nil, fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -1767,6 +2024,20 @@ func GetCSPResourceInfo(connectionName string, rsType string, systemID string) (
 		}
 		jsonResult, _ = json.Marshal(result)
 
+	case PUBLICIP:
+		result, err := handler.(cres.PublicIPHandler).GetPublicIP(iid)
+		if err != nil {
+			cblog.Error(err)
+			return nil, err
+		}
+		jsonResult, _ = json.Marshal(result)
+	case NIC:
+		result, err := handler.(cres.NICHandler).GetNIC(iid)
+		if err != nil {
+			cblog.Error(err)
+			return nil, err
+		}
+		jsonResult, _ = json.Marshal(result)
 	default:
 		return nil, fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -1883,6 +2154,22 @@ func GetCSPResourceName(connectionName string, rsType string, nameID string) (st
 		}
 		// (2) get DriverNameId and return it
 		return makeDriverIID(iid.NameId, iid.SystemId).NameId, nil
+	case PUBLICIP:
+		var iid PublicIPIIDInfo
+		err = infostore.GetByConditions(&iid, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, nameID)
+		if err != nil {
+			cblog.Error(err)
+			return "", err
+		}
+		return makeDriverIID(iid.NameId, iid.SystemId).NameId, nil
+	case NIC:
+		var iid NICIIDInfo
+		err = infostore.GetByConditions(&iid, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, nameID)
+		if err != nil {
+			cblog.Error(err)
+			return "", err
+		}
+		return makeDriverIID(iid.NameId, iid.SystemId).NameId, nil
 	default:
 		return "", fmt.Errorf(rsType + " is not supported Resource!!")
 	}
@@ -1924,7 +2211,8 @@ func Destroy(connectionName string) (DestroyedInfo, error) {
 	resourceTypeGroups := [][]string{
 		{CLUSTER, MYIMAGE, NLB, RDBMS},
 		{VM},
-		{DISK},
+		{DISK, NIC}, // NIC after VM (detached on termination), before SG/VPC (it holds them)
+		{PUBLICIP},  // after VM and NIC: an associated PublicIP cannot be released (e.g. AWS EIP)
 		{KEY, SG},
 		{VPC},
 	}
@@ -2035,6 +2323,10 @@ func deleteAllResourcesInResType(connectionName string, rsType string) (*Deleted
 				_, err = DeleteCluster(connectionName, CLUSTER, nameId, "false")
 			case RDBMS:
 				_, err = DeleteRDBMS(connectionName, RDBMS, nameId, "false")
+			case PUBLICIP:
+				_, err = DeletePublicIP(connectionName, PUBLICIP, nameId, "false")
+			case NIC:
+				_, err = DeleteNIC(connectionName, NIC, nameId, "false")
 			default:
 				err = fmt.Errorf("%s is not supported Resource!!", rsType)
 			}
@@ -2090,6 +2382,12 @@ func ListResourceName(connectionName, rsType string) ([]string, error) {
 		info = &v
 	case RDBMS:
 		v := RDBMSIIDInfo{}
+		info = &v
+	case PUBLICIP:
+		v := PublicIPIIDInfo{}
+		info = &v
+	case NIC:
+		v := NICIIDInfo{}
 		info = &v
 	default:
 		return nil, fmt.Errorf("%s is not a supported Resource!!", rsType)
@@ -2314,6 +2612,58 @@ func getAuthIIDInfoList(connectionName string, iidInfoList interface{}) error {
 				}
 			}
 		}
+	case *[]*PublicIPIIDInfo:
+		tmpIIDInfoList := []*PublicIPIIDInfo{}
+		handler, err := cldConn.CreatePublicIPHandler()
+		if err != nil {
+			cblog.Error(err)
+			return fmt.Errorf("failed to create handler: %v", err)
+		}
+		// Fetch granted ID list from CSP
+		iidList, err := handler.ListIID()
+		if err != nil {
+			cblog.Error(err)
+			return fmt.Errorf("failed to list IIDs from CSP: %v", err)
+		}
+		err = infostore.List(&tmpIIDInfoList)
+		if err != nil {
+			cblog.Error(err)
+			return fmt.Errorf("failed to list from MetaDB: %v", err)
+		}
+
+		for _, tmp := range tmpIIDInfoList {
+			for _, iid := range iidList {
+				if iid.SystemId == getDriverSystemId(cres.IID{NameId: tmp.NameId, SystemId: tmp.SystemId}) {
+					*v = append(*v, tmp)
+				}
+			}
+		}
+	case *[]*NICIIDInfo:
+		tmpIIDInfoList := []*NICIIDInfo{}
+		handler, err := cldConn.CreateNICHandler()
+		if err != nil {
+			cblog.Error(err)
+			return fmt.Errorf("failed to create handler: %v", err)
+		}
+		// Fetch granted ID list from CSP
+		iidList, err := handler.ListIID()
+		if err != nil {
+			cblog.Error(err)
+			return fmt.Errorf("failed to list IIDs from CSP: %v", err)
+		}
+		err = infostore.List(&tmpIIDInfoList)
+		if err != nil {
+			cblog.Error(err)
+			return fmt.Errorf("failed to list from MetaDB: %v", err)
+		}
+
+		for _, tmp := range tmpIIDInfoList {
+			for _, iid := range iidList {
+				if iid.SystemId == getDriverSystemId(cres.IID{NameId: tmp.NameId, SystemId: tmp.SystemId}) {
+					*v = append(*v, tmp)
+				}
+			}
+		}
 	default:
 		return fmt.Errorf("unsupported type for iidInfoList")
 	}
@@ -2377,6 +2727,18 @@ func isNameIdExists(iidInfoList interface{}, nameId string) (bool, error) {
 			}
 		}
 	case *[]*RDBMSIIDInfo:
+		for _, iidInfo := range *v {
+			if iidInfo.NameId == nameId {
+				return true, nil // NameId exists
+			}
+		}
+	case *[]*PublicIPIIDInfo:
+		for _, iidInfo := range *v {
+			if iidInfo.NameId == nameId {
+				return true, nil // NameId exists
+			}
+		}
+	case *[]*NICIIDInfo:
 		for _, iidInfo := range *v {
 			if iidInfo.NameId == nameId {
 				return true, nil // NameId exists
@@ -2459,6 +2821,20 @@ func getAuthIIDInfo(iidInfoList interface{}, nameId string) (interface{}, error)
 			}
 		}
 		return nil, fmt.Errorf("RDBMS '%s' does not exist", nameId)
+	case *[]*PublicIPIIDInfo:
+		for _, iidInfo := range *v {
+			if iidInfo.NameId == nameId {
+				return iidInfo, nil
+			}
+		}
+		return nil, fmt.Errorf("PublicIP '%s' does not exist", nameId)
+	case *[]*NICIIDInfo:
+		for _, iidInfo := range *v {
+			if iidInfo.NameId == nameId {
+				return iidInfo, nil
+			}
+		}
+		return nil, fmt.Errorf("NIC '%s' does not exist", nameId)
 	default:
 		return nil, fmt.Errorf("unsupported type for iidInfoList")
 	}
@@ -2534,6 +2910,20 @@ func getAuthIIDInfoBySystemIdContain(iidInfoList interface{}, systemId string) (
 			}
 		}
 		return nil, fmt.Errorf("RDBMS with SystemId containing '%s' not found", systemId)
+	case *[]*PublicIPIIDInfo:
+		for _, iidInfo := range *v {
+			if strings.Contains(iidInfo.SystemId, systemId) {
+				return iidInfo, nil
+			}
+		}
+		return nil, fmt.Errorf("PublicIP with SystemId containing '%s' not found", systemId)
+	case *[]*NICIIDInfo:
+		for _, iidInfo := range *v {
+			if strings.Contains(iidInfo.SystemId, systemId) {
+				return iidInfo, nil
+			}
+		}
+		return nil, fmt.Errorf("NIC with SystemId containing '%s' not found", systemId)
 	default:
 		return nil, fmt.Errorf("unsupported type for iidInfoList")
 	}

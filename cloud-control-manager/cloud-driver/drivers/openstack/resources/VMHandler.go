@@ -409,7 +409,7 @@ func (vmHandler *OpenStackVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error)
 	// Add to List
 	vmStatusList := make([]*irs.VMStatusInfo, len(servers))
 	for idx, s := range servers {
-		vmStatus := getVmStatus(s.Status)
+		vmStatus := getServerStatus(s.Status, s.TaskState)
 		vmStatusInfo := irs.VMStatusInfo{
 			IId: irs.IID{
 				NameId:   s.Name,
@@ -436,7 +436,7 @@ func (vmHandler *OpenStackVMHandler) GetVMStatus(vmIID irs.IID) (irs.VMStatus, e
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	vmStatus := getVmStatus(serverResult.Status)
+	vmStatus := getServerStatus(serverResult.Status, serverResult.TaskState)
 	return vmStatus, nil
 }
 
@@ -537,6 +537,16 @@ func (vmHandler *OpenStackVMHandler) AssociatePublicIP(serverID string) (bool, s
 	return true, publicIP.FloatingIP, nil
 }
 
+// getServerStatus maps a Nova server status, plus its task_state, to a Spider VM status.
+// While a server is being deleted, Nova keeps the previous status (e.g. ACTIVE) with
+// task_state 'deleting' and then reports DELETED / SOFT_DELETED, so these map to Terminating/Terminated.
+func getServerStatus(status string, taskState string) irs.VMStatus {
+	if strings.EqualFold(taskState, "deleting") || strings.EqualFold(taskState, "soft-deleting") {
+		return irs.Terminating
+	}
+	return getVmStatus(status)
+}
+
 func getVmStatus(vmStatus string) irs.VMStatus {
 	var resultStatus string
 	switch strings.ToLower(vmStatus) {
@@ -546,10 +556,11 @@ func getVmStatus(vmStatus string) irs.VMStatus {
 		resultStatus = "Running"
 	case "shutoff":
 		resultStatus = "Suspended"
-	case "reboot":
+	case "reboot", "hard_reboot":
 		resultStatus = "Rebooting"
-	case "error":
-	default:
+	case "deleted", "soft_deleted":
+		resultStatus = "Terminated"
+	default: // "error" and unmapped statuses (the empty 'case "error":' used to return "")
 		resultStatus = "Failed"
 	}
 	return irs.VMStatus(resultStatus)
@@ -724,15 +735,29 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 					}
 					ifaceNames[i] = name
 				}
-				sort.SliceStable(ifaces, func(i, j int) bool {
+				// Sort the interfaces and their names together: sorting ifaces alone left ifaceNames
+				// in the old order, so the comparator and the NIC NameIds used mismatched names.
+				type namedIface struct {
+					iface attachinterfaces.Interface
+					name  string
+				}
+				pairs := make([]namedIface, len(ifaces))
+				for i := range ifaces {
+					pairs[i] = namedIface{iface: ifaces[i], name: ifaceNames[i]}
+				}
+				sort.SliceStable(pairs, func(i, j int) bool {
 					// UUID-named ports (original VM NICs) sort before Spider-named ports (hot-attached).
-					iIsUUID := uuidRe.MatchString(ifaceNames[i])
-					jIsUUID := uuidRe.MatchString(ifaceNames[j])
+					iIsUUID := uuidRe.MatchString(pairs[i].name)
+					jIsUUID := uuidRe.MatchString(pairs[j].name)
 					if iIsUUID != jIsUUID {
 						return iIsUUID // original NIC first
 					}
-					return ifaceNames[i] < ifaceNames[j] // stable tie-break
+					return pairs[i].name < pairs[j].name // stable tie-break
 				})
+				for i := range pairs {
+					ifaces[i] = pairs[i].iface
+					ifaceNames[i] = pairs[i].name
+				}
 				var vmNICs []irs.VMNICInfo
 				var allPrivateIPs []string
 				var allPublicIPs []string

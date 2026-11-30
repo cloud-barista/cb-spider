@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 
+	splock "github.com/cloud-barista/cb-spider/api-runtime/common-runtime/sp-lock"
 	ccm "github.com/cloud-barista/cb-spider/cloud-control-manager"
 	cres "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 	infostore "github.com/cloud-barista/cb-spider/info-store"
@@ -43,19 +44,13 @@ func AddTag(connectionName string, resType cres.RSType, resName string, tag cres
 		return cres.KeyValue{}, err
 	}
 
-	// locking by resource type
-	if err := rLockResource(connectionName, resType, resName); err != nil {
-		cblog.Error(err)
-		return cres.KeyValue{}, err
-	}
-	defer rUnlockResource(connectionName, resType, resName)
-
-	// get NameId and SystemId of the target resource
-	nameId, systemId, err := getIIDInfoByResourceType(connectionName, resType, resName)
+	// lock the target resource and look it up while locked
+	nameId, systemId, unlock, err := lockTagTarget(connectionName, resType, resName, true)
 	if err != nil {
 		cblog.Error(err)
 		return cres.KeyValue{}, err
 	}
+	defer unlock()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -103,19 +98,13 @@ func ListTag(connectionName string, resType cres.RSType, resName string) ([]cres
 		return nil, err
 	}
 
-	// locking by resource type
-	if err := rLockResource(connectionName, resType, resName); err != nil {
-		cblog.Error(err)
-		return nil, err
-	}
-	defer rUnlockResource(connectionName, resType, resName)
-
-	// get NameId and SystemId of the target resource
-	nameId, systemId, err := getIIDInfoByResourceType(connectionName, resType, resName)
+	// lock the target resource and look it up while locked
+	nameId, systemId, unlock, err := lockTagTarget(connectionName, resType, resName, false)
 	if err != nil {
 		cblog.Error(err)
 		return nil, err
 	}
+	defer unlock()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -156,19 +145,13 @@ func GetTag(connectionName string, resType cres.RSType, resName string, key stri
 		return cres.KeyValue{}, err
 	}
 
-	// locking by resource type
-	if err := rLockResource(connectionName, resType, resName); err != nil {
-		cblog.Error(err)
-		return cres.KeyValue{}, err
-	}
-	defer rUnlockResource(connectionName, resType, resName)
-
-	// get NameId and SystemId of the target resource
-	nameId, systemId, err := getIIDInfoByResourceType(connectionName, resType, resName)
+	// lock the target resource and look it up while locked
+	nameId, systemId, unlock, err := lockTagTarget(connectionName, resType, resName, false)
 	if err != nil {
 		cblog.Error(err)
 		return cres.KeyValue{}, err
 	}
+	defer unlock()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -209,19 +192,13 @@ func RemoveTag(connectionName string, resType cres.RSType, resName string, key s
 		return false, err
 	}
 
-	// locking by resource type
-	if err := rLockResource(connectionName, resType, resName); err != nil {
-		cblog.Error(err)
-		return false, err
-	}
-	defer rUnlockResource(connectionName, resType, resName)
-
-	// get NameId and SystemId of the target resource
-	nameId, systemId, err := getIIDInfoByResourceType(connectionName, resType, resName)
+	// lock the target resource and look it up while locked
+	nameId, systemId, unlock, err := lockTagTarget(connectionName, resType, resName, true)
 	if err != nil {
 		cblog.Error(err)
 		return false, err
 	}
+	defer unlock()
 
 	cldConn, err := ccm.GetCloudConnection(connectionName)
 	if err != nil {
@@ -235,7 +212,15 @@ func RemoveTag(connectionName string, resType cres.RSType, resName string, key s
 		return false, err
 	}
 
-	return handler.RemoveTag(resType, getDriverIID(cres.IID{NameId: nameId, SystemId: systemId}), key)
+	// Check existence: some drivers (AWS, Alibaba ECS) return true for a missing key, so without this check
+	// two concurrent RemoveTag calls for the same key would both succeed.
+	// If the tag list cannot be read, the driver's RemoveTag decides.
+	resIID := getDriverIID(cres.IID{NameId: nameId, SystemId: systemId})
+	if tags, listErr := handler.ListTag(resType, resIID); listErr == nil && !hasTagKey(tags, key) {
+		return false, fmt.Errorf("tag key '%s' does not exist for the resource '%s'", key, resName)
+	}
+
+	return handler.RemoveTag(resType, resIID, key)
 }
 
 // FindTag finds tags by key or value.
@@ -277,61 +262,108 @@ func FindTag(connectionName string, resType cres.RSType, keyword string) ([]*cre
 	return handler.FindTag(resType, keyword)
 }
 
-// rLockResource locks the resource based on its type.
-func rLockResource(connectionName string, resType cres.RSType, resName string) error {
+// tagSPLock serializes tag changes (AddTag, RemoveTag) of one resource.
+// Several drivers change tags by read-modify-write of the whole tag set (Azure: all types,
+// OpenStack: NLB, GCP: labels with a fingerprint), and AddTag checks for a duplicate key before adding,
+// so two concurrent changes on the same resource could lose one update or both pass the duplicate check.
+// The lock key is "<resource type>:<resource lock id>/<resource name>".
+var tagSPLock = splock.New()
+
+// lockTagTarget locks the tag target resource and returns its NameId and SystemId read while locked.
+//   - The resource is read-locked with the same lock and key that its delete uses, so the resource
+//     cannot be deleted or unregistered while its tags are handled.
+//   - A Subnet is guarded by its owner VPC's name in vpcSPLock (the key used by AddSubnet/RemoveSubnet/
+//     DeleteVPC). Subnet names are unique only within a VPC, so a name used in several VPCs is rejected.
+//   - forChange also takes tagSPLock exclusively for the resource (always after the resource lock).
+//
+// Call unlock() when done.
+func lockTagTarget(connectionName string, resType cres.RSType, resName string, forChange bool) (string, string, func(), error) {
+	resName, err := EmptyCheckAndTrim("resName", resName)
+	if err != nil {
+		return "", "", nil, err
+	}
+
+	var spLock *splock.SPLOCK
+	lockId := resName
+	ownerVPC := ""
 
 	switch resType {
-	case cres.VPC, cres.SUBNET:
-		vpcSPLock.RLock(connectionName, resName)
+	case cres.VPC:
+		spLock = vpcSPLock
+	case cres.SUBNET:
+		ownerVPC, err = getSubnetOwnerVPC(connectionName, resName)
+		if err != nil {
+			return "", "", nil, err
+		}
+		spLock = vpcSPLock
+		lockId = ownerVPC
 	case cres.SG:
-		sgSPLock.RLock(connectionName, resName)
+		spLock = sgSPLock
 	case cres.KEY:
-		keySPLock.RLock(connectionName, resName)
+		spLock = keySPLock
 	case cres.VM:
-		vmSPLock.RLock(connectionName, resName)
+		spLock = vmSPLock
 	case cres.NLB:
-		nlbSPLock.RLock(connectionName, resName)
+		spLock = nlbSPLock
 	case cres.DISK:
-		diskSPLock.RLock(connectionName, resName)
+		spLock = diskSPLock
 	case cres.MYIMAGE:
-		myImageSPLock.RLock(connectionName, resName)
+		spLock = myImageSPLock
 	case cres.CLUSTER:
-		clusterSPLock.RLock(connectionName, resName)
+		spLock = clusterSPLock
+	case cres.FILESYSTEM:
+		spLock = fsSPLock
 	case cres.RDBMS:
-		rdbmsSPLock.RLock(connectionName, resName)
+		spLock = rdbmsSPLock
 	default:
-		return fmt.Errorf("%s is not supported Resource!!", resType)
+		return "", "", nil, fmt.Errorf("%s is not supported Resource!!", resType)
 	}
-	return nil
+
+	spLock.RLock(connectionName, lockId)
+	tagLockId := ""
+	if forChange {
+		tagLockId = string(resType) + ":" + lockId + "/" + resName
+		tagSPLock.Lock(connectionName, tagLockId)
+	}
+	unlock := func() {
+		if forChange {
+			tagSPLock.Unlock(connectionName, tagLockId)
+		}
+		spLock.RUnlock(connectionName, lockId)
+	}
+
+	nameId, systemId, err := getIIDInfoByResourceType(connectionName, resType, resName, ownerVPC)
+	if err != nil {
+		unlock()
+		return "", "", nil, err
+	}
+	return nameId, systemId, unlock, nil
 }
 
-// unlockResource unlocks the resource based on its type.
-func rUnlockResource(connectionName string, resType cres.RSType, resName string) {
-
-	switch resType {
-	case cres.VPC, cres.SUBNET:
-		vpcSPLock.RUnlock(connectionName, resName)
-	case cres.SG:
-		sgSPLock.RUnlock(connectionName, resName)
-	case cres.KEY:
-		keySPLock.RUnlock(connectionName, resName)
-	case cres.VM:
-		vmSPLock.RUnlock(connectionName, resName)
-	case cres.NLB:
-		nlbSPLock.RUnlock(connectionName, resName)
-	case cres.DISK:
-		diskSPLock.RUnlock(connectionName, resName)
-	case cres.MYIMAGE:
-		myImageSPLock.RUnlock(connectionName, resName)
-	case cres.CLUSTER:
-		clusterSPLock.RUnlock(connectionName, resName)
-	case cres.RDBMS:
-		rdbmsSPLock.RUnlock(connectionName, resName)
+// getSubnetOwnerVPC returns the owner VPC name of a Subnet name in the connection.
+func getSubnetOwnerVPC(connectionName string, subnetName string) (string, error) {
+	var infos []*SubnetIIDInfo
+	if err := infostore.ListByConditions(&infos, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, subnetName); err != nil {
+		return "", err
+	}
+	switch len(infos) {
+	case 0:
+		return "", fmt.Errorf("Subnet '%s' does not exist in connection '%s'", subnetName, connectionName)
+	case 1:
+		return infos[0].OwnerVPCName, nil
+	default:
+		vpcs := make([]string, 0, len(infos))
+		for _, info := range infos {
+			vpcs = append(vpcs, info.OwnerVPCName)
+		}
+		return "", fmt.Errorf("Subnet name '%s' is used in several VPCs %v in connection '%s'; the target Subnet is ambiguous",
+			subnetName, vpcs, connectionName)
 	}
 }
 
 // getIIDInfoByResourceType gets the IID info for a given resource type and resource name.
-func getIIDInfoByResourceType(connectionName string, resType cres.RSType, resName string) (string, string, error) {
+// ownerVPC is used only for a Subnet.
+func getIIDInfoByResourceType(connectionName string, resType cres.RSType, resName string, ownerVPC string) (string, string, error) {
 
 	switch resType {
 	case cres.VPC:
@@ -343,7 +375,8 @@ func getIIDInfoByResourceType(connectionName string, resType cres.RSType, resNam
 		return info.NameId, info.SystemId, nil
 	case cres.SUBNET:
 		var info SubnetIIDInfo
-		err := infostore.GetByConditions(&info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, resName)
+		err := infostore.GetBy3Conditions(&info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, resName,
+			OWNER_VPC_NAME_COLUMN, ownerVPC)
 		if err != nil {
 			return "", "", err
 		}
@@ -397,6 +430,13 @@ func getIIDInfoByResourceType(connectionName string, resType cres.RSType, resNam
 			return "", "", err
 		}
 		return info.NameId, info.SystemId, nil
+	case cres.FILESYSTEM:
+		var info FileSystemIIDInfo
+		err := infostore.GetByConditions(&info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, resName)
+		if err != nil {
+			return "", "", err
+		}
+		return info.NameId, info.SystemId, nil
 	case cres.RDBMS:
 		var info RDBMSIIDInfo
 		err := infostore.GetByConditions(&info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, resName)
@@ -442,4 +482,13 @@ func checkTagSupported(connectionName string, resType cres.RSType) error {
 
 	// If the resource type is not found in the supported types
 	return fmt.Errorf("%s", errMsg)
+}
+
+func hasTagKey(tags []cres.KeyValue, key string) bool {
+	for _, t := range tags {
+		if t.Key == key {
+			return true
+		}
+	}
+	return false
 }

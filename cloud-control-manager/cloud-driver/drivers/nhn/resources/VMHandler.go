@@ -836,7 +836,7 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 	}
 
 	// Image Info
-	imageId := server.Image["id"].(string)
+	imageId, _ := server.Image["id"].(string) // Image is nil for a boot-from-volume VM without ImageRef; the Get below then returns an error
 	nhnImage, err := comimages.Get(vmHandler.VMClient, imageId).Extract() // Caution!!) Wtih VMClient (Not Like ImageHandler)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get the Image info from NHN Cloud!! : [%v] ", err)
@@ -873,9 +873,10 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 
 			nhnVolume, err := volumes.Get(vmHandler.VolumeClient, volume.ID).Extract()
 			if err != nil {
-				newErr := fmt.Errorf("Failed to Get the Volume Info from NHN Cloud!! : [%v] ", err)
-				cblogger.Error(newErr.Error())
-				return irs.VMInfo{}, newErr
+				// A volume can be gone while the VM still lists it (e.g. during VM deletion):
+				// skip it instead of failing the whole GetVM (and so the VM entry in ListVM).
+				cblogger.Infof("Failed to Get the Volume [%s] from NHN Cloud, so skip it : [%v]", volume.ID, err)
+				continue
 			}
 			cblogger.Infof("# Volume Bootable: %s, VolumeType: %s, Size: %d, Name: %s", nhnVolume.Bootable, nhnVolume.VolumeType, nhnVolume.Size, nhnVolume.Name)
 			if nhnVolume.Bootable == "true" { // Only For 'Root' disk

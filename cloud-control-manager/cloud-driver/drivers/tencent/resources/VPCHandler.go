@@ -12,7 +12,10 @@ package resources
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
+	"time"
 
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
@@ -120,23 +123,75 @@ func (VPCHandler *TencentVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	requestSubnet.Tags = tags
 
 	responseSubnet, errSubnet := VPCHandler.Client.CreateSubnets(requestSubnet)
-	cblogger.Debug(responseSubnet.ToJsonString())
-	//cblogger.Debug(responseSubnet)
 	if errSubnet != nil {
 		cblogger.Error(errSubnet)
-		return irs.VPCInfo{}, errSubnet
+		// rollback: the VPC was created, so it must not be left behind
+		return irs.VPCInfo{}, VPCHandler.rollbackCreateVPC(newVpcId, errSubnet)
+	}
+	cblogger.Debug(responseSubnet.ToJsonString())
+
+	createdSubnetIds := []string{}
+	for _, subnet := range responseSubnet.Response.SubnetSet {
+		if subnet != nil && subnet.SubnetId != nil {
+			createdSubnetIds = append(createdSubnetIds, *subnet.SubnetId)
+		}
 	}
 
-	//신규로 생성된 VPC와 Subnet 정보를 irs.VPCInfo{}로 치환해도 되지만 수정의 편의및 최신 정보 통일을 위해 GetVPC롤 호출함.
-	//생성된 Subnet을 포함한 VPC의 최신 정보를 조회함.
-	retVpcInfo, errVpc := VPCHandler.GetVPC(irs.IID{SystemId: newVpcId})
+	// Get the latest VPC info including the created subnets. Tencent's Describe APIs are eventually
+	// consistent: right after the create, GetVPC can return "VPC Not found" or a VPC without its new
+	// subnets (observed with concurrent VPC creates), so wait until the VPC and all subnets are visible.
+	retVpcInfo, errVpc := VPCHandler.waitForVPCWithSubnets(newVpcId, createdSubnetIds)
 	if errVpc != nil {
 		cblogger.Error(errVpc)
-		return irs.VPCInfo{}, errVpc
+		return irs.VPCInfo{}, VPCHandler.rollbackCreateVPC(newVpcId, errVpc)
 	}
 	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // 생성 시에는 NameId는 cb-spider를 위해 요청 받은 값을 그대로 리턴해야 함.
 
 	return retVpcInfo, nil
+}
+
+const (
+	vpcCreateVisibleMaxTry   = 20
+	vpcCreateVisibleInterval = 3 * time.Second
+)
+
+// waitForVPCWithSubnets gets the VPC until it is found with all the given subnets (up to ~60 seconds).
+func (VPCHandler *TencentVPCHandler) waitForVPCWithSubnets(vpcId string, subnetIds []string) (irs.VPCInfo, error) {
+	var lastErr error
+	for try := 1; try <= vpcCreateVisibleMaxTry; try++ {
+		vpcInfo, err := VPCHandler.GetVPC(irs.IID{SystemId: vpcId})
+		if err == nil {
+			found := map[string]bool{}
+			for _, subnet := range vpcInfo.SubnetInfoList {
+				found[subnet.IId.SystemId] = true
+			}
+			missing := []string{}
+			for _, id := range subnetIds {
+				if !found[id] {
+					missing = append(missing, id)
+				}
+			}
+			if len(missing) == 0 {
+				return vpcInfo, nil
+			}
+			err = fmt.Errorf("subnets %v of VPC %s are not visible yet", missing, vpcId)
+		}
+		lastErr = err
+		cblogger.Infof("waiting for the created VPC %s to be visible (try %d/%d): %v", vpcId, try, vpcCreateVisibleMaxTry, err)
+		time.Sleep(vpcCreateVisibleInterval)
+	}
+	return irs.VPCInfo{}, fmt.Errorf("the created VPC %s is not visible with all its subnets: %w", vpcId, lastErr)
+}
+
+// rollbackCreateVPC deletes a VPC (and its subnets) created by a failed CreateVPC and returns the cause,
+// with the rollback error if the rollback failed too.
+func (VPCHandler *TencentVPCHandler) rollbackCreateVPC(vpcId string, cause error) error {
+	cblogger.Infof("<<ROLLBACK:TRY:VPC-CSP>> %s", vpcId)
+	if _, err := VPCHandler.DeleteVPC(irs.IID{SystemId: vpcId}); err != nil {
+		cblogger.Error(err)
+		return fmt.Errorf("%v; failed to roll back the created VPC %s: %v", cause, vpcId, err)
+	}
+	return fmt.Errorf("%v; the created VPC %s was rolled back", cause, vpcId)
 }
 
 // VPC 정보를 추출함
@@ -309,6 +364,27 @@ func (VPCHandler *TencentVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 func (VPCHandler *TencentVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	cblogger.Infof("Delete VPC : [%s]", vpcIID.SystemId)
 
+	// Delete the subnets first, then the VPC.
+	// DeleteVpc alone kept failing with "ResourceInUse: UsedIp" for an hour after a TKE cluster (with a
+	// removed node pool) in the VPC was deleted, although the subnet showed no used IP. An explicit
+	// DeleteSubnet succeeded and the VPC could be deleted shortly after (observed 2026-11-30).
+	// Subnets are deleted only if none of them has a used IP, so that a VPC still in use (e.g. a VM in one
+	// subnet) fails as a whole as before, instead of losing only its empty subnets.
+	subnetIds, err := VPCHandler.getEmptySubnetIds(vpcIID.SystemId)
+	if err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+	for _, subnetId := range subnetIds {
+		if _, err := VPCHandler.RemoveSubnet(vpcIID, irs.IID{SystemId: subnetId}); err != nil {
+			if strings.Contains(err.Error(), "ResourceNotFound") || strings.Contains(err.Error(), "NotFound") {
+				continue // already deleted
+			}
+			return false, fmt.Errorf("failed to delete the subnet %s before deleting the VPC %s: %w",
+				subnetId, vpcIID.SystemId, err)
+		}
+	}
+
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
 	callLogInfo := call.CLOUDLOGSCHEMA{
@@ -325,7 +401,7 @@ func (VPCHandler *TencentVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	request.VpcId = common.StringPtr(vpcIID.SystemId)
 
 	callLogStart := call.Start()
-	_, err := VPCHandler.Client.DeleteVpc(request)
+	_, err = VPCHandler.Client.DeleteVpc(request)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
 	if err != nil {
@@ -337,6 +413,42 @@ func (VPCHandler *TencentVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	callogger.Info(call.String(callLogInfo))
 
 	return true, nil
+}
+
+// getEmptySubnetIds returns the IDs of all subnets of the VPC. It returns an error, without deleting
+// anything, if any subnet has a used IP address (AvailableIpAddressCount < TotalIpAddressCount).
+func (VPCHandler *TencentVPCHandler) getEmptySubnetIds(vpcId string) ([]string, error) {
+	var subnetIds, inUse []string
+	var offset, limit uint64 = 0, 100
+	for {
+		request := vpc.NewDescribeSubnetsRequest()
+		request.Filters = []*vpc.Filter{{Name: common.StringPtr("vpc-id"), Values: common.StringPtrs([]string{vpcId})}}
+		request.Offset = common.StringPtr(strconv.FormatUint(offset, 10))
+		request.Limit = common.StringPtr(strconv.FormatUint(limit, 10))
+		response, err := VPCHandler.Client.DescribeSubnets(request)
+		if err != nil {
+			return nil, err
+		}
+		for _, subnet := range response.Response.SubnetSet {
+			if subnet.SubnetId == nil {
+				continue
+			}
+			subnetIds = append(subnetIds, *subnet.SubnetId)
+			if subnet.AvailableIpAddressCount != nil && subnet.TotalIpAddressCount != nil &&
+				*subnet.AvailableIpAddressCount < *subnet.TotalIpAddressCount {
+				inUse = append(inUse, fmt.Sprintf("%s(%d IPs in use)", *subnet.SubnetId,
+					*subnet.TotalIpAddressCount-*subnet.AvailableIpAddressCount))
+			}
+		}
+		if uint64(len(response.Response.SubnetSet)) < limit {
+			break
+		}
+		offset += limit
+	}
+	if len(inUse) > 0 {
+		return nil, fmt.Errorf("VPC %s is in use: its subnets %v have used IP addresses", vpcId, inUse)
+	}
+	return subnetIds, nil
 }
 
 func (VPCHandler *TencentVPCHandler) ListSubnet(reqVpcId string) ([]irs.SubnetInfo, error) {
@@ -562,14 +674,13 @@ func (VPCHandler *TencentVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs.
 	response, err := VPCHandler.Client.DeleteSubnet(request)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
-	cblogger.Debug(response.ToJsonString())
-	//cblogger.Debug(response)
 	if err != nil {
 		callLogInfo.ErrorMSG = err.Error()
 		callogger.Error(call.String(callLogInfo))
 		cblogger.Error(err)
 		return false, err
 	}
+	cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
 	return true, nil

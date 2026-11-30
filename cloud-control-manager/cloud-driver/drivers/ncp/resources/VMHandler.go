@@ -297,6 +297,15 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 	// cblogger.Infof("==> Root disk [%s] status : [%s]", newVMIID.SystemId, curStat)
 	// cblogger.Info("The Root disk has been fully Attached to the VM!!")
 
+	// Attach the requested data disks (NCP cannot attach them at creation time)
+	if len(vmReqInfo.DataDiskIIDs) > 0 {
+		if attachErr := vmHandler.attachDataDisksOnStart(newVMIID, vmReqInfo.DataDiskIIDs); attachErr != nil {
+			cblogger.Error(attachErr.Error())
+			LoggingError(callLogInfo, attachErr)
+			return irs.VMInfo{}, attachErr
+		}
+	}
+
 	vmInfo, error := vmHandler.GetVM(newVMIID)
 	if error != nil {
 		newErr := fmt.Errorf("Failed to Get the New VM Info with the VM ID : [%s], [%v]", newVMIID.SystemId, error)
@@ -599,6 +608,17 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 		return irs.VMStatus("Failed to get the VM info"), err
 	}
 
+	// NCP refuses to terminate a server that still has added storage
+	// (1101040 "Please return the added storage and try again"), so detach the data disks first.
+	// The disks are kept (only detached), like the other CSPs.
+	if len(vmInfo.DataDiskIIDs) > 0 {
+		if err := vmHandler.detachDataDisks(vmIID, vmInfo.DataDiskIIDs); err != nil {
+			cblogger.Error(err.Error())
+			LoggingError(callLogInfo, err)
+			return irs.VMStatus("Failed"), err
+		}
+	}
+
 	serverInstanceNos := []*string{ncloud.String(vmIID.SystemId)}
 	switch string(vmStatus) {
 	case "Suspended":
@@ -630,7 +650,9 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 
 			newErr := fmt.Errorf("Failed to Terminate the VM instance on NCP VPC. : [%v]", err)
 			cblogger.Error(newErr.Error())
-			cblogger.Error(*runResult.ReturnMessage)
+			if runResult != nil { // nil when the API returns an error
+				cblogger.Error(ncloud.StringValue(runResult.ReturnMessage))
+			}
 			LoggingError(callLogInfo, newErr)
 			return irs.VMStatus("Failed to Terminate!!"), newErr
 		}
@@ -697,7 +719,9 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 
 			newErr := fmt.Errorf("Failed to Terminate the VM instance on NCP VPC. : [%v]", err)
 			cblogger.Error(newErr.Error())
-			cblogger.Error(*runResult.ReturnMessage)
+			if runResult != nil { // nil when the API returns an error
+				cblogger.Error(ncloud.StringValue(runResult.ReturnMessage))
+			}
 			LoggingError(callLogInfo, newErr)
 			return irs.VMStatus("Failed to Terminate!!"), newErr
 		}
@@ -942,11 +966,13 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 			return irs.VMInfo{}, newErr
 		}
 		if len(result.PublicIpInstanceList) < 1 {
-			newErr := fmt.Errorf("Failed to Find Any PublicIpInstance!!")
-			cblogger.Error(newErr.Error())
-			return irs.VMInfo{}, newErr
+			// The Public IP can be released before the server drops it (e.g. during VM deletion):
+			// keep mapping the VM instead of failing the whole GetVM.
+			cblogger.Infof("No PublicIpInstance found for [%s], so the PrivateIP from it is left empty", ncloud.StringValue(publicIp))
+			privateIp = ncloud.String("")
+		} else {
+			privateIp = ncloud.String(ncloud.StringValue(result.PublicIpInstanceList[0].PrivateIp)) // absent while the IP is being disassociated
 		}
-		privateIp = result.PublicIpInstanceList[0].PrivateIp
 
 		cblogger.Infof("Finished to Get PublicIP InstanceNo")
 	} else {
@@ -1768,4 +1794,43 @@ func ncpRootDiskType(volumeType *vserver.CommonCode, detailType *vserver.CommonC
 		return "SSD"
 	}
 	return "HDD"
+}
+
+// detachDataDisks detaches the given data disks (added block storages) from the VM and waits for each
+// to be detached, so that the VM can be terminated. The disks themselves are not deleted.
+func (vmHandler *NcpVpcVMHandler) detachDataDisks(vmIID irs.IID, dataDisks []irs.IID) error {
+	diskHandler := NcpVpcDiskHandler{RegionInfo: vmHandler.RegionInfo, VMClient: vmHandler.VMClient}
+	for _, disk := range dataDisks {
+		if disk.SystemId == "" {
+			continue
+		}
+		cblogger.Infof("Detaching the data disk [%s] before terminating the VM [%s]", disk.SystemId, vmIID.SystemId)
+		if _, err := diskHandler.DetachDisk(disk, vmIID); err != nil {
+			return fmt.Errorf("failed to detach the data disk [%s] before terminating the VM [%s] : %w", disk.SystemId, vmIID.SystemId, err)
+		}
+	}
+	return nil
+}
+
+
+// attachDataDisksOnStart attaches the data disks requested in StartVM (VMReqInfo.DataDiskIIDs) to the new VM,
+// which NCP cannot attach at creation time.
+// AttachDisk waits until the new VM's root disk leaves 'optimizing' (about 2~3 min right after creation). On failure the new VM is terminated (its data disks are detached
+// first by TerminateVM, so the disks themselves are kept) and the error is returned.
+func (vmHandler *NcpVpcVMHandler) attachDataDisksOnStart(vmIID irs.IID, dataDisks []irs.IID) error {
+	diskHandler := NcpVpcDiskHandler{RegionInfo: vmHandler.RegionInfo, VMClient: vmHandler.VMClient}
+	for _, disk := range dataDisks {
+		if disk.SystemId == "" {
+			continue
+		}
+		cblogger.Infof("Attaching the data disk [%s] to the new VM [%s]", disk.SystemId, vmIID.SystemId)
+		if _, err := diskHandler.AttachDisk(disk, vmIID); err != nil {
+			attachErr := fmt.Errorf("failed to attach the data disk [%s] to the new VM [%s] : %w", disk.SystemId, vmIID.SystemId, err)
+			if _, termErr := vmHandler.TerminateVM(vmIID); termErr != nil {
+				attachErr = fmt.Errorf("%v; cleanup of the new VM also failed (VM may remain): %v", attachErr, termErr)
+			}
+			return attachErr
+		}
+	}
+	return nil
 }

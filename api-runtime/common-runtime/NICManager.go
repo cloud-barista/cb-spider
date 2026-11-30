@@ -122,6 +122,22 @@ func CreateNIC(connectionName string, rsType string, reqInfo cres.NICReqInfo, ID
 		cblog.Error(err); return nil, err
 	}
 
+	// Like the other creates: read-lock the referenced VPC and SGs (sorted, see rLockAll) only while their
+	// IIDs are resolved from metadb, and release before the CSP call (a CSP refuses to delete a VPC/Subnet/SG
+	// in use by a NIC). No path takes nicSPLock after these locks, so taking them under nicSPLock is safe.
+	var refLocks refRLocks
+	defer refLocks.release()
+	if reqInfo.VpcIID.NameId != "" {
+		refLocks.rLock(vpcSPLock, connectionName, reqInfo.VpcIID.NameId)
+	}
+	sgNames := make([]string, 0, len(reqInfo.SecurityGroupIIDs))
+	for _, sg := range reqInfo.SecurityGroupIIDs {
+		if sg.NameId != "" && sg.SystemId == "" {
+			sgNames = append(sgNames, sg.NameId)
+		}
+	}
+	refLocks.rLockAll(sgSPLock, connectionName, sgNames)
+
 	//+++ Resolve VPC IID → SystemId
 	if reqInfo.VpcIID.NameId != "" {
 		var vpcIIDInfo VPCIIDInfo
@@ -158,6 +174,7 @@ func CreateNIC(connectionName string, rsType string, reqInfo cres.NICReqInfo, ID
 			reqInfo.SecurityGroupIIDs[i].SystemId = getDriverSystemId(cres.IID{NameId: sgIIDInfo.NameId, SystemId: sgIIDInfo.SystemId})
 		}
 	}
+	refLocks.release()
 
 	spUUID := ""
 	if GetID_MGMT(IDTransformMode) == "ON" {
@@ -209,15 +226,15 @@ func ListNIC(connectionName string, rsType string) ([]*cres.NICInfo, error) {
 	}
 
 	for _, iidInfo := range iidInfoList {
-		nicSPLock.RLock(connectionName, iidInfo.NameId)
-		info, err := handler.GetNIC(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}))
+		// No lock here (like ListVM/ListDisk): a write lock held by another request on this resource
+		// would stall the whole list. A resource not found in the CSP is returned as a *NotFound entry.
+		nicIID := getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId})
+		info, err := callDriver("GetNIC("+iidInfo.NameId+")", func() (cres.NICInfo, error) { return handler.GetNIC(nicIID) })
 		if err != nil {
-			nicSPLock.RUnlock(connectionName, iidInfo.NameId)
 			cblog.Error(err)
 			info = cres.NICInfo{IId: cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}, Status: cres.NICNotFound}
 			infoList = append(infoList, &info); continue
 		}
-		nicSPLock.RUnlock(connectionName, iidInfo.NameId)
 		info.IId.NameId = iidInfo.NameId
 		resolveNICRelatedIIDs(connectionName, &info)
 		infoList = append(infoList, &info)
@@ -326,8 +343,8 @@ func AttachNIC(connectionName string, nicName string, vmName string) (*cres.NICI
 	handler, err := cldConn.CreateNICHandler()
 	if err != nil { cblog.Error(err); return nil, err }
 
-	nicSPLock.Lock(connectionName, nicName)
-	defer nicSPLock.Unlock(connectionName, nicName)
+	// No nicSPLock: this does not change Spider's metadb, so concurrent requests are left to the CSP
+	// (attach APIs reject a used attach point; Azure's VM update is guarded by ETag/If-Match).
 
 	// Get NIC spiderIID
 	var nicIIDInfo NICIIDInfo
@@ -365,8 +382,7 @@ func DetachNIC(connectionName string, nicName string) (bool, error) {
 	handler, err := cldConn.CreateNICHandler()
 	if err != nil { cblog.Error(err); return false, err }
 
-	nicSPLock.Lock(connectionName, nicName)
-	defer nicSPLock.Unlock(connectionName, nicName)
+	// No nicSPLock: same as AttachNIC.
 
 	var nicIIDInfo NICIIDInfo
 	if err = infostore.GetByConditions(&nicIIDInfo, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, nicName); err != nil {

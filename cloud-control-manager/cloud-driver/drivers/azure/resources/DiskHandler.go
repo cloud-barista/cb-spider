@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v8"
 	"strconv"
 	"strings"
@@ -372,7 +376,8 @@ func (diskHandler *AzureDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.IID
 			},
 		},
 	}
-	poller, err := diskHandler.VMClient.BeginCreateOrUpdate(diskHandler.Ctx, diskHandler.Region.Region, *vm.Name, vmOpts, nil)
+	poller, err := diskHandler.VMClient.BeginCreateOrUpdate(diskHandler.Ctx, diskHandler.Region.Region, *vm.Name, vmOpts, vmUpdateIfMatch(vm))
+	err = wrapVMConcurrentUpdateErr(err)
 	if err != nil {
 		dettachErr := errors.New(fmt.Sprintf("Failed to DetachDisk. err = %s", err.Error()))
 		cblogger.Error(dettachErr.Error())
@@ -665,7 +670,8 @@ func Attach(diskIID irs.IID, ownerVM irs.IID, credentialInfo idrv.CredentialInfo
 			},
 		},
 	}
-	poller, err := vmClient.BeginCreateOrUpdate(ctx, region.Region, *vm.Name, vmOpts, nil)
+	poller, err := vmClient.BeginCreateOrUpdate(ctx, region.Region, *vm.Name, vmOpts, vmUpdateIfMatch(vm))
+	err = wrapVMConcurrentUpdateErr(err)
 	if err != nil {
 		return armcompute.Disk{}, err
 	}
@@ -735,7 +741,8 @@ func AttachList(diskIIDList []irs.IID, ownerVM irs.IID, credentialInfo idrv.Cred
 			},
 		},
 	}
-	poller, err := vmClient.BeginCreateOrUpdate(ctx, region.Region, *vm.Name, vmOpts, nil)
+	poller, err := vmClient.BeginCreateOrUpdate(ctx, region.Region, *vm.Name, vmOpts, vmUpdateIfMatch(vm))
+	err = wrapVMConcurrentUpdateErr(err)
 	if err != nil {
 		return armcompute.VirtualMachine{}, err
 	}
@@ -784,4 +791,53 @@ func (diskHandler *AzureDiskHandler) ListIID() ([]*irs.IID, error) {
 	LoggingInfo(hiscallInfo, start)
 
 	return iidList, nil
+}
+
+// vmUpdateIfMatch returns VM update options that make Azure reject the update (HTTP 412) when the VM
+// was changed after it was read. Attach/Detach of Disks and NICs read the VM and write it back as a
+// whole, so without this a concurrent attach/detach on the same VM could be silently overwritten
+// (last writer wins). With it, the later request fails and can be retried.
+func vmUpdateIfMatch(vm armcompute.VirtualMachine) *armcompute.VirtualMachinesClientBeginCreateOrUpdateOptions {
+	return &armcompute.VirtualMachinesClientBeginCreateOrUpdateOptions{IfMatch: vm.Etag}
+}
+
+// wrapVMConcurrentUpdateErr explains a VM update rejected because of a concurrent request on the same VM:
+//   - 409 Conflict: another update on the VM is still in progress (the common case, seen in tests).
+//   - 412 Precondition Failed: the VM was changed after it was read (ETag mismatch, see vmUpdateIfMatch).
+func wrapVMConcurrentUpdateErr(err error) error {
+	var respErr *azcore.ResponseError
+	if errors.As(err, &respErr) {
+		switch respErr.StatusCode {
+		case http.StatusConflict:
+			return fmt.Errorf("another request (e.g. a concurrent Disk/NIC attach or detach) is updating the VM; retry the request: %w", err)
+		case http.StatusPreconditionFailed:
+			return fmt.Errorf("the VM was changed by another request (e.g. a concurrent Disk/NIC attach or detach) after it was read; retry the request: %w", err)
+		}
+	}
+	return err
+}
+
+// nicUpdateCtx returns a context that adds "If-Match: <NIC ETag>" to a NIC update request
+// (armnetwork has no IfMatch option). PublicIP associate/disassociate and PrivateIP add/remove read
+// the NIC and write it back as a whole, so without this one could silently overwrite the other.
+// Use it only for BeginCreateOrUpdate: polling with it would send the old ETag after our own update.
+func nicUpdateCtx(ctx context.Context, etag *string) context.Context {
+	if etag == nil || *etag == "" {
+		return ctx
+	}
+	return policy.WithHTTPHeader(ctx, http.Header{"If-Match": []string{*etag}})
+}
+
+// wrapNICConcurrentUpdateErr explains a NIC update rejected because of a concurrent request on the same NIC.
+func wrapNICConcurrentUpdateErr(err error) error {
+	var respErr *azcore.ResponseError
+	if errors.As(err, &respErr) {
+		switch respErr.StatusCode {
+		case http.StatusConflict:
+			return fmt.Errorf("another request (e.g. a concurrent PublicIP or PrivateIP change) is updating the NIC; retry the request: %w", err)
+		case http.StatusPreconditionFailed:
+			return fmt.Errorf("the NIC was changed by another request (e.g. a concurrent PublicIP or PrivateIP change) after it was read; retry the request: %w", err)
+		}
+	}
+	return err
 }

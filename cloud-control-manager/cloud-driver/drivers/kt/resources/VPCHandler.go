@@ -399,8 +399,8 @@ func (vpcHandler *KTVpcVPCHandler) createSubnet(subnetReqInfo *irs.SubnetInfo) (
 		return "", newErr
 	} else {
 		cblogger.Info("\n### Waiting for Creating the Subnet!! Subnet NetworkId: %s", result.Data.NetworkID)
-		vpcHandler.waitForSubnetActive(result.Data.NetworkID)
-		if err != nil {
+		// use the wait result (it used to be ignored, and a stale nil err was checked instead)
+		if err := vpcHandler.waitForSubnetActive(result.Data.NetworkID); err != nil {
 			newErr := fmt.Errorf("Failed to wait for the subnet creation: %v", err)
 			cblogger.Error(newErr.Error())
 			loggingError(callLogInfo, newErr)

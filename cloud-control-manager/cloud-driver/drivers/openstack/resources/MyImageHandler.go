@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 	"github.com/gophercloud/gophercloud/v2"
 	volumes2snapshots "github.com/gophercloud/gophercloud/v2/openstack/blockstorage/v2/snapshots"
+	volumes2 "github.com/gophercloud/gophercloud/v2/openstack/blockstorage/v2/volumes"
 	volumes3snapshots "github.com/gophercloud/gophercloud/v2/openstack/blockstorage/v3/snapshots"
 	volumes3 "github.com/gophercloud/gophercloud/v2/openstack/blockstorage/v3/volumes"
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
 	images "github.com/gophercloud/gophercloud/v2/openstack/image/v2/images"
-	"strings"
 )
 
 type OpenStackMyImageHandler struct {
@@ -118,19 +122,19 @@ type BlockDeviceMapping struct {
 }
 
 type ImageMetaData struct {
-	BaseImageRef           string               `json:"base_image_ref"`
-	RootDeviceName         string               `json:"root_device_name"`
-	ImageType              string               `json:"image_type"`
-	ImageLocation          string               `json:"image_location"`
-	InstanceUuid           string               `json:"instance_uuid"`
-	BlockDeviceMapping     []BlockDeviceMapping  `json:"-"`
-	BlockDeviceMappingRaw  json.RawMessage       `json:"block_device_mapping"`
-	DeviceType             string               `json:"device_type"`
-	DestinationType        string               `json:"destination_type"`
-	DeleteOnTermination    bool                 `json:"delete_on_termination"`
-	SourceVMID             string               `json:"source_vm_id"`   // spider Tag
-	SourceVMName           string               `json:"source_vm_name"` // spider Tag
-	DataVolumesString      string               `json:"data_volumes_raw"`
+	BaseImageRef          string               `json:"base_image_ref"`
+	RootDeviceName        string               `json:"root_device_name"`
+	ImageType             string               `json:"image_type"`
+	ImageLocation         string               `json:"image_location"`
+	InstanceUuid          string               `json:"instance_uuid"`
+	BlockDeviceMapping    []BlockDeviceMapping `json:"-"`
+	BlockDeviceMappingRaw json.RawMessage      `json:"block_device_mapping"`
+	DeviceType            string               `json:"device_type"`
+	DestinationType       string               `json:"destination_type"`
+	DeleteOnTermination   bool                 `json:"delete_on_termination"`
+	SourceVMID            string               `json:"source_vm_id"`   // spider Tag
+	SourceVMName          string               `json:"source_vm_name"` // spider Tag
+	DataVolumesString     string               `json:"data_volumes_raw"`
 }
 
 func convertImageMetaData(image images.Image) (ImageMetaData, error) {
@@ -293,27 +297,170 @@ func deleteSnapshot(snapshotIID irs.IID, imageClient *gophercloud.ServiceClient,
 		return false, err
 	}
 
-	if snapshotmeta.BlockDeviceMapping != nil && len(snapshotmeta.BlockDeviceMapping) > 0 {
+	// source volumes of the volume snapshots, recorded before the snapshots are deleted
+	var sourceVolumeIDs []string
+	if len(snapshotmeta.BlockDeviceMapping) > 0 {
 		if volumeClient == nil {
 			return false, errors.New("the image has Metadata about the volume. However, this Openstack does not have a Cinder module installed. Please check the cinder module installation")
 		}
+		var delErrs []string
 		for _, volumeSnapshot := range snapshotmeta.BlockDeviceMapping {
-			if volumeClient.Type == VolumeV3 {
-				err = volumes3snapshots.Delete(context.TODO(), volumeClient, volumeSnapshot.SnapshotId).ExtractErr()
+			if volumeSnapshot.SnapshotId == "" {
+				continue
 			}
-			if volumeClient.Type == VolumeV2 {
-				err = volumes2snapshots.Delete(context.TODO(), volumeClient, volumeSnapshot.SnapshotId).ExtractErr()
+			if volumeID, getErr := getVolumeSnapshotSourceVolumeID(volumeClient, volumeSnapshot.SnapshotId); getErr == nil && volumeID != "" {
+				sourceVolumeIDs = append(sourceVolumeIDs, volumeID)
+			}
+			if delErr := deleteVolumeSnapshot(volumeClient, volumeSnapshot.SnapshotId); delErr != nil && !isNotFoundError(delErr) {
+				delErrs = append(delErrs, fmt.Sprintf("volume snapshot %s: %v", volumeSnapshot.SnapshotId, delErr))
 			}
 		}
-	}
-	if err != nil {
-		return false, err
+		if len(delErrs) > 0 {
+			return false, fmt.Errorf("failed to delete the volume snapshot(s) of MyImage '%s': %s", snapshot.Name, strings.Join(delErrs, "; "))
+		}
 	}
 	err = images.Delete(context.TODO(), imageClient, snapshot.ID).ExtractErr()
 	if err != nil {
 		return false, err
 	}
+
+	// A volume-backed VM's boot volume cannot be deleted by Nova while a volume snapshot
+	// (taken for a MyImage) depends on it, so deleting the VM before the MyImage leaves the
+	// boot volume behind. Now that the snapshots are gone, clean up such leftover volumes.
+	// This is best-effort: a failure is logged and does not fail the MyImage deletion.
+	for _, volumeID := range sourceVolumeIDs {
+		cleanupLeftoverSourceVolume(volumeClient, computeClient, volumeID, snapshotmeta)
+	}
 	return true, nil
+}
+
+// isNotFoundError reports whether err is an HTTP 404 from OpenStack.
+func isNotFoundError(err error) bool {
+	return gophercloud.ResponseCodeIs(err, http.StatusNotFound)
+}
+
+func getVolumeSnapshotSourceVolumeID(volumeClient *gophercloud.ServiceClient, snapshotID string) (string, error) {
+	if volumeClient.Type == VolumeV2 {
+		snap, err := volumes2snapshots.Get(context.TODO(), volumeClient, snapshotID).Extract()
+		if err != nil {
+			return "", err
+		}
+		return snap.VolumeID, nil
+	}
+	snap, err := volumes3snapshots.Get(context.TODO(), volumeClient, snapshotID).Extract()
+	if err != nil {
+		return "", err
+	}
+	return snap.VolumeID, nil
+}
+
+func deleteVolumeSnapshot(volumeClient *gophercloud.ServiceClient, snapshotID string) error {
+	if volumeClient.Type == VolumeV2 {
+		return volumes2snapshots.Delete(context.TODO(), volumeClient, snapshotID).ExtractErr()
+	}
+	return volumes3snapshots.Delete(context.TODO(), volumeClient, snapshotID).ExtractErr()
+}
+
+// countVolumeSnapshots returns the number of snapshots that still exist for the volume.
+func countVolumeSnapshots(volumeClient *gophercloud.ServiceClient, volumeID string) (int, error) {
+	if volumeClient.Type == VolumeV2 {
+		pages, err := volumes2snapshots.List(volumeClient, volumes2snapshots.ListOpts{VolumeID: volumeID}).AllPages(context.TODO())
+		if err != nil {
+			return 0, err
+		}
+		list, err := volumes2snapshots.ExtractSnapshots(pages)
+		return len(list), err
+	}
+	pages, err := volumes3snapshots.List(volumeClient, volumes3snapshots.ListOpts{VolumeID: volumeID}).AllPages(context.TODO())
+	if err != nil {
+		return 0, err
+	}
+	list, err := volumes3snapshots.ExtractSnapshots(pages)
+	return len(list), err
+}
+
+type leftoverVolume struct {
+	Name        string
+	Status      string
+	Attachments int
+}
+
+func getLeftoverVolume(volumeClient *gophercloud.ServiceClient, volumeID string) (leftoverVolume, error) {
+	if volumeClient.Type == VolumeV2 {
+		vol, err := volumes2.Get(context.TODO(), volumeClient, volumeID).Extract()
+		if err != nil {
+			return leftoverVolume{}, err
+		}
+		return leftoverVolume{Name: vol.Name, Status: vol.Status, Attachments: len(vol.Attachments)}, nil
+	}
+	vol, err := volumes3.Get(context.TODO(), volumeClient, volumeID).Extract()
+	if err != nil {
+		return leftoverVolume{}, err
+	}
+	return leftoverVolume{Name: vol.Name, Status: vol.Status, Attachments: len(vol.Attachments)}, nil
+}
+
+// cleanupLeftoverSourceVolume deletes the source volume of a deleted MyImage snapshot only
+// when it is clearly a boot volume left behind by an already-deleted VM:
+//   - the source VM of the MyImage no longer exists,
+//   - the volume has no name (auto-created by Nova, not a user/Spider disk),
+//   - the volume is 'available' with no attachments,
+//   - no other snapshot (e.g. of another MyImage) still depends on the volume.
+func cleanupLeftoverSourceVolume(volumeClient, computeClient *gophercloud.ServiceClient, volumeID string, meta ImageMetaData) {
+	vmID := meta.SourceVMID
+	if vmID == "" {
+		vmID = meta.InstanceUuid
+	}
+	if vmID == "" {
+		cblogger.Infof("MyImage source volume %s: the source VM is unknown; keeping the volume", volumeID)
+		return
+	}
+	if _, err := servers.Get(context.TODO(), computeClient, vmID).Extract(); err == nil || !isNotFoundError(err) {
+		cblogger.Infof("MyImage source volume %s: the source VM %s still exists or cannot be checked (%v); keeping the volume", volumeID, vmID, err)
+		return
+	}
+
+	// Snapshot deletion is asynchronous; wait until no snapshot depends on the volume.
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		n, err := countVolumeSnapshots(volumeClient, volumeID)
+		if err != nil {
+			cblogger.Warnf("MyImage source volume %s: failed to list its snapshots: %v; keeping the volume", volumeID, err)
+			return
+		}
+		if n == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			cblogger.Infof("MyImage source volume %s: %d snapshot(s) still depend on it; keeping the volume", volumeID, n)
+			return
+		}
+		time.Sleep(3 * time.Second)
+	}
+
+	vol, err := getLeftoverVolume(volumeClient, volumeID)
+	if err != nil {
+		if !isNotFoundError(err) {
+			cblogger.Warnf("MyImage source volume %s: failed to get it: %v; keeping the volume", volumeID, err)
+		}
+		return
+	}
+	if vol.Name != "" || strings.ToLower(vol.Status) != "available" || vol.Attachments > 0 {
+		cblogger.Infof("MyImage source volume %s: not a leftover boot volume (name=%q, status=%s, attachments=%d); keeping the volume",
+			volumeID, vol.Name, vol.Status, vol.Attachments)
+		return
+	}
+
+	if volumeClient.Type == VolumeV2 {
+		err = volumes2.Delete(context.TODO(), volumeClient, volumeID, volumes2.DeleteOpts{}).ExtractErr()
+	} else {
+		err = volumes3.Delete(context.TODO(), volumeClient, volumeID, volumes3.DeleteOpts{}).ExtractErr()
+	}
+	if err != nil {
+		cblogger.Warnf("MyImage source volume %s: failed to delete the leftover boot volume of the deleted VM %s: %v", volumeID, vmID, err)
+		return
+	}
+	cblogger.Infof("MyImage source volume %s: deleted the leftover boot volume of the deleted VM %s", volumeID, vmID)
 }
 
 func (myImageHandler *OpenStackMyImageHandler) snapshot(snapshotReqInfo irs.MyImageInfo) (images.Image, error) {

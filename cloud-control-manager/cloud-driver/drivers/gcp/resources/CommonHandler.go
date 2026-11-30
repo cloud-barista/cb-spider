@@ -295,6 +295,24 @@ func GetInstance(client *compute.Service, credential idrv.CredentialInfo, region
 	return instanceInfo, nil
 }
 
+// gcpOperationResult reports whether the operation has ended and, if so, its error.
+// It used to treat 'RUNNING with progress 100' as complete and never looked at op.Error, so a failed
+// operation (e.g. attaching a disk that is already attached to another VM) was reported as success
+// (verified on GCP: two concurrent AttachDisk calls both returned OK).
+func gcpOperationResult(op *compute.Operation) (bool, error) {
+	if op.Status != "DONE" {
+		return false, nil
+	}
+	if op.Error != nil && len(op.Error.Errors) > 0 {
+		msgs := make([]string, 0, len(op.Error.Errors))
+		for _, e := range op.Error.Errors {
+			msgs = append(msgs, fmt.Sprintf("%s: %s", e.Code, e.Message))
+		}
+		return true, fmt.Errorf("the GCP operation %s (%s) failed: %s", op.Name, op.OperationType, strings.Join(msgs, "; "))
+	}
+	return true, nil
+}
+
 // Wait until Operation is complete.
 func WaitUntilComplete(client *compute.Service, project string, region string, resourceId string, isGlobalAction bool) error {
 	before_time := time.Now()
@@ -316,11 +334,9 @@ func WaitUntilComplete(client *compute.Service, project string, region string, r
 		cblogger.Infof("==> Status: Progress: [%d] / [%s]", opSatus.Progress, opSatus.Status)
 
 		//PENDING, RUNNING, or DONE.
-		if (opSatus.Status == "RUNNING" || opSatus.Status == "DONE") && opSatus.Progress >= 100 {
-			//if opSatus.Status == "RUNNING" || opSatus.Status == "DONE" {
-			//if opSatus.Status == "DONE" {
+		if done, opErr := gcpOperationResult(opSatus); done {
 			cblogger.Info("Exiting Wait.", resourceId, ":", opSatus.Status)
-			return nil
+			return opErr
 		}
 
 		time.Sleep(time.Second * 1)
@@ -358,11 +374,9 @@ func WaitOperationComplete(client *compute.Service, project string, region strin
 		cblogger.Infof("==> Status: Progress: [%d] / [%s]", opSatus.Progress, opSatus.Status)
 
 		//PENDING, RUNNING, or DONE.
-		if (opSatus.Status == "RUNNING" || opSatus.Status == "DONE") && opSatus.Progress >= 100 {
-			//if opSatus.Status == "RUNNING" || opSatus.Status == "DONE" {
-			//if opSatus.Status == "DONE" {
+		if done, opErr := gcpOperationResult(opSatus); done {
 			cblogger.Info("Exiting Wait.", resourceId, ":", opSatus.Status)
-			return nil
+			return opErr
 		}
 
 		time.Sleep(time.Second * 1)

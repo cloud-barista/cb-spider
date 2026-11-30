@@ -382,9 +382,10 @@ func (h *AzurePublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID irs.
 	}
 	nic.Properties.IPConfigurations[targetCfgIdx].Properties.PublicIPAddress = &armnetwork.PublicIPAddress{ID: pipID}
 
-	poller, err := h.NicClient.BeginCreateOrUpdate(h.Ctx, h.Region.Region, vmNicName, nic.Interface, nil)
+	poller, err := h.NicClient.BeginCreateOrUpdate(nicUpdateCtx(h.Ctx, nic.Interface.Etag), h.Region.Region, vmNicName, nic.Interface, nil)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
+		err = wrapNICConcurrentUpdateErr(err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.PublicIPInfo{}, err
@@ -449,9 +450,10 @@ func (h *AzurePublicIPHandler) DisassociatePublicIP(publicIPIID irs.IID) (bool, 
 		return false, fmt.Errorf("IPConfig %q not found on NIC %s", targetCfgName, vmNicName)
 	}
 
-	poller, err := h.NicClient.BeginCreateOrUpdate(h.Ctx, h.Region.Region, vmNicName, nic.Interface, nil)
+	poller, err := h.NicClient.BeginCreateOrUpdate(nicUpdateCtx(h.Ctx, nic.Interface.Etag), h.Region.Region, vmNicName, nic.Interface, nil)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
+		err = wrapNICConcurrentUpdateErr(err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -515,8 +517,9 @@ func (h *AzurePublicIPHandler) RemoveDefaultPublicIP(vmIID irs.IID) (bool, error
 		return false, fmt.Errorf("VM %s has no PublicIP attached to its primary NIC", vmIID.NameId)
 	}
 
-	poller, err := h.NicClient.BeginCreateOrUpdate(h.Ctx, h.Region.Region, vmNicName, nic.Interface, nil)
+	poller, err := h.NicClient.BeginCreateOrUpdate(nicUpdateCtx(h.Ctx, nic.Interface.Etag), h.Region.Region, vmNicName, nic.Interface, nil)
 	if err != nil {
+		err = wrapNICConcurrentUpdateErr(err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err

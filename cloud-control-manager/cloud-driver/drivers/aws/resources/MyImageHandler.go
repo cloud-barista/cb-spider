@@ -345,6 +345,21 @@ func (ImageHandler *AwsMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyImageInf
 
 	createdImageId := result.ImageId
 
+	// CreateImage returns while the AMI is still 'pending' (it takes minutes). Wait until it is
+	// 'available', so the returned MyImage is usable right away; otherwise e.g. deleting the source
+	// VM right after the response made the AMI 'failed' (verified on AWS).
+	waitErr := ImageHandler.Client.WaitUntilImageAvailable(&ec2.DescribeImagesInput{ImageIds: []*string{createdImageId}})
+	if waitErr != nil {
+		newErr := fmt.Errorf("the MyImage [%s] did not become available : %v", *createdImageId, waitErr)
+		cblogger.Error(newErr.Error())
+		LoggingError(hiscallInfo, newErr)
+		// do not leave a failed AMI behind
+		if _, delErr := ImageHandler.DeleteMyImage(irs.IID{SystemId: *createdImageId}); delErr != nil {
+			newErr = fmt.Errorf("%v; cleanup of the MyImage also failed: %v", newErr, delErr)
+		}
+		return irs.MyImageInfo{}, newErr
+	}
+
 	myImage, err := ImageHandler.GetMyImage(irs.IID{SystemId: *createdImageId})
 	if err != nil {
 		cblogger.Error(err)
@@ -422,10 +437,12 @@ func (ImageHandler *AwsMyImageHandler) DeleteMyImage(myImageIID irs.IID) (bool, 
 		return false, err
 	}
 
+	// A 'failed' (or still 'pending') AMI has no EBS snapshot: deregister it anyway instead of
+	// failing, otherwise it could never be deleted (verified on AWS).
 	snapshotIds, err := GetSnapshotIdFromEc2Image(resultImage)
 	if err != nil {
-		cblogger.Error(err)
-		return false, err
+		cblogger.Infof("The MyImage [%s] has no EBS snapshot to delete, so only the image is deregistered : [%v]", myImageIID.SystemId, err)
+		snapshotIds = nil
 	}
 
 	diskIIDs, err := GetDisksFromEc2Image(resultImage)

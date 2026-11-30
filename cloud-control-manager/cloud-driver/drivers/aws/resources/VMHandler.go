@@ -1042,6 +1042,9 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Ins
 		if diskDeviceList != nil {
 			dataDiskIIDList := []irs.IID{}
 			for diskIndex, diskDevice := range diskDeviceList {
+				if diskDevice.Ebs == nil || diskDevice.Ebs.VolumeId == nil || diskDevice.DeviceName == nil {
+					continue
+				}
 				diskName := diskDevice.DeviceName
 				volumeId := diskDevice.Ebs.VolumeId
 				if diskIndex == 0 {
@@ -1415,6 +1418,9 @@ func (vmHandler *AwsVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	//tmpVmName := ""
 	for _, i := range result.Reservations {
 		for _, vm := range i.Instances {
+			if isTerminatedInstance(vm) { // AWS keeps terminated instances listed for about an hour
+				continue
+			}
 			cblogger.Info("[%s] EC2 information retrieve", *vm.InstanceId)
 			/*
 				tmpVmName = ExtractVmName(vm.Tags)
@@ -1578,6 +1584,9 @@ func (vmHandler *AwsVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 	tmpVmName := ""
 	for _, i := range result.Reservations {
 		for _, vm := range i.Instances {
+			if isTerminatedInstance(vm) { // AWS keeps terminated instances listed for about an hour
+				continue
+			}
 			//*vm.State.Name
 			//*vm.InstanceId
 
@@ -1693,6 +1702,9 @@ func (vmHandler *AwsVMHandler) ListIID() ([]*irs.IID, error) {
 	//tmpVmName := ""
 	for _, i := range result.Reservations {
 		for _, vm := range i.Instances {
+			if isTerminatedInstance(vm) { // AWS keeps terminated instances listed for about an hour
+				continue
+			}
 			cblogger.Debugf("[%s] EC2 information retrieve", *vm.InstanceId)
 			/*
 				tmpVmName = ExtractVmName(vm.Tags)
@@ -1707,4 +1719,11 @@ func (vmHandler *AwsVMHandler) ListIID() ([]*irs.IID, error) {
 	}
 
 	return iidList, nil
+}
+
+// isTerminatedInstance reports whether an instance is already terminated. AWS keeps terminated
+// instances in DescribeInstances results for about an hour; listing them made deleted VMs show up
+// as CSP-only resources (OnlyCSPList) and in ListVM/ListVMStatus.
+func isTerminatedInstance(vm *ec2.Instance) bool {
+	return vm != nil && vm.State != nil && aws.StringValue(vm.State.Name) == ec2.InstanceStateNameTerminated
 }

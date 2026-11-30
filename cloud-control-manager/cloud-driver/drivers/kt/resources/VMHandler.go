@@ -399,6 +399,15 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 			return irs.VMInfo{}, regErr
 		}
 
+		// Attach the requested data disks (KT cannot attach them at creation time)
+		if len(vmReqInfo.DataDiskIIDs) > 0 {
+			if attachErr := vmHandler.attachDataDisksOnStart(irs.IID{NameId: vmReqInfo.IId.NameId, SystemId: vm.ID}, vmReqInfo.DataDiskIIDs); attachErr != nil {
+				cblogger.Error(attachErr.Error())
+				loggingError(callLogInfo, attachErr)
+				return irs.VMInfo{}, attachErr
+			}
+		}
+
 		// Get vm info
 		vmResult, err = servers.Get(vmHandler.VMClient, vm.ID).Extract()
 		if err != nil {
@@ -739,6 +748,17 @@ func (vmHandler *KTVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, error
 			cblogger.Error(newErr.Error())
 			loggingError(callLogInfo, newErr)
 			return irs.Failed, newErr
+		}
+	}
+
+	// Detach the data disks first: when KT deletes (soft-deletes) a VM with data disks attached,
+	// the volumes stay 'in-use' with a stale attachment and cannot be deleted for a while.
+	// The disks are kept (only detached), like the other CSPs.
+	if len(vm.DataDiskIIDs) > 0 {
+		if detachErr := vmHandler.detachDataDisks(vm.IId, vm.DataDiskIIDs); detachErr != nil {
+			cblogger.Error(detachErr.Error())
+			loggingError(callLogInfo, detachErr)
+			return irs.Failed, detachErr
 		}
 	}
 
@@ -1183,7 +1203,7 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 		KeyValueList: irs.StructToKeyValueList(vm),
 	}
 	vmInfo.StartTime = convertedTime
-	vmInfo.VMSpecName = vm.Flavor["original_name"].(string)
+	vmInfo.VMSpecName, _ = vm.Flavor["original_name"].(string) // no panic on a minimal flavor object
 
 	// Get SecurityGroupInfo from DB
 	sgInfo, getSGErr := sim.GetSecurityGroup(vm.ID)
@@ -1419,8 +1439,8 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 		}
 	}
 
-	float64Vcpus := vm.Flavor["vcpus"].(float64)
-	float64Ram := vm.Flavor["ram"].(float64)
+	float64Vcpus, _ := vm.Flavor["vcpus"].(float64) // no panic on a minimal flavor object
+	float64Ram, _ := vm.Flavor["ram"].(float64)
 
 	var vCPU string
 	var vRAM string
@@ -2467,4 +2487,53 @@ func (vmHandler *KTVpcVMHandler) findPublicIPByID(publicIPId string) (string, er
 	} else {
 		return ipInfo.PublicIP, nil
 	}
+}
+
+// detachDataDisks detaches the given data disks from the VM and waits for each to become 'Available',
+// so that the VM is deleted without attached data disks. The disks themselves are not deleted.
+func (vmHandler *KTVpcVMHandler) detachDataDisks(vmIID irs.IID, dataDisks []irs.IID) error {
+	diskHandler := KTVpcDiskHandler{RegionInfo: vmHandler.RegionInfo, VMClient: vmHandler.VMClient, VolumeClient: vmHandler.VolumeClient}
+	for _, disk := range dataDisks {
+		if disk.SystemId == "" {
+			continue
+		}
+		cblogger.Infof("Detaching the data disk [%s] before terminating the VM [%s]", disk.SystemId, vmIID.SystemId)
+		if _, err := diskHandler.DetachDisk(disk, vmIID); err != nil {
+			return fmt.Errorf("failed to detach the data disk [%s] before terminating the VM [%s] : %w", disk.SystemId, vmIID.SystemId, err)
+		}
+		detached := false
+		for i := 0; i < 60; i++ {
+			status, err := diskHandler.getDiskStatus(disk)
+			if err == nil && status == irs.DiskAvailable {
+				detached = true
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if !detached {
+			return fmt.Errorf("the data disk [%s] did not become 'Available' after detaching it from the VM [%s]", disk.SystemId, vmIID.SystemId)
+		}
+	}
+	return nil
+}
+
+// attachDataDisksOnStart attaches the data disks requested in StartVM (VMReqInfo.DataDiskIIDs) to the new VM,
+// which KT cannot attach at creation time. On failure the new VM is terminated (its data disks are detached
+// first by TerminateVM, so the disks themselves are kept) and the error is returned.
+func (vmHandler *KTVpcVMHandler) attachDataDisksOnStart(vmIID irs.IID, dataDisks []irs.IID) error {
+	diskHandler := KTVpcDiskHandler{RegionInfo: vmHandler.RegionInfo, VMClient: vmHandler.VMClient, VolumeClient: vmHandler.VolumeClient}
+	for _, disk := range dataDisks {
+		if disk.SystemId == "" {
+			continue
+		}
+		cblogger.Infof("Attaching the data disk [%s] to the new VM [%s]", disk.SystemId, vmIID.SystemId)
+		if _, err := diskHandler.AttachDisk(disk, vmIID); err != nil {
+			attachErr := fmt.Errorf("failed to attach the data disk [%s] to the new VM [%s] : %w", disk.SystemId, vmIID.SystemId, err)
+			if _, termErr := vmHandler.TerminateVM(vmIID); termErr != nil {
+				attachErr = fmt.Errorf("%v; cleanup of the new VM also failed (VM may remain): %v", attachErr, termErr)
+			}
+			return attachErr
+		}
+	}
+	return nil
 }

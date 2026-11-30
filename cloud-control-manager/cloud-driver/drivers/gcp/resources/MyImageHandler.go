@@ -139,7 +139,11 @@ func (MyImageHandler *GCPMyImageHandler) DeleteMyImage(myImageIID irs.IID) (bool
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	WaitUntilComplete(MyImageHandler.Client, projectID, "", op.Name, true)
+	// use the wait result: it used to be ignored, so a timeout or a failed delete was reported as success
+	if waitErr := WaitUntilComplete(MyImageHandler.Client, projectID, "", op.Name, true); waitErr != nil {
+		cblogger.Error(waitErr)
+		return false, waitErr
+	}
 
 	return true, nil
 }

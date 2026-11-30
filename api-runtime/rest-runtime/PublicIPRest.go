@@ -157,6 +157,10 @@ func ListPublicIP(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	// To support for Get-Query Param Type API
+	if req.ConnectionName == "" {
+		req.ConnectionName = c.QueryParam("ConnectionName")
+	}
 
 	infoList, err := cmrt.ListPublicIP(req.ConnectionName, PUBLICIP)
 	if err != nil {
@@ -194,6 +198,10 @@ func GetPublicIP(c echo.Context) error {
 	var req ConnectionRequest
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	// To support for Get-Query Param Type API
+	if req.ConnectionName == "" {
+		req.ConnectionName = c.QueryParam("ConnectionName")
 	}
 
 	result, err := cmrt.GetPublicIP(req.ConnectionName, PUBLICIP, c.Param("Name"))
@@ -335,6 +343,85 @@ func DeletePublicIP(c echo.Context) error {
 	}
 
 	result, err := cmrt.DeletePublicIP(req.ConnectionName, PUBLICIP, c.Param("Name"), req.Force)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	return c.JSON(http.StatusOK, &BooleanInfo{Result: strconv.FormatBool(result)})
+}
+
+// listAllPublicIP godoc
+// @ID list-all-publicip
+// @Summary List All PublicIPs in a Connection
+// @Description Retrieve a comprehensive list of all PublicIPs associated with a specific connection, <br> including those mapped between CB-Spider and the CSP, <br> only registered in CB-Spider's metadata, <br> and only existing in the CSP.
+// @Tags [PublicIP Management]
+// @Accept  json
+// @Produce  json
+// @Param ConnectionName query string true "The name of the Connection to list PublicIPs for"
+// @Success 200 {object} AllResourceListResponse "List of all PublicIPs within the specified connection, including PublicIPs in CB-Spider only, CSP only, and mapped between both."
+// @Failure 400 {object} SimpleMsg "Bad Request, possibly due to invalid query parameter"
+// @Failure 404 {object} SimpleMsg "Resource Not Found"
+// @Failure 500 {object} SimpleMsg "Internal Server Error"
+// @Router /allpublicip [get]
+func ListAllPublicIP(c echo.Context) error {
+	cblog.Info("call ListAllPublicIP()")
+
+	var req ConnectionRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	// To support for Get-Query Param Type API
+	if req.ConnectionName == "" {
+		req.ConnectionName = c.QueryParam("ConnectionName")
+	}
+
+	allResourceList, err := cmrt.ListAllResource(req.ConnectionName, PUBLICIP)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	return c.JSON(http.StatusOK, &allResourceList)
+}
+
+// listAllPublicIPInfo godoc
+// @ID list-all-publicip-info
+// @Summary List All PublicIP Info
+// @Description Retrieve a comprehensive list of all PublicIP information associated with a specific connection, <br> including those mapped between CB-Spider and the CSP, <br> only registered in CB-Spider's metadata, <br> and only existing in the CSP.
+// @Tags [PublicIP Management]
+// @Accept  json
+// @Produce  json
+// @Param ConnectionName query string true "The name of the Connection to list PublicIP information for"
+// @Success 200 {object} AllResourceInfoListResponse "List of all PublicIP information within the specified connection, including PublicIPs in CB-Spider only, CSP only, and mapped between both."
+// @Failure 400 {object} SimpleMsg "Bad Request, possibly due to invalid query parameter"
+// @Failure 404 {object} SimpleMsg "Resource Not Found"
+// @Failure 500 {object} SimpleMsg "Internal Server Error"
+// @Router /allpublicipinfo [get]
+func ListAllPublicIPInfo(c echo.Context) error { return listAllResourceInfo(c, cres.PUBLICIP) }
+
+// deleteCSPPublicIP godoc
+// @ID delete-csp-publicip
+// @Summary Delete CSP PublicIP
+// @Description Delete a specified CSP PublicIP that is not managed by CB-Spider.
+// @Tags [PublicIP Management]
+// @Accept  json
+// @Produce  json
+// @Param ConnectionRequest body restruntime.ConnectionRequest true "Request body for deleting a CSP PublicIP"
+// @Param Id path string true "The CSP PublicIP ID to delete"
+// @Success 200 {object} BooleanInfo "Result of the delete operation"
+// @Failure 400 {object} SimpleMsg "Bad Request, possibly due to invalid JSON structure or missing fields"
+// @Failure 404 {object} SimpleMsg "Resource Not Found"
+// @Failure 500 {object} SimpleMsg "Internal Server Error"
+// @Router /csppublicip/{Id} [delete]
+func DeleteCSPPublicIP(c echo.Context) error {
+	cblog.Info("call DeleteCSPPublicIP()")
+
+	var req ConnectionRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	result, _, err := cmrt.DeleteCSPResource(req.ConnectionName, PUBLICIP, c.Param("Id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}

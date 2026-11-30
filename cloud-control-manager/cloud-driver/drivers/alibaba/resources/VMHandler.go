@@ -259,9 +259,13 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		availableSystemDisksResp, err := DescribeAvailableSystemDisksByInstanceType(vmHandler.Client, vmHandler.Region.Region, zoneId, "PostPaid", "SystemDisk", vmReqInfo.VMSpecName)
 		if err != nil {
 			cblogger.Error(err)
+			return irs.VMInfo{}, err
 		}
 		if len(availableSystemDisksResp.AvailableZone) == 0 {
-			return irs.VMInfo{}, errors.New("No AvailableSystemDisk for that instance type in the request region")
+			reason := explainNoAvailableSystemDisk(vmHandler.Client, vmHandler.Region.Region, zoneId, vmReqInfo.VMSpecName)
+			newErr := fmt.Errorf("No AvailableSystemDisk for instance type '%s' in zone '%s': %s", vmReqInfo.VMSpecName, zoneId, reason)
+			cblogger.Error(newErr)
+			return irs.VMInfo{}, newErr
 		}
 		var supportedDiskTypes []string
 		for _, zone := range availableSystemDisksResp.AvailableZone {
@@ -749,6 +753,11 @@ func (vmHandler *AlibabaVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	//vmInfo, err := vmHandler.ExtractDescribeInstances(&response.Instances.Instance[0])
 
 	instanceInfo, err := DescribeInstanceById(vmHandler.Client, vmHandler.Region, vmIID)
+	if err != nil {
+		// do not map an empty instance: its empty InstanceId would list every disk in the region
+		cblogger.Error(err)
+		return irs.VMInfo{}, err
+	}
 	vmInfo, err := vmHandler.ExtractDescribeInstances(&instanceInfo)
 	cblogger.Debug("vmInfo", vmInfo)
 	return vmInfo, err

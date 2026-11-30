@@ -344,7 +344,7 @@ func (vpcHandler *NcpVpcVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	}
 	callLogStart := call.Start()
 	_, delVpcErr := vpcHandler.VPCClient.V2Api.DeleteVpc(&delReq)
-	if err != nil {
+	if delVpcErr != nil { // it used to check a stale err, so a failed DeleteVpc was reported as success
 		newErr := fmt.Errorf("Failed to Delete the VPC with the SystemId : [%s] : [%v]", vpcIID.SystemId, delVpcErr)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)

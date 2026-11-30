@@ -265,6 +265,8 @@ func (h *AwsPublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID irs.II
 
 	assocInput := &ec2.AssociateAddressInput{
 		AllocationId: aws.String(allocationId),
+		// Reject (Resource.AlreadyAssociated) instead of silently moving an EIP that is already associated.
+		AllowReassociation: aws.Bool(false),
 	}
 	// Use NIC-level association if nicIID provided (more precise)
 	if nicIID.SystemId != "" {

@@ -1120,7 +1120,7 @@ func (securityHandler *NcpVpcSecurityHandler) ExtractSecurityRuleInfo(ncpVpcSGId
 	}
 	ruleListResult, err := securityHandler.VMClient.V2Api.GetAccessControlGroupRuleList(&sgRuleReq)
 	if err != nil {
-		cblogger.Error(*ruleListResult.ReturnMessage)
+		cblogger.Error(err) // ruleListResult is nil when the API returns an error
 		return nil, err
 	}
 	if *ruleListResult.TotalRows < 1 {

@@ -620,10 +620,12 @@ func (nlbHandler *OpenStackNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs
 	for i, member := range *members {
 		vm, err := nlbHandler.getRawVMByName(member.Name)
 		if err != nil {
-			getErr := errors.New(fmt.Sprintf("Failed to GetVMGroupHealthInfo. err = %s", err.Error()))
-			cblogger.Error(getErr.Error())
-			LoggingError(hiscallInfo, getErr)
-			return irs.HealthInfo{}, getErr
+			// The member VM can be gone while still registered in the pool (e.g. just deleted):
+			// report it as unhealthy with the member's name instead of failing the whole query.
+			cblogger.Infof("Failed to get the member VM [%s] of the NLB, so it is reported as unhealthy : %v", member.Name, err)
+			allVMs[i] = irs.IID{NameId: member.Name}
+			unHealthVMs = append(unHealthVMs, allVMs[i])
+			continue
 		}
 		vmIID := irs.IID{
 			NameId:   vm.Name,

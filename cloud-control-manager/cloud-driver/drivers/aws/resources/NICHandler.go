@@ -46,17 +46,22 @@ func (h *AwsNICHandler) CreateNIC(req irs.NICReqInfo) (irs.NICInfo, error) {
 	hiscallInfo := GetCallLogScheme(h.Region, call.NIC, req.IId.NameId, "CreateNetworkInterface()")
 	start := call.Start()
 
-	sgIds := make([]*string, len(req.SecurityGroupIIDs))
-	for i, sg := range req.SecurityGroupIIDs {
+	var sgIds []*string
+	for _, sg := range req.SecurityGroupIIDs {
 		id := sg.SystemId; if id == "" { id = sg.NameId }
-		sgIds[i] = aws.String(id)
+		if id == "" { continue }
+		sgIds = append(sgIds, aws.String(id))
 	}
 	subnetId := req.SubnetIID.SystemId; if subnetId == "" { subnetId = req.SubnetIID.NameId }
 
 	input := &ec2.CreateNetworkInterfaceInput{
 		SubnetId:    aws.String(subnetId),
 		Description: aws.String(req.IId.NameId),
-		Groups:      sgIds,
+	}
+	// Set Groups only when SGs are given: the SDK sends an empty (non-nil) list as one empty SG id ('').
+	// Without Groups, AWS applies the VPC's default security group.
+	if len(sgIds) > 0 {
+		input.Groups = sgIds
 	}
 	result, err := h.Client.CreateNetworkInterface(input)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)

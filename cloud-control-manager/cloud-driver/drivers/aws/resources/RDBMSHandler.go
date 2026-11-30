@@ -437,8 +437,54 @@ func (handler *AwsRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	rdbmsInfo := handler.convertDBInstanceToRDBMSInfo(result.DBInstance)
+	// Wait until the instance is available, so the caller does not treat an instance
+	// that is still being created as finished (e.g., the VPC/Subnet/SG it uses could
+	// otherwise be deleted while the creation is still in progress).
+	// On a wait failure the current info is returned without an error, so the instance
+	// is still registered and can be managed (deleted) later instead of becoming an orphan.
+	dbInstance := result.DBInstance
+	if waited, waitErr := handler.waitForDBInstanceAvailable(aws.StringValue(result.DBInstance.DBInstanceIdentifier)); waitErr != nil {
+		cblogger.Warnf("RDBMS %s was created but did not become available: %v", rdbmsReqInfo.IId.NameId, waitErr)
+		if waited != nil {
+			dbInstance = waited
+		}
+	} else {
+		dbInstance = waited
+	}
+
+	rdbmsInfo := handler.convertDBInstanceToRDBMSInfo(dbInstance)
 	return rdbmsInfo, nil
+}
+
+// waitForDBInstanceAvailable polls until the DB instance reaches "available".
+// It stops early when the instance enters a state it cannot leave by itself
+// (error, deleting or stopped) and returns the last described instance with an error.
+func (handler *AwsRDBMSHandler) waitForDBInstanceAvailable(dbInstanceId string) (*rds.DBInstance, error) {
+	maxWait := 60 * time.Minute
+	pollInterval := 30 * time.Second
+	deadline := time.Now().Add(maxWait)
+
+	var last *rds.DBInstance
+	for time.Now().Before(deadline) {
+		out, err := handler.Client.DescribeDBInstances(&rds.DescribeDBInstancesInput{
+			DBInstanceIdentifier: aws.String(dbInstanceId),
+		})
+		if err != nil {
+			cblogger.Warnf("DescribeDBInstances(%s) failed while waiting for available: %v; retrying", dbInstanceId, err)
+		} else if len(out.DBInstances) > 0 {
+			last = out.DBInstances[0]
+			status := aws.StringValue(last.DBInstanceStatus)
+			cblogger.Infof("AWS RDS instance %s status: %s", dbInstanceId, status)
+			switch convertRDSStatusToRDBMSStatus(status) {
+			case irs.RDBMSAvailable:
+				return last, nil
+			case irs.RDBMSError, irs.RDBMSDeleting, irs.RDBMSStopped:
+				return last, fmt.Errorf("DB instance %s entered state '%s'", dbInstanceId, status)
+			}
+		}
+		time.Sleep(pollInterval)
+	}
+	return last, fmt.Errorf("timeout waiting for DB instance %s to become available", dbInstanceId)
 }
 
 // ListRDBMS returns a list of all RDBMS instances.

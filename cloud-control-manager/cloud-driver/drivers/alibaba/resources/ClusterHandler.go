@@ -447,21 +447,34 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 	//
 	// Check availability of Instance Type
 	//
+	// The node pool is placed on the VSwitches of the VPC, so availability is checked in the
+	// VSwitch zones. DescribeClusterDetail.zone_id is not used: for a managed cluster it does
+	// not necessarily match the zone of the VSwitches the nodes are launched in.
 	instanceType := nodeGroupReqInfo.VMSpecName
-	isAvail, err := ach.isAvailableInstanceType(tea.StringValue(cluster.RegionId), tea.StringValue(cluster.ZoneId), instanceType)
+	vswitchZoneIds := getVSwitchZoneIds(vswitches)
+	cblogger.Debugf("Zones of VSwitches in VPC(%s): %v (cluster zone_id=%s)", tea.StringValue(cluster.VpcId), vswitchZoneIds, tea.StringValue(cluster.ZoneId))
+	if len(vswitchZoneIds) == 0 {
+		err = fmt.Errorf("cannot determine the zones of VSwitches %v in VPC(ID=%s)", vswitchIds, tea.StringValue(cluster.VpcId))
+		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return emptyNodeGroupInfo, err
+	}
+	instanceTypeZoneIds, err := ach.getAvailableZonesForInstanceType(regionId, vswitchZoneIds, instanceType)
 	if err != nil {
 		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
 	}
-	if isAvail == false {
-		err = fmt.Errorf("InstanceType(%s) is not availale", instanceType)
+	if len(instanceTypeZoneIds) == 0 {
+		err = fmt.Errorf("InstanceType(%s) is not available in the VSwitch zone(s) %v of region(%s)", instanceType, vswitchZoneIds, regionId)
 		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
 	}
+	diskCheckZoneId := instanceTypeZoneIds[0]
 
 	//
 	// Validate RootDiskType availability
@@ -484,7 +497,7 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 		availableDiskTypes, err := GetAvailableSystemDiskTypesForCluster(
 			ecsClient,
 			tea.StringValue(cluster.RegionId),
-			tea.StringValue(cluster.ZoneId),
+			diskCheckZoneId,
 			instanceType,
 		)
 		if err != nil {
@@ -505,7 +518,7 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 					"RootDiskType '%s' is not supported for ACK node pools in zone '%s' with instance type '%s'.\n"+
 						"Note: Only the following disk types are available in this zone: %v",
 					nodeGroupReqInfo.RootDiskType,
-					tea.StringValue(cluster.ZoneId),
+					diskCheckZoneId,
 					instanceType,
 					availableDiskTypes,
 				)
@@ -2200,45 +2213,69 @@ func (ach *AlibabaClusterHandler) getAvailableCidrList() ([]string, error) {
 	return cidrList, nil
 }
 
+// aliDescribeAvailableResourceWithInstanceType returns the zones that report the instance type.
+// An empty zoneId queries the whole region. A response without AvailableZones means the instance
+// type is not offered in the queried scope, so it is returned as an empty list instead of an error.
 func aliDescribeAvailableResourceWithInstanceType(ecsClient *ecs2014.Client, regionId, zoneId, instanceType string) ([]*ecs2014.DescribeAvailableResourceResponseBodyAvailableZonesAvailableZone, error) {
 	emptyAz := make([]*ecs2014.DescribeAvailableResourceResponseBodyAvailableZonesAvailableZone, 0)
 	describeAvailableResourceRequest := &ecs2014.DescribeAvailableResourceRequest{
 		RegionId:            tea.String(regionId),
-		ZoneId:              tea.String(zoneId),
 		DestinationResource: tea.String("InstanceType"),
 		InstanceType:        tea.String(instanceType),
 	}
-	//cblogger.Debug(describeAvailableResourceRequest)
+	if zoneId != "" {
+		describeAvailableResourceRequest.ZoneId = tea.String(zoneId)
+	}
 	describeAvailableResourceResponse, err := ecsClient.DescribeAvailableResource(describeAvailableResourceRequest)
 	if err != nil {
 		return emptyAz, err
 	}
-	//cblogger.Debug(describeAvailableResourceResponse.Body)
 
-	if describeAvailableResourceResponse.Body.AvailableZones == nil {
-		// in case of invalid instanceType
-		err = fmt.Errorf("no available zone")
-		return emptyAz, err
+	if describeAvailableResourceResponse.Body == nil || describeAvailableResourceResponse.Body.AvailableZones == nil {
+		return emptyAz, nil
 	}
 
 	return describeAvailableResourceResponse.Body.AvailableZones.AvailableZone, nil
 }
 
-func (ach *AlibabaClusterHandler) isAvailableInstanceType(regionId, zoneId, instanceType string) (bool, error) {
-	availableZones, err := aliDescribeAvailableResourceWithInstanceType(ach.EcsClient, regionId, zoneId, instanceType)
+// getVSwitchZoneIds returns the distinct zone IDs of the given VSwitches, in input order.
+func getVSwitchZoneIds(vswitches []*vpc2016.DescribeVSwitchesResponseBodyVSwitchesVSwitch) []string {
+	zoneIds := []string{}
+	seen := map[string]bool{}
+	for _, vs := range vswitches {
+		zoneId := tea.StringValue(vs.ZoneId)
+		if zoneId == "" || seen[zoneId] {
+			continue
+		}
+		seen[zoneId] = true
+		zoneIds = append(zoneIds, zoneId)
+	}
+	return zoneIds
+}
+
+// getAvailableZonesForInstanceType returns the subset of zoneIds in which the instance type is
+// currently available. The node pool is placed on the VPC's VSwitches, so the check must use the
+// VSwitch zones; DescribeClusterDetail.zone_id of a managed cluster is not the node zone.
+func (ach *AlibabaClusterHandler) getAvailableZonesForInstanceType(regionId string, zoneIds []string, instanceType string) ([]string, error) {
+	availableZones, err := aliDescribeAvailableResourceWithInstanceType(ach.EcsClient, regionId, "", instanceType)
 	if err != nil {
-		err = fmt.Errorf("failed to describe available resource with instance type(%s): %v", instanceType, err)
-		return false, err
+		return nil, fmt.Errorf("failed to describe available resource with instance type(%s): %v", instanceType, err)
 	}
 
-	isAvailable := false
+	regionAvailable := map[string]bool{}
 	for _, az := range availableZones {
 		if strings.EqualFold(tea.StringValue(az.Status), "Available") {
-			isAvailable = true
+			regionAvailable[tea.StringValue(az.ZoneId)] = true
 		}
 	}
 
-	return isAvailable, nil
+	matched := []string{}
+	for _, zoneId := range zoneIds {
+		if regionAvailable[zoneId] {
+			matched = append(matched, zoneId)
+		}
+	}
+	return matched, nil
 }
 
 func aliDescribeInternetNatGatewaysInVpc(vpcClient *vpc2016.Client, regionId, vpcId string) ([]*vpc2016.DescribeNatGatewaysResponseBodyNatGatewaysNatGateway, error) {

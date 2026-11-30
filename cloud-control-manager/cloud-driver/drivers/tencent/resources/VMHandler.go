@@ -417,8 +417,12 @@ func (vmHandler *TencentVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 
 	curStatus, errStatus := vmHandler.WaitForRun(newVmIID)
 	if errStatus != nil {
+		// return the error (it used to return an empty VMInfo with a nil error) and do not leave the VM behind
 		cblogger.Error(errStatus.Error())
-		return irs.VMInfo{}, nil
+		if _, termErr := vmHandler.TerminateVM(newVmIID); termErr != nil {
+			errStatus = errors.New(errStatus.Error() + "; cleanup of the new VM also failed (VM may remain): " + termErr.Error())
+		}
+		return irs.VMInfo{}, errStatus
 	}
 	cblogger.Info("==>Current status of created VM [%s]", newVmIID, curStatus)
 
@@ -709,7 +713,10 @@ func (vmHandler *TencentVMHandler) ExtractDescribeInstances(curVm *cvm.Instance)
 	}
 
 	// vmInfo.StartTime = *curVm.CreatedTime
-	vmStartTime := *curVm.CreatedTime
+	vmStartTime := ""
+	if curVm.CreatedTime != nil {
+		vmStartTime = *curVm.CreatedTime
+	}
 	timeLen := len(vmStartTime)
 	cblogger.Debug("Server Running Time Format Conversion Processing")
 	cblogger.Debugf("======> Generation time length [%s]", timeLen)
@@ -879,6 +886,9 @@ func (vmHandler *TencentVMHandler) ExtractDescribeInstances(curVm *cvm.Instance)
 			// 	vmInfo.VMBlockDisk = *curVm.DataDisks[0].DiskId
 			// }
 			for _, dataDisk := range curVm.DataDisks {
+				if dataDisk.DiskId == nil { // LOCAL_BASIC/LOCAL_SSD data disks have no DiskId
+					continue
+				}
 				dataDiskIID := irs.IID{SystemId: *dataDisk.DiskId}
 				vmInfo.DataDiskIIDs = append(vmInfo.DataDiskIIDs, dataDiskIID)
 			}
@@ -1095,8 +1105,9 @@ func (vmHandler *TencentVMHandler) GetVMStatus(vmIID irs.IID) (irs.VMStatus, err
 	callogger.Info(call.String(callLogInfo))
 	cblogger.Debug(response.ToJsonString())
 
-	if *response.Response.TotalCount < 1 {
-		return irs.VMStatus("Failed"), errors.New("Status information not found")
+	if response.Response.TotalCount == nil || *response.Response.TotalCount < 1 || len(response.Response.InstanceStatusSet) < 1 {
+		// the VM is gone (e.g. terminated while DeleteVM waits): NotExist, like the other drivers
+		return irs.NotExist, nil
 	}
 
 	vmStatus, errStatus := ConvertVMStatusString(*response.Response.InstanceStatusSet[0].InstanceState)

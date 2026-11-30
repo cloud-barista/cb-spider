@@ -439,6 +439,12 @@ func DeleteKey(connectionName string, rsType string, nameID string, force string
 	keySPLock.Lock(connectionName, nameID)
 	defer keySPLock.Unlock(connectionName, nameID)
 
+	// reject while a VM being created refers to it (see InUseRegistry.go)
+	if err := checkNotInUse(connectionName, inUseKey, nameID, nameID); err != nil {
+		cblog.Error(err)
+		return false, err
+	}
+
 	// (1) get spiderIID for creating driverIID
 	var iidInfo KeyIIDInfo
 	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {

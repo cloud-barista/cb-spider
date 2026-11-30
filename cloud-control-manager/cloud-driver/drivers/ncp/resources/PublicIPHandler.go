@@ -290,6 +290,10 @@ func (h *NcpVpcPublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID irs
 	}
 	LoggingInfo(hiscallInfo, start)
 
+	// Wait until NCP finishes applying the association; otherwise an immediate
+	// Disassociate/Delete fails with 1080101 ("This is not an authorized IP in operation").
+	h.waitForPublicIPStable(pipInfo.IId.SystemId)
+
 	return h.GetPublicIP(publicIPIID)
 }
 
@@ -318,6 +322,9 @@ func (h *NcpVpcPublicIPHandler) DisassociatePublicIP(publicIPIID irs.IID) (bool,
 		return false, err
 	}
 	LoggingInfo(hiscallInfo, start)
+
+	// Same as AssociatePublicIP: let NCP finish the disassociation before the next Associate/Delete.
+	h.waitForPublicIPStable(pipInfo.IId.SystemId)
 
 	return true, nil
 }

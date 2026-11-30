@@ -884,7 +884,13 @@ func getVmStatus(instanceView armcompute.VirtualMachineInstanceView) irs.VMStatu
 	var powerState, provisioningState string
 
 	for _, stat := range instanceView.Statuses {
+		if stat.Code == nil {
+			continue
+		}
 		statArr := strings.Split(*stat.Code, "/")
+		if len(statArr) < 2 {
+			continue
+		}
 
 		if statArr[0] == "PowerState" {
 			powerState = strings.ToLower(statArr[1])
@@ -1129,7 +1135,7 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 	//if server.VirtualMachineProperties.OsProfile.AdminUsername != nil {
 	//	vmInfo.VMUserId = *server.VirtualMachineProperties.OsProfile.AdminUsername
 	//}
-	if server.Properties.OSProfile.AdminPassword != nil {
+	if server.Properties.OSProfile != nil && server.Properties.OSProfile.AdminPassword != nil {
 		vmInfo.VMUserPasswd = *server.Properties.OSProfile.AdminPassword
 	}
 
@@ -1141,15 +1147,18 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 		VMClient:       vmHandler.Client,
 		DiskClient:     vmHandler.DiskClient,
 	}
-	diskInfo, _ := diskHandler.GetDisk(irs.IID{NameId: *server.Properties.StorageProfile.OSDisk.Name})
-	vmInfo.VMBootDisk = diskInfo.IId.NameId
-	vmInfo.RootDiskSize = diskInfo.DiskSize
-	vmInfo.RootDiskType = diskInfo.DiskType
+	// OSDisk (or its Name) is absent while the VM is being deleted: skip the boot disk info then
+	if server.Properties.StorageProfile != nil && server.Properties.StorageProfile.OSDisk != nil && server.Properties.StorageProfile.OSDisk.Name != nil {
+		diskInfo, _ := diskHandler.GetDisk(irs.IID{NameId: *server.Properties.StorageProfile.OSDisk.Name})
+		vmInfo.VMBootDisk = diskInfo.IId.NameId
+		vmInfo.RootDiskSize = diskInfo.DiskSize
+		vmInfo.RootDiskType = diskInfo.DiskType
+	}
 
 	// Get StartTime
 	if server.Properties.InstanceView != nil {
 		for _, status := range server.Properties.InstanceView.Statuses {
-			if strings.EqualFold(*status.Code, ProvisioningStateCode) {
+			if status.Code != nil && status.Time != nil && strings.EqualFold(*status.Code, ProvisioningStateCode) {
 				vmInfo.StartTime = status.Time.UTC()
 				break
 			}
@@ -1171,13 +1180,16 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 
 	if server.Properties.StorageProfile != nil && server.Properties.StorageProfile.DataDisks != nil && len(server.Properties.StorageProfile.DataDisks) > 0 {
 		dataDisks := server.Properties.StorageProfile.DataDisks
-		dataDiskIIDList := make([]irs.IID, len(dataDisks))
-		for i, dataDisk := range dataDisks {
+		dataDiskIIDList := make([]irs.IID, 0, len(dataDisks))
+		for _, dataDisk := range dataDisks {
+			if dataDisk.ManagedDisk == nil || dataDisk.ManagedDisk.ID == nil { // unmanaged (VHD) disk
+				continue
+			}
 			diskId := *dataDisk.ManagedDisk.ID
-			dataDiskIIDList[i] = irs.IID{
+			dataDiskIIDList = append(dataDiskIIDList, irs.IID{
 				NameId:   GetResourceNameById(diskId),
 				SystemId: diskId,
-			}
+			})
 		}
 		vmInfo.DataDiskIIDs = dataDiskIIDList
 	}
@@ -1284,7 +1296,7 @@ func (vmHandler *AzureVMHandler) mappingScaleSetServerInfo(server armcompute.Vir
 	//if server.VirtualMachineProperties.OsProfile.AdminUsername != nil {
 	//	vmInfo.VMUserId = *server.VirtualMachineProperties.OsProfile.AdminUsername
 	//}
-	if server.Properties.OSProfile.AdminPassword != nil {
+	if server.Properties.OSProfile != nil && server.Properties.OSProfile.AdminPassword != nil {
 		vmInfo.VMUserPasswd = *server.Properties.OSProfile.AdminPassword
 	}
 
@@ -1313,13 +1325,16 @@ func (vmHandler *AzureVMHandler) mappingScaleSetServerInfo(server armcompute.Vir
 
 	if server.Properties.StorageProfile != nil && server.Properties.StorageProfile.DataDisks != nil && len(server.Properties.StorageProfile.DataDisks) > 0 {
 		dataDisks := server.Properties.StorageProfile.DataDisks
-		dataDiskIIDList := make([]irs.IID, len(dataDisks))
-		for i, dataDisk := range dataDisks {
+		dataDiskIIDList := make([]irs.IID, 0, len(dataDisks))
+		for _, dataDisk := range dataDisks {
+			if dataDisk.ManagedDisk == nil || dataDisk.ManagedDisk.ID == nil { // unmanaged (VHD) disk
+				continue
+			}
 			diskId := *dataDisk.ManagedDisk.ID
-			dataDiskIIDList[i] = irs.IID{
+			dataDiskIIDList = append(dataDiskIIDList, irs.IID{
 				NameId:   GetResourceNameById(diskId),
 				SystemId: diskId,
-			}
+			})
 		}
 		vmInfo.DataDiskIIDs = dataDiskIIDList
 	}
@@ -1685,7 +1700,7 @@ func GetRawVM(vmIID irs.IID, resourceGroup string, client *armcompute.VirtualMac
 		for pager.More() {
 			page, err := pager.NextPage(ctx)
 			if err != nil {
-				return armcompute.VirtualMachine{}, nil
+				return armcompute.VirtualMachine{}, err
 			}
 
 			for _, vm := range page.Value {
@@ -1737,7 +1752,9 @@ func GetRawScaleSetVM(systemID string, subscriptionID string, client *armcompute
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return vm, resourceGroup, nil
+			// return the error: an empty VM with a nil error is dereferenced by the caller
+			// (e.g. the scale set is being deleted)
+			return vm, resourceGroup, err
 		}
 
 		for _, vm := range page.Value {

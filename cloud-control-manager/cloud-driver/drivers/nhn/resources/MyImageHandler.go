@@ -157,6 +157,8 @@ func (myImageHandler *NhnCloudMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyI
 		// cblogger.Info("\n")
 	}
 
+	myImageHandler.setSourceVMProperty(newImageIID.SystemId, vm.ID)
+
 	myImageInfo, err := myImageHandler.GetMyImage(newImageIID)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get New Image Info. [%v]", err.Error())
@@ -351,9 +353,10 @@ func (myImageHandler *NhnCloudMyImageHandler) mappingMyImageInfo(myImage images.
 	//	{Key: "DiskSize", Value: strconv.Itoa(myImage.MinDiskGigabytes)},
 	//}
 
-	// In case the VMSpec type of the SourceVM is 'u2', the map of a snapshot image contains "instance_uuid".
-	if val, ok := myImage.Properties["instance_uuid"]; ok {
-		myImageInfo.SourceVM = irs.IID{SystemId: fmt.Sprintf("%v", val)}
+	// In case the VMSpec type of the SourceVM is 'u2', the map of a snapshot image contains "instance_uuid";
+	// otherwise (an image uploaded from the boot volume) the driver records "source_vm_id".
+	if vmId := sourceVMFromProperties(myImage.Properties); vmId != "" {
+		myImageInfo.SourceVM = irs.IID{SystemId: vmId}
 	}
 
 	for key, val := range myImage.Properties {
@@ -521,4 +524,30 @@ func (myImageHandler *NhnCloudMyImageHandler) ListIID() ([]*irs.IID, error) {
 	LoggingInfo(callLogInfo, start)
 
 	return iidList, nil
+}
+
+// setSourceVMProperty records the source VM ID on the image as the 'source_vm_id' property (best effort).
+// An image uploaded from a boot volume carries no VM info (unlike a Nova snapshot with 'instance_uuid'),
+// so without it the source VM is unknown after the response. Same property name as the OpenStack driver.
+func (myImageHandler *NhnCloudMyImageHandler) setSourceVMProperty(imageId string, vmId string) {
+	if imageId == "" || vmId == "" {
+		return
+	}
+	opts := images.UpdateOpts{images.UpdateImageProperty{Op: images.AddOp, Name: "source_vm_id", Value: vmId}}
+	if _, err := images.Update(myImageHandler.ImageClient, imageId, opts).Extract(); err != nil {
+		cblogger.Errorf("Failed to record the source VM [%s] on the MyImage [%s] : %v", vmId, imageId, err)
+	}
+}
+
+// sourceVMFromProperties returns the source VM ID recorded on an image: 'instance_uuid' (set by Nova
+// for a server snapshot) or 'source_vm_id' (set by setSourceVMProperty for an uploaded volume image).
+func sourceVMFromProperties(props map[string]interface{}) string {
+	for _, key := range []string{"instance_uuid", "source_vm_id"} {
+		if val, ok := props[key]; ok && val != nil {
+			if s := fmt.Sprintf("%v", val); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
 }

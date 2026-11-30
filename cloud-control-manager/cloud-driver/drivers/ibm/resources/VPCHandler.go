@@ -290,25 +290,10 @@ func (vpcHandler *IbmVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 		LoggingError(hiscallInfo, getErr)
 		return irs.VPCInfo{}, getErr
 	}
-	// default SecurityGroup modify
-
-	options := &vpcv1.GetSecurityGroupOptions{}
-	options.SetID(*vpc.DefaultSecurityGroup.ID)
-	sg, _, err := vpcHandler.VpcService.GetSecurityGroupWithContext(vpcHandler.Ctx, options)
-	if err != nil {
-		getErr := errors.New(fmt.Sprintf("Failed to Get VPC err = %s", err.Error()))
-		cblogger.Error(getErr.Error())
-		LoggingError(hiscallInfo, getErr)
-		return irs.VPCInfo{}, getErr
-	}
-	err = ModifyVPCDefaultRule(sg.Rules, irs.IID{NameId: *sg.Name, SystemId: *sg.ID}, vpcHandler.VpcService, vpcHandler.Ctx)
-
-	if err != nil {
-		getErr := errors.New(fmt.Sprintf("Failed to Get VPC err = %s", err.Error()))
-		cblogger.Error(getErr.Error())
-		LoggingError(hiscallInfo, getErr)
-		return irs.VPCInfo{}, getErr
-	}
+	// No default SecurityGroup modification here (ModifyVPCDefaultRule is done once in CreateVPC):
+	// a Get must not change the cloud. Doing it here deleted the default SG rules of any VPC that was
+	// only read (e.g. a VPC registered into Spider), and concurrent GetVPC/ListVPC calls raced on
+	// deleting the same rule (the loser failed with 404).
 	vpcInfo, err := vpcHandler.setVPCInfo(vpc, vpcHandler.VpcService, vpcHandler.Ctx)
 	if err != nil {
 		getErr := errors.New(fmt.Sprintf("Failed to Get VPC err = %s", err.Error()))

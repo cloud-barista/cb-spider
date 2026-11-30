@@ -1047,24 +1047,31 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 		}
 		// ??? KeyPairIID
 
-		// OnAutoScaling + MinNodeSize
-		// MaxNodeSize
-		// DesiredNodeSize
-		if nodeGroup.OnAutoScaling && nodeGroup.MinNodeSize < 1 {
-			return errors.New(fmt.Sprintf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled."))
+		// OnAutoScaling + MinNodeSize / MaxNodeSize / DesiredNodeSize
+		if err := checkNodeGroupScaleValid(nodeGroup); err != nil {
+			return err
 		}
-		if nodeGroup.MinNodeSize > 0 && !nodeGroup.OnAutoScaling {
-			return errors.New(fmt.Sprintf("If MinNodeSize is specified, OnAutoScaling must be enabled."))
-		}
-		if nodeGroup.MinNodeSize > 0 && (nodeGroup.MinNodeSize > nodeGroup.MaxNodeSize) {
-			return errors.New(fmt.Sprintf("MaxNodeSize must be greater than MinNodeSize."))
-		}
-		if nodeGroup.MinNodeSize > 0 && (nodeGroup.DesiredNodeSize < nodeGroup.MinNodeSize) {
-			return errors.New(fmt.Sprintf("DesiredNodeSize must be greater than or equal to MinNodeSize."))
-		}
-		if nodeGroup.MaxNodeSize > 1000 {
-			return errors.New(fmt.Sprintf("MaxNodeSize must be 1000 or less."))
-		}
+	}
+	return nil
+}
+
+// checkNodeGroupScaleValid validates the scaling fields of a node group request.
+// It is shared by CreateCluster and AddNodeGroup so both paths accept the same request shapes.
+func checkNodeGroupScaleValid(nodeGroup irs.NodeGroupInfo) error {
+	if nodeGroup.OnAutoScaling && nodeGroup.MinNodeSize < 1 {
+		return errors.New(fmt.Sprintf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled."))
+	}
+	if nodeGroup.MinNodeSize > 0 && !nodeGroup.OnAutoScaling {
+		return errors.New(fmt.Sprintf("If MinNodeSize is specified, OnAutoScaling must be enabled."))
+	}
+	if nodeGroup.MinNodeSize > 0 && (nodeGroup.MinNodeSize > nodeGroup.MaxNodeSize) {
+		return errors.New(fmt.Sprintf("MaxNodeSize must be greater than MinNodeSize."))
+	}
+	if nodeGroup.MinNodeSize > 0 && (nodeGroup.DesiredNodeSize < nodeGroup.MinNodeSize) {
+		return errors.New(fmt.Sprintf("DesiredNodeSize must be greater than or equal to MinNodeSize."))
+	}
+	if nodeGroup.MaxNodeSize > 1000 {
+		return errors.New(fmt.Sprintf("MaxNodeSize must be 1000 or less."))
 	}
 	return nil
 }
@@ -1469,6 +1476,12 @@ func generateAgentPoolProfileProperties(nodeGroupInfo irs.NodeGroupInfo, subnet 
 		// MinCount가 있으려면 true 여야함
 		VnetSubnetID: subnet.ID,
 	}
+	// Azure rejects minCount/maxCount when enableAutoScaling is false,
+	// so leave them unset for a manually scaled agent pool (same as generateAgentPoolProfile).
+	if !nodeGroupInfo.OnAutoScaling {
+		agentPoolProfileProperties.MinCount = nil
+		agentPoolProfileProperties.MaxCount = nil
+	}
 
 	if !strings.EqualFold(ac.Region.Zone, "") {
 		agentPoolProfileProperties.AvailabilityZones = []*string{&ac.Region.Zone}
@@ -1574,6 +1587,51 @@ func sliceSecurityGroupRuleINAndOUT(copySourceSGRules []*armnetwork.SecurityRule
 	return inboundRules, outboundRules, nil
 }
 
+const (
+	securityRulePutMaxTry    = 10
+	securityRulePutRetryWait = 15 * time.Second
+)
+
+// putSecurityRuleWithRetry creates or updates one rule of a security group and retries when Azure cancels
+// or rejects it because another operation is changing the same security group. While an AKS cluster is
+// being created, AKS itself updates its base security group (PutNetworkSecurityGroupOperation), which
+// cancels a concurrent rule put with "CanceledAndSupersededDueToAnotherOperation" (observed). Putting the
+// same rule again is idempotent.
+func putSecurityRuleWithRetry(securityRulesClient *armnetwork.SecurityRulesClient, ctx context.Context,
+	resourceGroup string, securityGroupName string, ruleName string, rule armnetwork.SecurityRule) error {
+	var lastErr error
+	for try := 1; try <= securityRulePutMaxTry; try++ {
+		poller, err := securityRulesClient.BeginCreateOrUpdate(ctx, resourceGroup, securityGroupName, ruleName, rule, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+		if err == nil {
+			return nil
+		}
+		if !isRetryableSecurityGroupConflict(err) {
+			return err
+		}
+		lastErr = err
+		cblogger.Warnf("put security rule %s of %s was canceled or conflicted with another operation (try %d/%d); retrying in %s: %v",
+			ruleName, securityGroupName, try, securityRulePutMaxTry, securityRulePutRetryWait, err)
+		time.Sleep(securityRulePutRetryWait)
+	}
+	return fmt.Errorf("failed to put security rule %s of %s after %d tries: %w", ruleName, securityGroupName, securityRulePutMaxTry, lastErr)
+}
+
+// isRetryableSecurityGroupConflict reports whether an error is caused by another operation on the same
+// security group (canceled/superseded operation, operation in progress or conflict).
+func isRetryableSecurityGroupConflict(err error) bool {
+	msg := err.Error()
+	for _, code := range []string{"CanceledAndSupersededDueToAnotherOperation", "AnotherOperationInProgress",
+		"RetryableError", "Conflict"} {
+		if strings.Contains(msg, code) {
+			return true
+		}
+	}
+	return false
+}
+
 func applySecurityGroupList(sourceSecurity armnetwork.SecurityGroup, targetSecurityGroupList []armnetwork.SecurityGroup, SecurityRulesClient *armnetwork.SecurityRulesClient, ctx context.Context) error {
 	sourceSGRules := sourceSecurity.Properties.SecurityRules
 	for _, targetsg := range targetSecurityGroupList {
@@ -1596,24 +1654,14 @@ func applySecurityGroupList(sourceSecurity armnetwork.SecurityGroup, targetSecur
 				}
 				update.Properties.Priority = &adjusted
 			}
-			poller, err := SecurityRulesClient.BeginCreateOrUpdate(ctx, sgresourceGroup, *targetsg.Name, *inboundsgRule.Name, *update, nil)
-			if err != nil {
-				return err
-			}
-			_, err = poller.PollUntilDone(ctx, nil)
-			if err != nil {
+			if err := putSecurityRuleWithRetry(SecurityRulesClient, ctx, sgresourceGroup, *targetsg.Name, *inboundsgRule.Name, *update); err != nil {
 				return err
 			}
 		}
 		for _, outboundsgRule := range outboundsgRules {
 			update := outboundsgRule
 			update.Properties.Priority = outboundsgRule.Properties.Priority
-			poller, err := SecurityRulesClient.BeginCreateOrUpdate(ctx, sgresourceGroup, *targetsg.Name, *outboundsgRule.Name, *update, nil)
-			if err != nil {
-				return err
-			}
-			_, err = poller.PollUntilDone(ctx, nil)
-			if err != nil {
+			if err := putSecurityRuleWithRetry(SecurityRulesClient, ctx, sgresourceGroup, *targetsg.Name, *outboundsgRule.Name, *update); err != nil {
 				return err
 			}
 		}
@@ -1724,6 +1772,9 @@ func menualScaleModechangeNodeGroupScaling(cluster armcontainerservice.ManagedCl
 	updateAgentPool := agentPool
 	desiredNodeSizeInt32 := int32(desiredNodeSize)
 	updateAgentPool.Properties.Count = &desiredNodeSizeInt32
+	// Azure rejects minCount/maxCount when enableAutoScaling is false.
+	updateAgentPool.Properties.MinCount = nil
+	updateAgentPool.Properties.MaxCount = nil
 	_, err = agentPoolsClient.BeginCreateOrUpdate(ctx, region.Region, *cluster.Name, *agentPool.Name, updateAgentPool, nil)
 	if err != nil {
 		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed scalingChange agentPool err = %s", err.Error()))
@@ -1806,7 +1857,7 @@ func changeNodeGroupScaling(cluster armcontainerservice.ManagedCluster, nodeGrou
 	if targetAgentPool == nil {
 		return irs.NodeGroupInfo{}, errors.New("failed scalingChange agentPool err = not Exist NodeGroup")
 	}
-	if *targetAgentPool.Properties.EnableAutoScaling {
+	if targetAgentPool.Properties.EnableAutoScaling != nil && *targetAgentPool.Properties.EnableAutoScaling {
 		// AutoScale
 		return autoScaleModechangeNodeGroupScaling(cluster, *targetAgentPool, desiredNodeSize, minNodeSize, maxNodeSize, managedClustersClient, agentPoolsClient, virtualMachineScaleSetsClient, virtualMachineScaleSetVMsClient, credentialInfo, region, ctx)
 	} else {
@@ -1853,7 +1904,8 @@ func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID 
 	if targetAgentPool == nil {
 		return errors.New("failed autoScalingChange agentPool err = not Exist NodeGroup")
 	}
-	if *targetAgentPool.Properties.EnableAutoScaling == autoScalingSet {
+	currentAutoScaling := targetAgentPool.Properties.EnableAutoScaling != nil && *targetAgentPool.Properties.EnableAutoScaling
+	if currentAutoScaling == autoScalingSet {
 		return errors.New("failed autoScalingChange agentPool err = already autoScaling status Equal")
 	}
 	updateAgentPool := *targetAgentPool
@@ -1978,6 +2030,10 @@ func addNodeGroupPool(cluster *armcontainerservice.ManagedCluster, nodeGroup irs
 	}
 	if existNodeGroup {
 		return irs.NodeGroupInfo{}, errors.New("failed add agentPool err = already Exist NodeGroup")
+	}
+	// Validate scaling fields with the same rules as CreateCluster
+	if err := checkNodeGroupScaleValid(nodeGroup); err != nil {
+		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
 	}
 	subnetId, err := getSubnetIdByAgentPoolProfiles(cluster.Properties.AgentPoolProfiles)
 	if err != nil {

@@ -907,8 +907,27 @@ func (vmHandler *GCPVMHandler) GetVMStatus(vmID irs.IID) (irs.VMStatus, error) {
 	// Get powerState, provisioningState
 	//vmStatus := instanceView.Status
 	vmStatus, errStatus := ConvertVMStatusString(instanceView.Status)
+	// GCP reports an instance being deleted as STOPPING and then TERMINATED (= stopped), exactly
+	// like a stop. Only in those states, check for a running delete operation to report Terminating.
+	if errStatus == nil && (strings.EqualFold(instanceView.Status, "STOPPING") || strings.EqualFold(instanceView.Status, "TERMINATED")) {
+		if vmHandler.isBeingDeleted(projectID, zone, instanceView.Id) {
+			vmStatus = irs.Terminating
+		}
+	}
 	//return irs.VMStatus(vmStatus), err
 	return vmStatus, errStatus
+}
+
+// isBeingDeleted reports whether a delete operation on the instance is still in progress.
+// A lookup failure is treated as "not being deleted" (the plain status is reported then).
+func (vmHandler *GCPVMHandler) isBeingDeleted(projectID string, zone string, instanceId uint64) bool {
+	filter := fmt.Sprintf(`(targetId = %d) (operationType = "delete") (status != "DONE")`, instanceId)
+	ops, err := vmHandler.Client.ZoneOperations.List(projectID, zone).Filter(filter).Context(vmHandler.Ctx).Do()
+	if err != nil {
+		cblogger.Infof("Failed to check the delete operation of the instance [%d] : [%v]", instanceId, err)
+		return false
+	}
+	return len(ops.Items) > 0
 }
 
 func (vmHandler *GCPVMHandler) ListVM() ([]*irs.VMInfo, error) {
@@ -1105,20 +1124,30 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	vpcName := vpcArr[len(vpcArr)-1]
 	subnetName := subnetArr[len(subnetArr)-1]
 	// root disk의 type이 instance의 get으로 조회되지 않아서 getDiskInfo 호출
+	// The boot disk can be gone while the VM is being deleted (autoDelete): leave the root disk fields
+	// empty and keep mapping the VM, instead of returning an empty VMInfo with a nil error.
+	diskType := ""
+	rootDiskSize := ""
 	diskInfo, err := vmHandler.getDiskInfo(server.Disks[0].Source)
 	if err != nil {
-		cblogger.Error(err)
-		return irs.VMInfo{}
+		cblogger.Infof("Failed to get the boot disk of the VM [%s], so the root disk info is left empty : [%v]", server.Name, err)
+		diskInfo = nil
+	} else {
+		diskTypeArr := strings.Split(diskInfo.Type, "/")
+		diskType = diskTypeArr[len(diskTypeArr)-1]
+		rootDiskSize = strconv.FormatInt(diskInfo.SizeGb, 10)
 	}
-	diskTypeArr := strings.Split(diskInfo.Type, "/")
-	diskType := diskTypeArr[len(diskTypeArr)-1]
 
 	type IIDBox struct {
 		Items []irs.IID
 	}
 
 	var iIdBox IIDBox
-	for _, item := range server.Tags.Items {
+	var tagItems []string
+	if server.Tags != nil {
+		tagItems = server.Tags.Items
+	}
+	for _, item := range tagItems {
 		iId := irs.IID{
 			NameId:   item,
 			SystemId: item,
@@ -1178,7 +1207,7 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 			SystemId: subnetName,
 		},
 		RootDiskType:   diskType,
-		RootDiskSize:   strconv.FormatInt(diskInfo.SizeGb, 10),
+		RootDiskSize:   rootDiskSize,
 		RootDeviceName: server.Disks[0].DeviceName,
 		DataDiskIIDs:   attachedDisk.Items,
 		// KeyValueList: []irs.KeyValue{
