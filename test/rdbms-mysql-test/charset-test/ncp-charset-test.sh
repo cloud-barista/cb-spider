@@ -14,5 +14,12 @@ export MASTER_USER_NAME="myadmin"
 export MASTER_USER_PASSWORD="Password123!"
 export RESULT_FILE="${RESULT_DIR:-/tmp/rdbms_charset_results}/result_ncp.txt"
 
+if true; then
+    echo "[${CSP_NAME}] SKIP: NCP RDBMS supports only Private Mode (PublicAccess=false); charset/collation options and direct SQL access are not available (see the RDBMS Management Guide, NCP NCPAutoOpenACG option)"
+    mkdir -p "$(dirname "${RESULT_FILE}")"
+    echo "${CSP_NAME}|SKIP|SKIP|SKIP|SKIP|SKIP|SKIP|0s" > "${RESULT_FILE}"
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 "${SCRIPT_DIR}/common-charset-test.sh"

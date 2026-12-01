@@ -116,6 +116,7 @@ print_header
 
 pass_count=0
 fail_count=0
+skip_count=0
 
 for csp in ${CSP_ORDER}; do
     result_file="${RESULT_DIR}/result_$(to_lower "${csp}").txt"
@@ -138,7 +139,9 @@ for csp in ${CSP_ORDER}; do
     # counts as PASS as long as no scenario actually FAILed. r_rst == "N/A" is different: that
     # means the whole check aborted (e.g. GetRDBMS/GetRDBMSSecureTransport itself failed), so
     # nothing could be verified at all -- that's a real FAIL.
-    if [[ "${r_rst}" == "N/A" ]]; then
+    if [[ "${r_s1}" == "SKIP" && "${r_s2}" == "SKIP" && "${r_s3}" == "SKIP" && "${r_s4}" == "SKIP" ]]; then
+        skip_count=$((skip_count + 1))
+    elif [[ "${r_rst}" == "N/A" ]]; then
         fail_count=$((fail_count + 1))
     elif [[ ( "${r_s1}" == "PASS" || "${r_s1}" == "N/A" ) && \
             ( "${r_s2}" == "PASS" || "${r_s2}" == "N/A" ) && \
@@ -152,7 +155,8 @@ done
 
 print_separator
 echo ""
-printf "Total: %d PASS, %d FAIL\n" "${pass_count}" "${fail_count}"
+printf "Total: %d PASS, %d FAIL, %d SKIP\n" "${pass_count}" "${fail_count}" "${skip_count}"
+echo "(SKIP = a documented precondition or CSP constraint is not met; the reason is in that CSP's log)"
 echo "(S2-S4 = N/A counts as PASS when TLSAvailable=OFF -- there's nothing to test, not a failure)"
 echo ""
 echo "Logs   : ${LOG_DIR}/"

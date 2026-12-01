@@ -15,7 +15,7 @@ export CREATE_JSON='{
     "Name": "cb-spider-mysql-test",
     "VPCName": "vpc-01",
     "DBEngine": "mysql",
-    "DBEngineVersion": "5.7.29",
+    "DBEngineVersion": "8.4",
     "DBSpec": "m1.small",
     "StorageSize": "20",
     "MasterUserName": "myadmin",

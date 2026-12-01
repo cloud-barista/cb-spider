@@ -217,7 +217,7 @@ Both `StorageTypeOptions` and `DBSpecOptions` are fetched dynamically from the m
 
 | Item | Value |
 |------|-----|
-| DBEngine / Version | `mariadb` / `10.4` |
+| DBEngine / Version | `mariadb` / `11.4` |
 | DBSpec | `m1.small` |
 | StorageSize | `20 GB` |
 | Connection | `openstack-config01` |

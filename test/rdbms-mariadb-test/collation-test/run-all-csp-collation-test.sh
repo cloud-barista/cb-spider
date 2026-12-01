@@ -112,6 +112,7 @@ print_header
 
 pass_count=0
 fail_count=0
+skip_count=0
 
 for csp in ${CSP_ORDER}; do
     result_file="${RESULT_DIR}/result_$(to_lower "${csp}").txt"
@@ -129,7 +130,9 @@ for csp in ${CSP_ORDER}; do
     printf "%-10s | %-9s | %-9s | %-9s | %-9s | %-9s | %-9s | %-9s\n" \
         "${r_csp}" "${r_cci}" "${r_mci}" "${r_fci}" "${r_cbin}" "${r_mbin}" "${r_fbin}" "${r_elapsed}"
 
-    if [[ "${r_cci}" == "PASS" && "${r_mci}" == "PASS" && "${r_fci}" == "PASS" && \
+    if [[ "${r_cci}" == "SKIP" && "${r_mci}" == "SKIP" && "${r_fci}" == "SKIP" && "${r_cbin}" == "SKIP" && "${r_mbin}" == "SKIP" && "${r_fbin}" == "SKIP" ]]; then
+        skip_count=$((skip_count + 1))
+    elif [[ "${r_cci}" == "PASS" && "${r_mci}" == "PASS" && "${r_fci}" == "PASS" && \
           "${r_cbin}" == "PASS" && "${r_mbin}" == "PASS" && "${r_fbin}" == "PASS" ]]; then
         pass_count=$((pass_count + 1))
     else
@@ -139,7 +142,8 @@ done
 
 print_separator
 echo ""
-printf "Total: %d PASS, %d FAIL\n" "${pass_count}" "${fail_count}"
+printf "Total: %d PASS, %d FAIL, %d SKIP\n" "${pass_count}" "${fail_count}" "${skip_count}"
+echo "(SKIP = a documented precondition or CSP constraint is not met; the reason is in that CSP's log)"
 echo ""
 echo "Note: ALIBABA is expected to FAIL here -- Alibaba's RDS CreateDatabase API documents"
 echo "Collation as MySQL-only, and a MariaDB instance silently ignores it instead of erroring."

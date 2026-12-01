@@ -300,7 +300,7 @@ GCP's StorageType is fixed by machine series, so 5 combinations are explicitly s
 
 - Connection: `openstack-config01`
 - Region: `RegionOne` / Zone: `nova`
-- DBEngineVersion: `5.7.29`
+- DBEngineVersion: `8.4`
 - StorageTypeOptions are fetched dynamically from Cinder's volume type list, so the actual values available depend on how the target OpenStack deployment is configured
 
 ---

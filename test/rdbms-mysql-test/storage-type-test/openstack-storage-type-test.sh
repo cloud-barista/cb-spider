@@ -54,7 +54,7 @@ while IFS= read -r storage_type; do
     \"Name\": \"${rdbms_name}\",
     \"VPCName\": \"vpc-01\",
     \"DBEngine\": \"mysql\",
-    \"DBEngineVersion\": \"5.7.29\",
+    \"DBEngineVersion\": \"8.4\",
     \"DBSpec\": \"m1.small\",
     \"StorageType\": \"${storage_type}\",
     \"StorageSize\": \"20\",
