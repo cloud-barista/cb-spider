@@ -113,6 +113,7 @@ print_header
 
 pass_count=0
 fail_count=0
+skip_count=0
 
 for csp in ${CSP_ORDER}; do
     result_file="${RESULT_DIR}/result_$(to_lower "${csp}").txt"
@@ -130,7 +131,9 @@ for csp in ${CSP_ORDER}; do
     printf "%-10s | %-9s | %-9s | %-9s | %-9s | %-9s | %-9s | %-9s\n" \
         "${r_csp}" "${r_cu8}" "${r_mu8}" "${r_fu8}" "${r_cl1}" "${r_ml1}" "${r_fl1}" "${r_elapsed}"
 
-    if [[ "${r_cu8}" == "PASS" && "${r_mu8}" == "PASS" && "${r_fu8}" == "PASS" && \
+    if [[ "${r_cu8}" == "SKIP" && "${r_mu8}" == "SKIP" && "${r_fu8}" == "SKIP" && "${r_cl1}" == "SKIP" && "${r_ml1}" == "SKIP" && "${r_fl1}" == "SKIP" ]]; then
+        skip_count=$((skip_count + 1))
+    elif [[ "${r_cu8}" == "PASS" && "${r_mu8}" == "PASS" && "${r_fu8}" == "PASS" && \
           "${r_cl1}" == "PASS" && "${r_ml1}" == "PASS" && "${r_fl1}" == "PASS" ]]; then
         pass_count=$((pass_count + 1))
     else
@@ -140,7 +143,8 @@ done
 
 print_separator
 echo ""
-printf "Total: %d PASS, %d FAIL\n" "${pass_count}" "${fail_count}"
+printf "Total: %d PASS, %d FAIL, %d SKIP\n" "${pass_count}" "${fail_count}" "${skip_count}"
+echo "(SKIP = a documented precondition or CSP constraint is not met; the reason is in that CSP's log)"
 echo ""
 echo "Note: NHN fails here if \"Direct Control\" isn't enabled on the test instance (NHN console) --"
 echo "that's an environment precondition, not a CB-Spider bug. See nhn-charset-test.sh."

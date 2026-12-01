@@ -129,10 +129,13 @@ for csp in ${CSP_ORDER}; do
 
     printf "%-12s | %-16s | %-12s | %-10s\n" "${r_csp}" "${r_vpc}" "${r_sg}" "${r_elapsed}"
 
+    # same rule as ../rdbms-mysql-test/delete-all-csp-network.sh: DELETED and NOT_FOUND (already
+    # deleted, e.g. by the other RDBMS suite sharing the VPC) are fine; NOT_FOUND_OR_ERROR is a failure
     case "${r_vpc}" in
-        DELETED|NOT_FOUND_OR_ERROR) ;;
+        DELETED|NOT_FOUND) ;;
         *) fail_count=$((fail_count + 1)) ;;
     esac
+    [[ "${r_sg}" == "NOT_FOUND_OR_ERROR" ]] && fail_count=$((fail_count + 1))
 done
 
 print_separator

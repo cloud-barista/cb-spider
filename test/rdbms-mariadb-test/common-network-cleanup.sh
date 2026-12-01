@@ -22,10 +22,11 @@ SPIDER_AUTH="${SPIDER_AUTH:-admin:****}"
 # CSPs release the network resources (ENI/IP/subnet association) that were held
 # by the just-deleted RDBMS instance asynchronously, so a delete attempted right
 # after RDBMS deletion can hit a transient DependencyViolation/ResourceInUse-type
-# error. Some CSPs (e.g. Alibaba: RDS -> vSwitch dependency release) have been
-# observed to take several minutes, well past a handful of quick retries, so we
-# back off linearly (capped) instead of a fixed short interval.
-RETRY_COUNT="${NETWORK_DELETE_RETRIES:-12}"
+# error. The release has been observed to take from several minutes (Alibaba:
+# RDS -> vSwitch dependency) up to about 20 minutes (Tencent: CDB IP in the
+# subnet), so we back off linearly (capped) for about 37 minutes by default:
+# 15s, 30s, 45s, then 60s per attempt (40 attempts). Override with the env vars below.
+RETRY_COUNT="${NETWORK_DELETE_RETRIES:-40}"
 RETRY_INTERVAL="${NETWORK_DELETE_RETRY_INTERVAL:-15}"
 RETRY_MAX_INTERVAL="${NETWORK_DELETE_RETRY_MAX_INTERVAL:-60}"
 
@@ -59,6 +60,8 @@ if [[ -n "${SG_NAME}" ]]; then
         sg_err=$(echo "${sg_del}" | jq -r '.message // empty' 2>/dev/null)
 
         [[ -z "${sg_err}" ]] && break
+        # already gone (e.g. deleted by the other RDBMS suite sharing it): nothing to retry
+        [[ "${sg_err}" == *"does not exist"* ]] && break
 
         if [[ ${attempt} -lt ${RETRY_COUNT} ]]; then
             delay=$(retry_delay_sec "${attempt}")
@@ -69,7 +72,10 @@ if [[ -n "${SG_NAME}" ]]; then
         fi
     done
 
-    if [[ -n "${sg_err}" ]]; then
+    if [[ "${sg_err}" == *"does not exist"* ]]; then
+        echo "[${CSP_NAME}] SecurityGroup '${SG_NAME}' already deleted: ${sg_err}"
+        sg_status="NOT_FOUND"
+    elif [[ -n "${sg_err}" ]]; then
         echo "[${CSP_NAME}] SecurityGroup '${SG_NAME}' delete: ${sg_err}"
         sg_status="NOT_FOUND_OR_ERROR"
     else
@@ -88,6 +94,8 @@ for ((attempt = 1; attempt <= RETRY_COUNT; attempt++)); do
     vpc_err=$(echo "${vpc_del}" | jq -r '.message // empty' 2>/dev/null)
 
     [[ -z "${vpc_err}" ]] && break
+    # already gone (e.g. deleted by the other RDBMS suite sharing it): nothing to retry
+    [[ "${vpc_err}" == *"does not exist"* ]] && break
 
     if [[ ${attempt} -lt ${RETRY_COUNT} ]]; then
         delay=$(retry_delay_sec "${attempt}")
@@ -98,7 +106,10 @@ for ((attempt = 1; attempt <= RETRY_COUNT; attempt++)); do
     fi
 done
 
-if [[ -n "${vpc_err}" ]]; then
+if [[ "${vpc_err}" == *"does not exist"* ]]; then
+    echo "[${CSP_NAME}] VPC '${VPC_NAME}' already deleted: ${vpc_err}"
+    vpc_status="NOT_FOUND"
+elif [[ -n "${vpc_err}" ]]; then
     echo "[${CSP_NAME}] VPC '${VPC_NAME}' delete: ${vpc_err}"
     vpc_status="NOT_FOUND_OR_ERROR"
 else

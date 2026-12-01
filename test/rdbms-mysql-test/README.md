@@ -109,7 +109,7 @@ StorageType is not specified for this test, so each CSP falls back to its own de
 | Alibaba | 8.0 | mysql.n4.large.1 | 20GB | Yes |
 | Tencent | 8.0 | 8000 (MB) | 50GB | Yes |
 | IBM | 8.4 | multitenant | 30GB | Not used |
-| OpenStack | 5.7.29 | m1.small | 20GB | Not used |
+| OpenStack | 8.4 | m1.small | 20GB | Not used |
 | NCP | 8.0.36 | SVR.VDBAS.AMD.STAND.C002.M008.NET.SSD.B050.G003 | Managed by CSP | Yes |
 | NHN | MYSQL_V8408 | m2.c2m4 | 20GB | Yes |
 
@@ -343,7 +343,7 @@ GCP          | Available   | mysql    | 8.0          | db-custom-2-8192         
 ALIBABA      | Available   | mysql    | 8.0          | mysql.n4.large.1         | 20GB|cloud_essd          | *.*.*.*:3306                             | true         | 2m32s
 TENCENT      | Available   | mysql    | 8.0          | 8000                     | 50GB|local_ssd           | bj-cdb-***.sql.tencentcdb.com:20137      | true         | 7m48s
 IBM          | Available   | mysql    | 8.4          | multitenant              | 30GB|NA                  | ***.databases.appdomain.cloud:32251      | true         | 5m31s
-OPENSTACK    | Available   | mysql    | 5.7.29       | m1.small                 | 20GB|NA                  | *.*.*.*:3306                             | true         | 4m31s
+OPENSTACK    | Available   | mysql    | 8.4          | m1.small                 | 20GB|NA                  | *.*.*.*:3306                             | true         | 4m31s
 NCP          | Available   | mysql    | MYSQL8.0.36  | SVR.VDBAS.AMD.STAND.C002.M008.NET.SSD.B050.G003 | 10GB|SSD                 | db-***.vpc-cdb.ntruss.com:3306           | N/A          | 11m24s
 NHN          | Available   | mysql    | MYSQL_V8408  | m2.c2m4                  | 20GB|General SSD         | ***.external.kr1.mysql.rds.nhncloudservice.com:3306                     | true         | 11m22s
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

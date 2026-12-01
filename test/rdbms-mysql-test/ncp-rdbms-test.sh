@@ -21,7 +21,8 @@ export CREATE_JSON='{
     "DBEngineVersion": "8.0.36",
     "MasterUserName": "myadmin",
     "MasterUserPassword": "Password123!",
-    "PublicAccess": true
+    "PublicAccess": false,
+    "NCPAutoOpenACG": true
   }
 }'
 
