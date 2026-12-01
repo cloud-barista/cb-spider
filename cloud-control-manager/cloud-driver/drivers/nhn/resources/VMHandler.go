@@ -27,12 +27,12 @@ import (
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/extensions/attachinterfaces"
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/extensions/floatingips"
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/extensions/keypairs"
-	secgroups "github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/extensions/secgroups"
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/extensions/startstop"
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/flavors"
 	comimages "github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/images" // compute/v2/images
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/servers"
 	nhnl3fips "github.com/cloud-barista/nhncloud-sdk-go/openstack/networking/v2/extensions/layer3/floatingips"
+	secgroups "github.com/cloud-barista/nhncloud-sdk-go/openstack/networking/v2/extensions/security/groups"
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/networking/v2/ports"
 
 	//	images "github.com/cloud-barista/nhncloud-sdk-go/openstack/imageservice/v2/images" // imageservice/v2/images : For Visibility parameter
@@ -1071,11 +1071,11 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 	if len(server.SecurityGroups) != 0 {
 		// A failed listing must surface as an error: an empty SystemId is resolved by the
 		// runtime as "matches anything" and reports the wrong security group.
-		allPages, err := secgroups.List(vmHandler.VMClient).AllPages()
+		allPages, err := secgroups.List(vmHandler.NetworkClient, secgroups.ListOpts{}).AllPages()
 		if err != nil {
 			return irs.VMInfo{}, fmt.Errorf("failed to list security groups for VM [%s]: %w", server.ID, err)
 		}
-		sgList, err := secgroups.ExtractSecurityGroups(allPages)
+		sgList, err := secgroups.ExtractGroups(allPages)
 		if err != nil {
 			return irs.VMInfo{}, fmt.Errorf("failed to parse security groups for VM [%s]: %w", server.ID, err)
 		}

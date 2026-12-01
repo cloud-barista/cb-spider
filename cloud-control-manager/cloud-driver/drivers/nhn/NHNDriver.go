@@ -209,15 +209,20 @@ func getNetworkClient(providerClient *nhnsdk.ProviderClient, connInfo idrv.Conne
 	return client, err
 }
 
+// getVolumeClient returns the block storage client, looking up "volumev3" first and "volumev2" only when the
+// catalog has no v3 entry (a Keystone v3 token lists volumev3, a v2.0 token lists volumev2).
 func getVolumeClient(providerClient *nhnsdk.ProviderClient, connInfo idrv.ConnectionInfo) (*nhnsdk.ServiceClient, error) {
-	client, err := ostack.NewBlockStorageV2(providerClient, nhnsdk.EndpointOpts{
-		Region: connInfo.RegionInfo.Region,
-	})
-	if err != nil {
+	eo := nhnsdk.EndpointOpts{Region: connInfo.RegionInfo.Region}
+
+	client, err := ostack.NewBlockStorageV3(providerClient, eo)
+	if err == nil {
+		return client, nil
+	}
+	var endpointErr *nhnsdk.ErrEndpointNotFound
+	if !errors.As(err, &endpointErr) {
 		return nil, err
 	}
-
-	return client, err
+	return ostack.NewBlockStorageV2(providerClient, eo)
 }
 
 func getClusterClient(providerClient *nhnsdk.ProviderClient, connInfo idrv.ConnectionInfo) (*nhnsdk.ServiceClient, error) {

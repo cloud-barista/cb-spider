@@ -19,7 +19,7 @@ import (
 	// "github.com/davecgh/go-spew/spew"
 
 	nhnsdk "github.com/cloud-barista/nhncloud-sdk-go"
-	"github.com/cloud-barista/nhncloud-sdk-go/openstack/compute/v2/extensions/secgroups"
+	"github.com/cloud-barista/nhncloud-sdk-go/openstack/networking/v2/extensions/security/groups"
 	"github.com/cloud-barista/nhncloud-sdk-go/openstack/networking/v2/extensions/security/rules"
 
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
@@ -56,12 +56,12 @@ func (securityHandler *NhnCloudSecurityHandler) CreateSecurity(securityReqInfo i
 	}
 
 	// Create SecurityGroup
-	createOpts := secgroups.CreateOpts{
+	createOpts := groups.CreateOpts{
 		Name:        securityReqInfo.IId.NameId,
 		Description: securityReqInfo.IId.NameId,
 	}
 	start := call.Start()
-	newSG, err := secgroups.Create(securityHandler.VMClient, createOpts).Extract()
+	newSG, err := groups.Create(securityHandler.NetworkClient, createOpts).Extract()
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Create New S/G on NHN!! : [%v] ", err)
 		cblogger.Error(newErr.Error())
@@ -111,7 +111,7 @@ func (securityHandler *NhnCloudSecurityHandler) ListSecurity() ([]*irs.SecurityI
 
 	// Get Security Group list
 	start := call.Start()
-	allPages, err := secgroups.List(securityHandler.VMClient).AllPages()
+	allPages, err := groups.List(securityHandler.NetworkClient, groups.ListOpts{}).AllPages()
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get SG List from NhnCloud!! : [%v] ", err)
 		cblogger.Error(newErr.Error())
@@ -119,7 +119,7 @@ func (securityHandler *NhnCloudSecurityHandler) ListSecurity() ([]*irs.SecurityI
 		return nil, newErr
 	}
 
-	nhnSGList, err := secgroups.ExtractSecurityGroups(allPages)
+	nhnSGList, err := groups.ExtractGroups(allPages)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Extract SG List from NhnCloud!! : [%v] ", err)
 		cblogger.Error(newErr.Error())
@@ -142,18 +142,18 @@ func (securityHandler *NhnCloudSecurityHandler) ListSecurity() ([]*irs.SecurityI
 	return sgInfoList, nil
 }
 
-func (securityHandler *NhnCloudSecurityHandler) getRawSecurity(securityIID irs.IID) (*secgroups.SecurityGroup, error) {
+func (securityHandler *NhnCloudSecurityHandler) getRawSecurity(securityIID irs.IID) (*groups.SecGroup, error) {
 	if securityIID.SystemId == "" && securityIID.NameId == "" {
 		return nil, errors.New("invalid IID")
 	}
 	if securityIID.SystemId != "" {
-		return secgroups.Get(securityHandler.VMClient, securityIID.SystemId).Extract()
+		return groups.Get(securityHandler.NetworkClient, securityIID.SystemId).Extract()
 	} else {
-		pager, err := secgroups.List(securityHandler.VMClient).AllPages()
+		pager, err := groups.List(securityHandler.NetworkClient, groups.ListOpts{}).AllPages()
 		if err != nil {
 			return nil, err
 		}
-		rawSecurityGroups, err := secgroups.ExtractSecurityGroups(pager)
+		rawSecurityGroups, err := groups.ExtractGroups(pager)
 		for _, rawSeg := range rawSecurityGroups {
 			if securityIID.NameId == rawSeg.Name {
 				return &rawSeg, nil
@@ -200,7 +200,7 @@ func (securityHandler *NhnCloudSecurityHandler) DeleteSecurity(securityIID irs.I
 		return false, newErr
 	}
 
-	result := secgroups.Delete(securityHandler.VMClient, nhnSG.ID)
+	result := groups.Delete(securityHandler.NetworkClient, nhnSG.ID)
 	if result.Err != nil {
 		newErr := fmt.Errorf("Failed to Delete the S/G on NHN!! : [%v] ", result.Err)
 		cblogger.Error(newErr.Error())
@@ -500,7 +500,7 @@ func (securityHandler *NhnCloudSecurityHandler) openOutboundAllProtocol(sgIID ir
 	return nil
 }
 
-func (securityHandler *NhnCloudSecurityHandler) mappingSecurityInfo(nhnSG secgroups.SecurityGroup) (*irs.SecurityInfo, error) {
+func (securityHandler *NhnCloudSecurityHandler) mappingSecurityInfo(nhnSG groups.SecGroup) (*irs.SecurityInfo, error) {
 	cblogger.Info("NHN Cloud Driver: called mappingSecurityInfo()!")
 
 	secInfo := &irs.SecurityInfo{
@@ -720,7 +720,7 @@ func (securityHandler *NhnCloudSecurityHandler) ListIID() ([]*irs.IID, error) {
 
 	var iidList []*irs.IID
 
-	allPages, err := secgroups.List(securityHandler.VMClient).AllPages()
+	allPages, err := groups.List(securityHandler.NetworkClient, groups.ListOpts{}).AllPages()
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get securitygroups information from NhnCloud!! : [%v]", err)
 		cblogger.Error(newErr.Error())
@@ -729,7 +729,7 @@ func (securityHandler *NhnCloudSecurityHandler) ListIID() ([]*irs.IID, error) {
 
 	}
 
-	allSecugroups, err := secgroups.ExtractSecurityGroups(allPages)
+	allSecugroups, err := groups.ExtractGroups(allPages)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get securitygroups  List from NhnCloud!! : [%v] ", err)
 		cblogger.Error(newErr.Error())
@@ -737,10 +737,10 @@ func (securityHandler *NhnCloudSecurityHandler) ListIID() ([]*irs.IID, error) {
 		return make([]*irs.IID, 0), newErr
 	}
 
-	for _, secgroups := range allSecugroups {
+	for _, sg := range allSecugroups {
 		var iid irs.IID
-		iid.SystemId = secgroups.ID
-		iid.NameId = secgroups.Name
+		iid.SystemId = sg.ID
+		iid.NameId = sg.Name
 
 		iidList = append(iidList, &iid)
 	}
