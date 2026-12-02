@@ -1,0 +1,116 @@
+# SpiderLib CI: tests the library, enforces its principles, and checks that the CB-Spider
+# server (REST API, static and dynamic modes) is not affected by SpiderLib-related changes.
+name: SpiderLib CI
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "spiderlib/**"
+      - "cloud-control-manager/**"
+      - "cloud-info-manager/**"
+      - "cloud-driver-libs/**"
+      - "info-store/**"
+      - "api-runtime/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/spiderlib.yaml"
+  push:
+    branches:
+      - master
+    paths:
+      - "spiderlib/**"
+      - "cloud-control-manager/**"
+      - "cloud-info-manager/**"
+      - "cloud-driver-libs/**"
+      - "go.mod"
+      - "go.sum"
+
+jobs:
+  # Unit tests, examples and principle guards (no files written, no MetaDB linked)
+  spiderlib-test:
+    name: SpiderLib tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Core package only: vetting provider/alibaba also reports pre-existing warnings of the
+      # Alibaba driver itself; the provider packages are one-line registrations.
+      - name: Vet
+        run: go vet ./spiderlib
+
+      - name: Test (no CBSPIDER_ROOT)
+        run: env -u CBSPIDER_ROOT -u CBLOG_ROOT go test -count=1 ./spiderlib/...
+
+      - name: Docs - capability table is up to date
+        run: |
+          (cd spiderlib && go generate .)
+          git diff --exit-code -- spiderlib/docs/capability.md || { echo "run: (cd spiderlib && go generate .)"; exit 1; }
+
+      - name: Guard - SpiderLib must not link the MetaDB or local stores
+        run: |
+          forbidden=$(go list -deps ./spiderlib/... | grep -E 'cb-spider/info-store$|^gorm\.io/|infostore-keystore|info_manager/infostore-store|api-runtime' || true)
+          if [ -n "$forbidden" ]; then
+            echo "Forbidden dependencies linked by SpiderLib:"; echo "$forbidden"; exit 1
+          fi
+          echo "OK: no MetaDB / local store / REST runtime linked"
+
+  # Build and run SpiderLib from an external module, as users do
+  external-consumer:
+    name: External consumer build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build and run an external module importing every provider
+        run: spiderlib/test/external-consumer.sh
+
+  # The REST server must keep building in both modes; the library is never linked into it
+  server-regression:
+    name: Server regression (static / dynamic)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build server (static)
+        run: CGO_ENABLED=0 go build -tags cb-spider -o /tmp/cb-spider ./api-runtime
+
+      - name: Build server (dynamic)
+        run: CGO_ENABLED=1 go build -tags dyna -o /tmp/cb-spider-dyna ./api-runtime
+
+      - name: Build driver plugins (dynamic mode)
+        run: |
+          for d in aws azure gcp alibaba openstack tencent oracle ncp nhn ktclassic kt mock; do
+            echo "== $d"; CGO_ENABLED=1 go build -buildmode=plugin -o /tmp/$d.so ./cloud-control-manager/cloud-driver/drivers/$d-plugin
+          done
+          echo "== ibm"; (cd cloud-control-manager/cloud-driver/drivers/ibm-plugin && CGO_ENABLED=1 go build -buildmode=plugin -o /tmp/ibm.so IBMDriver-lib.go)
+
+      - name: Guard - the server must not link SpiderLib
+        run: |
+          if go list -deps -tags cb-spider ./api-runtime | grep -q 'cb-spider/spiderlib'; then
+            echo "The server links SpiderLib"; exit 1
+          fi
+          echo "OK"
+
+      - name: Guard - SpiderLib-only driver fields are not exposed over REST
+        run: |
+          if grep -rn 'SkipDefaultUserSetup\|PublicKey:' api-runtime/rest-runtime/VMRest.go; then
+            echo "SkipDefaultUserSetup/PublicKey must not be exposed over REST"; exit 1
+          fi
+          echo "OK"

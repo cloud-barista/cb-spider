@@ -9,6 +9,7 @@
 package resources
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -111,6 +112,10 @@ func (keyPairHandler *NcpVpcKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPair
 
 	// Save the publicKey to DB in other to use on VMHandler(Cloud-init)
 	addKeyErr := keycommon.AddKey("NCP", hashString, keyPairReqInfo.IId.NameId, publicKey)
+	// no local key store (SpiderLib library mode): the CSP-native key pair needs no local copy
+	if errors.Is(addKeyErr, keycommon.ErrKeyStoreNotRegistered) {
+		addKeyErr = nil
+	}
 	if addKeyErr != nil {
 		cblogger.Errorf("Failed to Save the PublicKey to DB : %v", addKeyErr)
 		LoggingError(callLogInfo, addKeyErr)
@@ -239,6 +244,10 @@ func (keyPairHandler *NcpVpcKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, err
 
 	// Delete the saved publicKey from DB
 	delKeyErr := keycommon.DelKey("NCP", hashString, keyIID.NameId)
+	// no local key store (SpiderLib library mode): the CSP-native key pair needs no local copy
+	if errors.Is(delKeyErr, keycommon.ErrKeyStoreNotRegistered) {
+		delKeyErr = nil
+	}
 	if delKeyErr != nil {
 		cblogger.Errorf("Failed to Delete the Key info form DB : %v", delKeyErr)
 		LoggingError(callLogInfo, delKeyErr)

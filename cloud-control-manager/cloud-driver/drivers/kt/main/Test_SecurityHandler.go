@@ -10,6 +10,7 @@
 package main
 
 import (
+	_ "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/kt/resources/info_manager/infostore-store" // registers the MetaDB-backed KT Cloud info store
 	"os"
 	"errors"
 	"fmt"

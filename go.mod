@@ -2,8 +2,6 @@ module github.com/cloud-barista/cb-spider
 
 go 1.26.2
 
-replace github.com/alibabacloud-go/ecs-20140526/v4 => github.com/alibabacloud-go/ecs-20140526/v4 v4.0.1
-
 require (
 	github.com/IBM/go-sdk-core/v5 v5.25.1
 	github.com/IBM/vpc-go-sdk v0.82.1
@@ -62,7 +60,7 @@ require (
 	github.com/NaverCloudPlatform/ncloud-sdk-go-v2 v1.6.30
 	github.com/alibabacloud-go/cs-20151215/v4 v4.5.8
 	github.com/alibabacloud-go/darabonba-openapi/v2 v2.1.11
-	github.com/alibabacloud-go/ecs-20140526/v4 v4.24.17
+	github.com/alibabacloud-go/ecs-20140526/v4 v4.0.1
 	github.com/alibabacloud-go/tea v1.3.11
 	github.com/alibabacloud-go/vpc-20160428/v6 v6.4.0
 	github.com/aws/aws-sdk-go-v2 v1.43.8

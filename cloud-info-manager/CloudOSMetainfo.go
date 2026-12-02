@@ -9,6 +9,8 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"gopkg.in/yaml.v3"
+
+	driverlibs "github.com/cloud-barista/cb-spider/cloud-driver-libs"
 )
 
 // CloudOSMetaInfo represents metadata information for a specific Cloud OS.
@@ -55,15 +57,23 @@ func GetCloudOSMetaInfo(cloudOS string) (CloudOSMetaInfo, error) {
 	}
 	rwMutex.Unlock()
 
-	confFileName, err := getConfigFileName()
-	if err != nil {
-		cblog.Error(err)
-		return CloudOSMetaInfo{}, err
+	if os.Getenv("CBSPIDER_ROOT") == "" {
+		// library mode (SpiderLib): no CB-Spider root directory; use the embedded cloudos_meta.yaml
+		if err := setMetaYamlData(driverlibs.CloudOSMetaYAML); err != nil {
+			cblog.Error(err)
+			return CloudOSMetaInfo{}, err
+		}
+	} else {
+		confFileName, err := getConfigFileName()
+		if err != nil {
+			cblog.Error(err)
+			return CloudOSMetaInfo{}, err
+		}
+
+		readMetaYaml(confFileName)
+
+		go setFSNotify(confFileName)
 	}
-
-	readMetaYaml(confFileName)
-
-	go setFSNotify(confFileName)
 
 	rwMutex.Lock()
 	mInfo := metaInfo[cloudOS]
@@ -110,9 +120,19 @@ func readMetaYaml(confFileName string) error {
 		cblog.Error(err)
 		return err
 	}
+	return setMetaYamlData(data)
+}
+
+// setMetaYamlData parses cloudos_meta.yaml content and sets metaInfo.
+func setMetaYamlData(data []byte) error {
+	rwMutex.Lock()
+	if metaInfo == nil {
+		metaInfo = make(map[string]CloudOSMetaInfo)
+	}
+	rwMutex.Unlock()
 
 	yamlMetaInfo := make(map[string]YamlMetaInfo)
-	err = yaml.Unmarshal(data, &yamlMetaInfo)
+	err := yaml.Unmarshal(data, &yamlMetaInfo)
 	if err != nil {
 		cblog.Error(err)
 		return err

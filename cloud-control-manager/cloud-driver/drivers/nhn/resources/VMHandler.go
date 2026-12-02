@@ -146,7 +146,12 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 		keyPairId = vmReqInfo.KeyPairIID.NameId
 	}
 	// Windows/Linux is resolved by the common-runtime (WindowsType); Public/MyImage both use the same userdata path.
-	if vmReqInfo.WindowsType {
+	if vmReqInfo.SkipDefaultUserSetup {
+		// No CB-Spider script (no cb-user template, no Windows password script): the VM keeps the
+		// image's native account; the KeyPair is injected natively through KeyName. UserData as-is.
+		userData := vmReqInfo.UserData
+		initUserData = &userData
+	} else if vmReqInfo.WindowsType {
 		var createErr error
 		initUserData, createErr = vmHandler.createWinInitUserData(vmReqInfo.VMUserPasswd)
 		if createErr != nil {
@@ -180,6 +185,9 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 			{UUID: vmReqInfo.VpcIID.SystemId},
 		},
 		UserData: []byte(*initUserData), // Apply cloud-init script
+	}
+	if vmReqInfo.SkipDefaultUserSetup && vmReqInfo.UserData == "" {
+		serverCreateOpts.UserData = nil // no user data at all
 	}
 	if vmHandler.RegionInfo.TargetZone != "" {
 		serverCreateOpts.AvailabilityZone = vmHandler.RegionInfo.TargetZone

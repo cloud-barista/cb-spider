@@ -8,6 +8,7 @@
 package main
 
 import (
+	_ "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/common/infostore-keystore" // registers the MetaDB-backed local key store
 	"bufio"
 	"errors"
 	"fmt"

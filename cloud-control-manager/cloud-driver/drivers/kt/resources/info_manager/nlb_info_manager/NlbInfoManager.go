@@ -13,8 +13,8 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	store "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/kt/resources/info_manager/store"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
-	infostore "github.com/cloud-barista/cb-spider/info-store"
 
 	cblog "github.com/cloud-barista/cb-log"
 )
@@ -22,21 +22,49 @@ import (
 const KEY_COLUMN_NAME = "nlb_id"
 
 type NlbInfo struct {
-	NlbID            string           `gorm:"primaryKey"`
-	ProviderName     string           // ex) "KT"
-	KeyValueInfoList infostore.KVList `gorm:"type:text"`
+	NlbID            string       `gorm:"primaryKey"`
+	ProviderName     string       // ex) "KT"
+	KeyValueInfoList store.KVList `gorm:"type:text"`
 }
 
 var cblogger *logrus.Logger
 
 func init() {
 	cblogger = cblog.GetLogger("CB-SPIDER")
-	db, err := infostore.Open()
+	// table migration is done by the registered store (info_manager/infostore-store)
+}
+
+// store access: the storage is registered by the caller (see info_manager/store).
+func dbInsert(info interface{}) error {
+	s, err := store.Get()
 	if err != nil {
-		panic(fmt.Sprintf("failed to connect database: %v", err))
+		return err
 	}
-	db.AutoMigrate(&NlbInfo{})
-	infostore.Close(db)
+	return s.Insert(info)
+}
+
+func dbList(infoList interface{}) error {
+	s, err := store.Get()
+	if err != nil {
+		return err
+	}
+	return s.List(infoList)
+}
+
+func dbGet(info interface{}, columnName string, columnValue string) error {
+	s, err := store.Get()
+	if err != nil {
+		return err
+	}
+	return s.Get(info, columnName, columnValue)
+}
+
+func dbDelete(info interface{}, columnName string, columnValue string) (bool, error) {
+	s, err := store.Get()
+	if err != nil {
+		return false, err
+	}
+	return s.Delete(info, columnName, columnValue)
 }
 
 func RegisterNlbInfo(nlbInfo NlbInfo) (*NlbInfo, error) {
@@ -54,7 +82,7 @@ func RegisterNlbInfo(nlbInfo NlbInfo) (*NlbInfo, error) {
 
 	cblogger.Debug("insert metainfo into store")
 
-	err = infostore.Insert(&nlbInfo)
+	err = dbInsert(&nlbInfo)
 	if err != nil {
 		cblogger.Error(err)
 		return nil, err
@@ -93,7 +121,7 @@ func GetNlb(nlbID string) (*NlbInfo, error) {
 	}
 
 	var nlbInfo NlbInfo
-	err := infostore.Get(&nlbInfo, KEY_COLUMN_NAME, nlbID)
+	err := dbGet(&nlbInfo, KEY_COLUMN_NAME, nlbID)
 	if err != nil {
 		cblogger.Debug(err)
 		// return nil, err
@@ -109,7 +137,7 @@ func UnRegisterNlb(nlbID string) (bool, error) {
 		return false, fmt.Errorf("NlbID is empty!")
 	}
 
-	result, err := infostore.Delete(&NlbInfo{}, KEY_COLUMN_NAME, nlbID)
+	result, err := dbDelete(&NlbInfo{}, KEY_COLUMN_NAME, nlbID)
 	if err != nil {
 		cblogger.Error(err)
 		return false, err

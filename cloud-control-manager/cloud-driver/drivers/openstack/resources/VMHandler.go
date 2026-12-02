@@ -1119,24 +1119,33 @@ func checkWindowVMReqInfo(vmReqInfo irs.VMReqInfo) error {
 	return nil
 }
 
-func linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt servers.CreateOpts, keyPairIID irs.IID, userData string, computeClient *gophercloud.ServiceClient) (keypairs.CreateOptsExt, error) {
+func linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt servers.CreateOpts, keyPairIID irs.IID, userData string, skipDefaultUserSetup bool, computeClient *gophercloud.ServiceClient) (keypairs.CreateOptsExt, error) {
 	keyPair, err := GetRawKey(computeClient, keyPairIID)
 	if err != nil {
 		return keypairs.CreateOptsExt{}, err
 	}
-	rootPath := os.Getenv("CBSPIDER_ROOT")
-	fileData, err := ioutil.ReadFile(rootPath + "/cloud-driver-libs/.cloud-init-openstack/cloud-init")
-	if err != nil {
-		return keypairs.CreateOptsExt{}, err
-	}
-	fileStr := string(fileData)
-	fileStr = strings.ReplaceAll(fileStr, "{{username}}", SSHDefaultUser)
-	fileStr = strings.ReplaceAll(fileStr, "{{public_key}}", keyPair.PublicKey)
-	if userData != "" {
+	var fileStr string
+	if skipDefaultUserSetup {
+		// No CB-Spider script: the VM keeps the image's native account; the KeyPair is injected
+		// natively through key_name. UserData is passed as-is (may be empty).
 		fileStr = userData
+	} else if userData != "" {
+		// the user's script replaces the cb-user template (the template is not needed)
+		fileStr = userData
+	} else {
+		rootPath := os.Getenv("CBSPIDER_ROOT")
+		fileData, err := ioutil.ReadFile(rootPath + "/cloud-driver-libs/.cloud-init-openstack/cloud-init")
+		if err != nil {
+			return keypairs.CreateOptsExt{}, err
+		}
+		fileStr = string(fileData)
+		fileStr = strings.ReplaceAll(fileStr, "{{username}}", SSHDefaultUser)
+		fileStr = strings.ReplaceAll(fileStr, "{{public_key}}", keyPair.PublicKey)
 	}
 
-	baseServerCreateOpt.UserData = []byte(fileStr)
+	if fileStr != "" {
+		baseServerCreateOpt.UserData = []byte(fileStr)
+	}
 	createOptsExt := keypairs.CreateOptsExt{
 		KeyName: keyPair.Name,
 	}
@@ -1180,7 +1189,7 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 		}
 		// Linux
 		baseServerCreateOpt.BlockDevice = blockDeviceSet
-		createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, computeClient)
+		createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, vmReqInfo.SkipDefaultUserSetup, computeClient)
 		if err != nil {
 			return servers.Server{}, err
 		}
@@ -1192,7 +1201,7 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 	} else {
 		// Disk Size 변경 X
 		if VolumeClient == nil { // Disk Size 변경 X && VolumeClient == nil
-			createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, computeClient)
+			createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, vmReqInfo.SkipDefaultUserSetup, computeClient)
 			if err != nil {
 				return servers.Server{}, err
 			}
@@ -1210,7 +1219,7 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 				rootBlockDeviceSet,
 			}
 			baseServerCreateOpt.BlockDevice = blockDeviceSet
-			createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, computeClient)
+			createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, vmReqInfo.SkipDefaultUserSetup, computeClient)
 			if err != nil {
 				return servers.Server{}, err
 			}
@@ -1326,7 +1335,7 @@ func severCreateMyImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReqInfo
 		return servers.Server{}, errors.New(fmt.Sprintf("Failed to startVM err = this Openstack cannot provide VolumeClient. BlockDevice information is located within the snapshot."))
 	}
 
-	createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, computeClient)
+	createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, vmReqInfo.SkipDefaultUserSetup, computeClient)
 	server, err := servers.Create(context.TODO(), computeClient, createOptsExt, nil).Extract()
 	if err != nil {
 		return servers.Server{}, err

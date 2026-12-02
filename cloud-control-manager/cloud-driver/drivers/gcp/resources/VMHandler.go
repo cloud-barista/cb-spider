@@ -130,7 +130,15 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	*/
 
 	// keyPair 정보는 window가 아닐 때만 Set
-	if !isWindows {
+	if !isWindows && vmReqInfo.SkipDefaultUserSetup {
+		// No local key store: the public key is given directly and injected through the native
+		// ssh-keys metadata; GCP's guest agent creates the account named by VMUserId.
+		if strings.TrimSpace(vmReqInfo.PublicKey) == "" || strings.TrimSpace(vmReqInfo.VMUserId) == "" {
+			return irs.VMInfo{}, errors.New("PublicKey and VMUserId are required when SkipDefaultUserSetup is set")
+		}
+		user := strings.TrimSpace(vmReqInfo.VMUserId)
+		pubKey = user + ":" + strings.TrimSpace(vmReqInfo.PublicKey) + " " + user
+	} else if !isWindows {
 		//KEYPAIR HANDLER
 		keypairHandler := GCPKeyPairHandler{
 			vmHandler.Credential, vmHandler.Region}
@@ -232,7 +240,7 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	}
 
 	//Windows OS인 경우 administrator 계정 비번 설정 및 계정 활성화
-	if isWindows {
+	if isWindows && !vmReqInfo.SkipDefaultUserSetup { // skip: no Windows password script (reset the password natively)
 		err := cdcom.ValidateWindowsPassword(vmReqInfo.VMUserPasswd)
 		if err != nil {
 			return irs.VMInfo{}, err
