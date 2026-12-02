@@ -9,6 +9,7 @@
 package resources
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	// "github.com/davecgh/go-spew/spew"
@@ -87,6 +88,10 @@ func (keyPairHandler *KTVpcKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairR
 	}
 
 	addKeyErr := keycommon.AddKey("KT", hashString, keyPairReqInfo.IId.NameId, publicKey)
+	// no local key store (SpiderLib library mode): the CSP-native key pair needs no local copy
+	if errors.Is(addKeyErr, keycommon.ErrKeyStoreNotRegistered) {
+		addKeyErr = nil
+	}
 	if addKeyErr != nil {
 		newErr := fmt.Errorf("Failed to Save the Private Key to DB : [%v]", addKeyErr)
 		cblogger.Error(newErr.Error())
@@ -210,6 +215,10 @@ func (keyPairHandler *KTVpcKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, erro
 
 	// Delete the saved publicKey from DB
 	delKeyErr := keycommon.DelKey("KT", hashString, keyIID.NameId)
+	// no local key store (SpiderLib library mode): the CSP-native key pair needs no local copy
+	if errors.Is(delKeyErr, keycommon.ErrKeyStoreNotRegistered) {
+		delKeyErr = nil
+	}
 	if delKeyErr != nil {
 		newErr := fmt.Errorf("Failed to Delete the KeyPair info form DB : [%v]", delKeyErr)
 		cblogger.Error(newErr.Error())

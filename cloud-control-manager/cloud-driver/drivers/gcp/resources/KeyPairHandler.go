@@ -51,32 +51,6 @@ func (keyPairHandler *GCPKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairReq
 		return irs.KeyPairInfo{}, createErr
 	}
 
-	/*
-		//20211209 공통 모듈 기반으로 변경(공개키는 저장되지 않음)
-		privateKeyBytes, publicKeyBytes, err := keypair.GenKeyPair()
-		publicKeyString := string(publicKeyBytes)
-		publicKeyString = strings.TrimSpace(publicKeyString) + " " + "cb-user"
-		// projectId 대신에 cb-user 고정
-		fmt.Println("publicKeyString : ", publicKeyString)
-		if err != nil {
-			cblogger.Error(err)
-			return irs.KeyPairInfo{}, err
-		}
-
-		// 파일에 private Key를 쓴다
-		err = keypair.SaveKey(privateKeyBytes, savePrivateFileTo)
-		if err != nil {
-			cblogger.Error(err)
-			return irs.KeyPairInfo{}, err
-		}
-
-		// 파일에 public Key를 쓴다
-		err = keypair.SaveKey([]byte(publicKeyString), savePublicFileTo)
-		if err != nil {
-			cblogger.Error(err)
-			return irs.KeyPairInfo{}, err
-		}
-	*/
 
 	privateKeyBytes, publicKeyBytes, err := keypair.GenKeyPair()
 	if err != nil {

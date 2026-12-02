@@ -29,7 +29,15 @@ type OracleVMHandler struct {
 }
 
 func (handler *OracleVMHandler) StartVM(req irs.VMReqInfo) (irs.VMInfo, error) {
-	if req.IId.NameId == "" || req.ImageIID.SystemId == "" || req.SubnetIID.SystemId == "" || req.VMSpecName == "" || req.KeyPairIID.NameId == "" {
+	if req.IId.NameId == "" || req.ImageIID.SystemId == "" || req.SubnetIID.SystemId == "" || req.VMSpecName == "" {
+		return irs.VMInfo{}, errors.New("invalid VM request")
+	}
+	if req.SkipDefaultUserSetup {
+		// No local key store: the public key is given directly (injected through native metadata).
+		if strings.TrimSpace(req.PublicKey) == "" {
+			return irs.VMInfo{}, errors.New("invalid VM request: PublicKey is required when SkipDefaultUserSetup is set")
+		}
+	} else if req.KeyPairIID.NameId == "" {
 		return irs.VMInfo{}, errors.New("invalid VM request")
 	}
 	imageID, err := handler.resolveImageID(req.ImageIID)
@@ -40,10 +48,15 @@ func (handler *OracleVMHandler) StartVM(req irs.VMReqInfo) (irs.VMInfo, error) {
 	if err != nil {
 		return irs.VMInfo{}, err
 	}
-	keyHandler := OracleKeyPairHandler{CredentialInfo: handler.CredentialInfo, Region: handler.Region}
-	keyInfo, err := keyHandler.GetKey(req.KeyPairIID)
-	if err != nil {
-		return irs.VMInfo{}, err
+	var keyInfo irs.KeyPairInfo
+	if req.SkipDefaultUserSetup {
+		keyInfo.PublicKey = strings.TrimSpace(req.PublicKey)
+	} else {
+		keyHandler := OracleKeyPairHandler{CredentialInfo: handler.CredentialInfo, Region: handler.Region}
+		keyInfo, err = keyHandler.GetKey(req.KeyPairIID)
+		if err != nil {
+			return irs.VMInfo{}, err
+		}
 	}
 	nsgIDs := make([]string, 0, len(req.SecurityGroupIIDs))
 	for _, sgIID := range req.SecurityGroupIIDs {
@@ -51,12 +64,28 @@ func (handler *OracleVMHandler) StartVM(req irs.VMReqInfo) (irs.VMInfo, error) {
 			nsgIDs = append(nsgIDs, sgIID.SystemId)
 		}
 	}
-	userData, err := cloudInitUserData(keyInfo.PublicKey)
-	if err != nil {
-		return irs.VMInfo{}, err
+	var metadata map[string]string
+	var vmTags map[string]string
+	if req.SkipDefaultUserSetup {
+		// No CB-Spider script: the image's native account gets the key through ssh_authorized_keys;
+		// UserData is passed as-is (may be empty). No cb-user account tag.
+		metadata = map[string]string{"ssh_authorized_keys": keyInfo.PublicKey}
+		if req.UserData != "" {
+			metadata["user_data"] = base64.StdEncoding.EncodeToString([]byte(req.UserData))
+		}
+		sysTags := map[string]string{}
+		if req.KeyPairIID.NameId != "" {
+			sysTags[oracleVMKeyPairNameTag] = req.KeyPairIID.NameId
+		}
+		vmTags = freeformTagsWith(req.TagList, sysTags)
+	} else {
+		userData, err := cloudInitUserData(keyInfo.PublicKey)
+		if err != nil {
+			return irs.VMInfo{}, err
+		}
+		metadata = map[string]string{"ssh_authorized_keys": keyInfo.PublicKey, "user_data": userData}
+		vmTags = freeformTagsWith(req.TagList, map[string]string{oracleVMKeyPairNameTag: req.KeyPairIID.NameId, oracleVMUserIDTag: defaultVMUserID})
 	}
-	metadata := map[string]string{"ssh_authorized_keys": keyInfo.PublicKey, "user_data": userData}
-	vmTags := freeformTagsWith(req.TagList, map[string]string{oracleVMKeyPairNameTag: req.KeyPairIID.NameId, oracleVMUserIDTag: defaultVMUserID})
 	details := core.LaunchInstanceDetails{
 		CompartmentId:      common.String(handler.CompartmentID),
 		AvailabilityDomain: common.String(handler.Region.Zone),

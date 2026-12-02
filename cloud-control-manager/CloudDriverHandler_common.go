@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	_ "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/common/infostore-keystore"                         // registers the MetaDB-backed local key store
+	_ "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/kt/resources/info_manager/infostore-store" // registers the MetaDB-backed KT Cloud info store
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	icon "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/connect"
 	icdrs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"

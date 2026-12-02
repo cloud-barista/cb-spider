@@ -146,7 +146,9 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			}
 
 			var createErr error
-			initUserData, createErr = vmHandler.createWinInitUserData(vmReqInfo.VMUserPasswd)
+			if !vmReqInfo.SkipDefaultUserSetup { // skip: no Windows password script
+				initUserData, createErr = vmHandler.createWinInitUserData(vmReqInfo.VMUserPasswd)
+			}
 			if createErr != nil {
 				newErr := fmt.Errorf("Failed to Create Cloud-Init Script with the Password : [%v]", createErr)
 				cblogger.Error(newErr.Error())
@@ -163,7 +165,9 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			}
 
 			var createErr error
-			initUserData, createErr = vmHandler.createLinuxInitUserData(vmReqInfo.ImageIID, keyPairId)
+			if !vmReqInfo.SkipDefaultUserSetup { // skip: no cb-user template (and no local key store read)
+				initUserData, createErr = vmHandler.createLinuxInitUserData(vmReqInfo.ImageIID, keyPairId)
+			}
 			if createErr != nil {
 				newErr := fmt.Errorf("Failed to Create Cloud-Init Script with the KeyPairId : [%v]", createErr)
 				cblogger.Error(newErr.Error())
@@ -207,7 +211,9 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			}
 
 			var createErr error
-			initUserData, createErr = vmHandler.createWinInitUserData(vmReqInfo.VMUserPasswd)
+			if !vmReqInfo.SkipDefaultUserSetup { // skip: no Windows password script
+				initUserData, createErr = vmHandler.createWinInitUserData(vmReqInfo.VMUserPasswd)
+			}
 			if createErr != nil {
 				newErr := fmt.Errorf("Failed to Create Cloud-Init Script with the Password : [%v]", createErr)
 				cblogger.Error(newErr.Error())
@@ -224,7 +230,9 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			}
 
 			var createErr error
-			initUserData, createErr = vmHandler.createLinuxInitUserData(vmReqInfo.ImageIID, keyPairId)
+			if !vmReqInfo.SkipDefaultUserSetup { // skip: no cb-user template (and no local key store read)
+				initUserData, createErr = vmHandler.createLinuxInitUserData(vmReqInfo.ImageIID, keyPairId)
+			}
 			if createErr != nil {
 				newErr := fmt.Errorf("Failed to Create Cloud-Init Script with the KeyPairId : [%v]", createErr)
 				cblogger.Error(newErr.Error())
@@ -236,6 +244,13 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	// cblogger.Infof("init UserData : [%s]", *initUserData)
 
 	// # To Check if the Requested S/G exits
+	if vmReqInfo.SkipDefaultUserSetup {
+		// No CB-Spider script: the VM keeps the image's native account; the KeyPair is set natively.
+		// UserData is passed as-is (may be empty).
+		userData := vmReqInfo.UserData
+		initUserData = &userData
+	}
+
 	var sgSystemIDs []string
 	for _, sgIID := range vmReqInfo.SecurityGroupIIDs {
 		cblogger.Infof("S/G ID : [%s]", sgIID)
@@ -432,6 +447,18 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 				Key:   "vmSpecId",
 				Value: vmReqInfo.VMSpecName,
 			},
+		}
+
+		if vmReqInfo.SkipDefaultUserSetup {
+			// library mode (SpiderLib): no emulated VPC/SG and no Public IP, so some values are empty;
+			// KT Cloud rejects tags with an empty value
+			nonEmpty := vmTags[:0]
+			for _, t := range vmTags {
+				if t.Value != "" {
+					nonEmpty = append(nonEmpty, t)
+				}
+			}
+			vmTags = nonEmpty
 		}
 
 		createTagsReq := ktsdk.CreateTagsReqInfo{

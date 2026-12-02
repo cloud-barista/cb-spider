@@ -99,17 +99,6 @@ func (keyPairHandler *AlibabaKeyPairHandler) ListKey() ([]*irs.KeyPairInfo, erro
 func (keyPairHandler *AlibabaKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairReqInfo) (irs.KeyPairInfo, error) {
 	cblogger.Info("Start CreateKey() : ", keyPairReqInfo)
 
-	/* 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-	keyPairPath := os.Getenv("CBSPIDER_ROOT") + CBKeyPairPath
-	cblogger.Infof("Getenv[CBSPIDER_ROOT] : [%s]", os.Getenv("CBSPIDER_ROOT"))
-	cblogger.Infof("CBKeyPairPath : [%s]", CBKeyPairPath)
-	cblogger.Infof("Final keyPairPath : [%s]", keyPairPath)
-
-	if err := keyPairHandler.CheckKeyPairFolder(keyPairPath); err != nil {
-		cblogger.Error(err)
-		return irs.KeyPairInfo{}, err
-	}
-	*/
 	request := ecs.CreateCreateKeyPairRequest()
 	request.Scheme = "https"
 
@@ -182,26 +171,6 @@ func (keyPairHandler *AlibabaKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPai
 	keyPairInfo, err := keyPairHandler.GetKey(irs.IID{NameId: keyPairReqInfo.IId.NameId, SystemId: result.KeyPairName})
 	keyPairInfo.PrivateKey = result.PrivateKeyBody // need to set PrivateKey here, because GetKey() does not return PrivateKey
 
-	/* 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-	hashString := strings.ReplaceAll(keyPairInfo.Fingerprint, ":", "") // 필요한 경우 리전 정보 추가하면 될 듯. 나중에 키 이름과 리전으로 암복호화를 진행하면 될 것같음.
-	savePrivateFileTo := keyPairPath + hashString + ".pem"
-	savePublicFileTo := keyPairPath + hashString + ".pub"
-	//cblogger.Infof("hashString : [%s]", hashString)
-	cblogger.Infof("savePrivateFileTo : [%s]", savePrivateFileTo)
-	cblogger.Infof("savePublicFileTo : [%s]", savePublicFileTo)
-
-	// 파일에 private Key를 쓴다
-	err = keypair.SaveKey([]byte(keyPairInfo.PrivateKey), savePrivateFileTo)
-	if err != nil {
-		return irs.KeyPairInfo{}, err
-	}
-
-	// 파일에 public Key를 쓴다
-	err = keypair.SaveKey([]byte(keyPairInfo.PublicKey), savePublicFileTo)
-	if err != nil {
-		return irs.KeyPairInfo{}, err
-	}
-	*/
 	return keyPairInfo, nil
 }
 
@@ -211,17 +180,6 @@ func (keyPairHandler *AlibabaKeyPairHandler) GetKey(keyIID irs.IID) (irs.KeyPair
 	//keyPairID := keyPairName
 	cblogger.Infof("GetKey(keyPairName) : [%s]", keyIID.SystemId)
 
-	/* 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-	keyPairPath := os.Getenv("CBSPIDER_ROOT") + CBKeyPairPath
-	cblogger.Infof("Getenv[CBSPIDER_ROOT] : [%s]", os.Getenv("CBSPIDER_ROOT"))
-	cblogger.Infof("CBKeyPairPath : [%s]", CBKeyPairPath)
-	cblogger.Infof("Final keyPairPath : [%s]", keyPairPath)
-
-	if err := keyPairHandler.CheckKeyPairFolder(keyPairPath); err != nil {
-		cblogger.Error(err)
-		return irs.KeyPairInfo{}, err
-	}
-	*/
 
 	request := ecs.CreateDescribeKeyPairsRequest()
 	request.Scheme = "https"
@@ -286,33 +244,6 @@ func ExtractKeyPairDescribeInfo(keyPair *ecs.KeyPair) (irs.KeyPairInfo, error) {
 	}
 	keyPairInfo.TagList = tagList
 
-	/* 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-	// Local Keyfile 처리
-	keyPairPath := os.Getenv("CBSPIDER_ROOT") + CBKeyPairPath
-	hashString := strings.ReplaceAll(keyPairInfo.Fingerprint, ":", "") // 필요한 경우 리전 정보 추가하면 될 듯. 나중에 키 이름과 리전으로 암복호화를 진행하면 될 것같음.
-	privateKeyPath := keyPairPath + hashString + ".pem"
-	publicKeyPath := keyPairPath + hashString + ".pub"
-	//cblogger.Infof("hashString : [%s]", hashString)
-	cblogger.Debugf("[%s] ==> [%s]", keyPairInfo.IId.NameId, privateKeyPath)
-	cblogger.Debugf("[%s] ==> [%s]", keyPairInfo.IId.NameId, publicKeyPath)
-
-	// Private Key, Public Key 파일 정보 가져오기
-	privateKeyBytes, err := ioutil.ReadFile(privateKeyPath)
-	if err != nil {
-		cblogger.Errorf("[%s] KeyPair의 Local Private 파일 조회 실패", keyPairInfo.IId.NameId)
-		cblogger.Error(err)
-		return irs.KeyPairInfo{}, err
-	}
-	publicKeyBytes, err := ioutil.ReadFile(publicKeyPath)
-	if err != nil {
-		cblogger.Errorf("[%s] KeyPair의 Local Public 파일 조회 실패", keyPairInfo.IId.NameId)
-		cblogger.Error(err)
-		return irs.KeyPairInfo{}, err
-	}
-
-	keyPairInfo.PublicKey = string(publicKeyBytes)
-	keyPairInfo.PrivateKey = string(privateKeyBytes)
-	*/
 	// keyValueList := []irs.KeyValue{
 	// 	//{Key: "ResourceGroupId", Value: keyPair.ResourceGroupId},
 	// 	{Key: "CreationTime", Value: keyPair.CreationTime},
@@ -371,29 +302,6 @@ func (keyPairHandler *AlibabaKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, er
 	cblogger.Debug(result)
 	cblogger.Infof("Successfully deleted %q Alibaba Cloud key pair\n", keyIID.SystemId)
 
-	/* 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-	//====================
-	// Local Keyfile 처리
-	//====================
-	keyPairPath := os.Getenv("CBSPIDER_ROOT") + CBKeyPairPath
-	cblogger.Infof("Getenv[CBSPIDER_ROOT] : [%s]", os.Getenv("CBSPIDER_ROOT"))
-	cblogger.Infof("CBKeyPairPath : [%s]", CBKeyPairPath)
-	cblogger.Infof("Final keyPairPath : [%s]", keyPairPath)
-
-	hashString := strings.ReplaceAll(keyPairInfo.Fingerprint, ":", "") // 필요한 경우 리전 정보 추가하면 될 듯. 나중에 키 이름과 리전으로 암복호화를 진행하면 될 것같음.
-	privateKeyPath := keyPairPath + hashString + ".pem"
-	publicKeyPath := keyPairPath + hashString + ".pub"
-
-	// Private Key, Public Key 삭제
-	err = os.Remove(privateKeyPath)
-	if err != nil {
-		return false, err
-	}
-	err = os.Remove(publicKeyPath)
-	if err != nil {
-		return false, err
-	}
-	*/
 	return true, nil
 }
 

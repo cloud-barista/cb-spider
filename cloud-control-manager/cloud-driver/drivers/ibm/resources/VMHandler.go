@@ -111,7 +111,11 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	}
 	// 1-3. cloud-init data set
 	var userData string
-	if isWindows {
+	if vmReqInfo.SkipDefaultUserSetup {
+		// No CB-Spider script (no cb-user template, no Windows password script): the VM keeps
+		// the image's native account; the KeyPair is injected natively. UserData as-is (may be empty).
+		userData = vmReqInfo.UserData
+	} else if isWindows {
 		userId := vmReqInfo.VMUserId
 		if userId == "" {
 			userId = "Administrator"
@@ -123,6 +127,9 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		}
 
 		userData = fmt.Sprintf("#ps1_sysnative\nnet user \"%s\" \"%s\"", userId, vmReqInfo.VMUserPasswd)
+	} else if vmReqInfo.UserData != "" {
+		// the user's script replaces the cb-user template (the template is not needed)
+		userData = vmReqInfo.UserData
 	} else {
 		rootPath := os.Getenv("CBSPIDER_ROOT")
 		fileDataCloudInit, err := ioutil.ReadFile(rootPath + CBCloudInitFilePath)
@@ -135,9 +142,10 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		userData = string(fileDataCloudInit)
 		userData = strings.ReplaceAll(userData, "{{username}}", CBDefaultVmUserName)
 		userData = strings.ReplaceAll(userData, "{{public_key}}", *key.PublicKey)
-		if vmReqInfo.UserData != "" {
-			userData = vmReqInfo.UserData
-		}
+	}
+	var userDataPtr *string // nil: no user data (only possible with SkipDefaultUserSetup)
+	if userData != "" {
+		userDataPtr = &userData
 	}
 
 	// 2.Create VM
@@ -251,7 +259,7 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 			VPC: &vpcv1.VPCIdentity{
 				ID: &vpcID,
 			},
-			UserData: &userData,
+			UserData: userDataPtr,
 		})
 	} else {
 		instancePrototype := &vpcv1.InstancePrototype{
@@ -280,7 +288,7 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 			VPC: &vpcv1.VPCIdentity{
 				ID: &vpcID,
 			},
-			UserData:          &userData,
+			UserData:          userDataPtr,
 			VolumeAttachments: existingDataVolumeAttachments,
 		}
 

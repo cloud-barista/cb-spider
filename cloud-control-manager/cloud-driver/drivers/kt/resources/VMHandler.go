@@ -49,6 +49,7 @@ import (
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 	keycommon "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/common"
 	sim "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/kt/resources/info_manager/security_group_info_manager"
+	ktstore "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/kt/resources/info_manager/store"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 )
@@ -167,12 +168,16 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 			if strings.EqualFold(rootDiskSize, "") || strings.EqualFold(rootDiskSize, "default") {
 				rootDiskSize = DefaultWinRootDiskSize
 			}
-			initUserData, createErr = vmHandler.createWinInitUserData(vmReqInfo.VMUserPasswd)
+			if !vmReqInfo.SkipDefaultUserSetup { // skip: no Windows password script
+				initUserData, createErr = vmHandler.createWinInitUserData(vmReqInfo.VMUserPasswd)
+			}
 		} else {
 			if strings.EqualFold(rootDiskSize, "") || strings.EqualFold(rootDiskSize, "default") {
 				rootDiskSize = DefaultDiskSize
 			}
-			initUserData, createErr = vmHandler.createLinuxInitUserData(keyPairId)
+			if !vmReqInfo.SkipDefaultUserSetup { // skip: no cb-user template (and no local key store read)
+				initUserData, createErr = vmHandler.createLinuxInitUserData(keyPairId)
+			}
 		}
 		if createErr != nil {
 			newErr := fmt.Errorf("Failed to Create Cloud-Init Script : [%v]", createErr)
@@ -186,7 +191,9 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 			rootDiskSize = DefaultDiskSize
 		}
 		var createErr error
-		initUserData, createErr = vmHandler.createLinuxInitUserData(keyPairId)
+		if !vmReqInfo.SkipDefaultUserSetup { // skip: no cb-user template (and no local key store read)
+			initUserData, createErr = vmHandler.createLinuxInitUserData(keyPairId)
+		}
 		if createErr != nil {
 			newErr := fmt.Errorf("Failed to Create Cloud-Init Script with the KeyPairId : [%v]", createErr)
 			cblogger.Error(newErr.Error())
@@ -195,11 +202,20 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 		}
 	}
 
+	if vmReqInfo.SkipDefaultUserSetup {
+		// No CB-Spider script: the VM keeps the image's native account; the KeyPair is injected
+		// natively through KeyName. UserData is passed as-is (may be empty).
+		userData := vmReqInfo.UserData
+		initUserData = &userData
+	}
 	if vmReqInfo.UserData != "" && !vmReqInfo.WindowsType {
 		userData := vmReqInfo.UserData
 		initUserData = &userData
 	}
 	vmCreateOpts.UserData = []byte(*initUserData) // Apply cloud-init script
+	if vmReqInfo.SkipDefaultUserSetup && vmReqInfo.UserData == "" {
+		vmCreateOpts.UserData = nil // no user data at all
+	}
 	createOpts.CreateOptsBuilder = vmCreateOpts
 
 	// cblogger.Infof("# Image ID : [%s]", vmReqInfo.ImageIID.SystemId)
@@ -394,9 +410,15 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 		}
 
 		// Register SecurityGroupInfo (SG IDs + PublicIP mapping) to DB
-		if _, regErr := sim.RegisterSecurityGroup(vm.ID, "KTVPC", keyValueList); regErr != nil {
-			cblogger.Error(regErr)
-			return irs.VMInfo{}, regErr
+		// library mode (SpiderLib): a VM without SGs and Public IP has no mapping to keep
+		if vmReqInfo.SkipDefaultUserSetup && len(keyValueList) == 0 {
+			cblogger.Info("# No SG/PublicIP mapping to register (SkipDefaultUserSetup)")
+		} else if _, regErr := sim.RegisterSecurityGroup(vm.ID, "KTVPC", keyValueList); regErr != nil {
+			// no local store (SpiderLib library mode, VM created without SGs and Public IP): nothing to keep
+			if !errors.Is(regErr, ktstore.ErrStoreNotRegistered) {
+				cblogger.Error(regErr)
+				return irs.VMInfo{}, regErr
+			}
 		}
 
 		// Attach the requested data disks (KT cannot attach them at creation time)

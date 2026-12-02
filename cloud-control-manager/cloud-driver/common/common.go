@@ -22,11 +22,9 @@ import (
 	"errors"
 	"regexp"
 
-	cblogger "github.com/cloud-barista/cb-log"
+	"sync"
+
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
-	enc "github.com/cloud-barista/cb-spider/cloud-info-manager/credential-info-manager"
-	infostore "github.com/cloud-barista/cb-spider/info-store"
-	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -78,106 +76,81 @@ func GenKeyPair() ([]byte, []byte, error) {
 //
 //      AddKey("CLOUDIT", strHash, keyPairReqInfo.IId.NameId, privateKey)
 
-type LocalKeyInfo struct {
-	ProviderName string `gorm:"primaryKey"`
-	HashString   string `gorm:"primaryKey"`
-	NameId       string `gorm:"primaryKey"`
-	PrivateKey   string
+// Local key store
+//
+// Some drivers keep KeyPair private keys locally (e.g. CSPs without a KeyPair resource).
+// The storage itself is not part of this package: a KeyStore implementation is registered
+// at startup. The CB-Spider server registers the MetaDB-backed one
+// (cloud-driver/common/infostore-keystore), so its behavior is unchanged.
+// SpiderLib registers none: the functions below then return ErrKeyStoreNotRegistered and
+// this package does not link the MetaDB (info-store).
+
+// KeyStore stores KeyPair private keys per (providerName, hashString, keyPairNameId).
+type KeyStore interface {
+	AddKey(providerName string, hashString string, keyPairNameId string, privateKey string) error
+	// return: []KeyValue{Key:KeyPairNameId, Value:PrivateKey}
+	ListKey(providerName string, hashString string) ([]*irs.KeyValue, error)
+	// return: KeyValue{Key:KeyPairNameId, Value:PrivateKey}
+	GetKey(providerName string, hashString string, keyPairNameId string) (*irs.KeyValue, error)
+	DelKey(providerName string, hashString string, keyPairNameId string) error
 }
 
-func (LocalKeyInfo) TableName() string {
-	return "local_key_infos"
+// ErrKeyStoreNotRegistered is returned when no KeyStore is registered (e.g. SpiderLib library mode).
+var ErrKeyStoreNotRegistered = errors.New("local key store is not available: no KeyStore is registered")
+
+var (
+	keyStoreMu sync.RWMutex
+	keyStore   KeyStore
+)
+
+// RegisterKeyStore sets the KeyStore used by AddKey, ListKey, GetKey and DelKey.
+func RegisterKeyStore(ks KeyStore) {
+	keyStoreMu.Lock()
+	defer keyStoreMu.Unlock()
+	keyStore = ks
 }
 
-//====================================================================
-
-var cblog *logrus.Logger
-
-func init() {
-	cblog = cblogger.GetLogger("CLOUD-BARISTA")
-	db, err := infostore.Open()
-	if err != nil {
-		cblog.Error(err)
-		return
+func getKeyStore() (KeyStore, error) {
+	keyStoreMu.RLock()
+	defer keyStoreMu.RUnlock()
+	if keyStore == nil {
+		return nil, ErrKeyStoreNotRegistered
 	}
-	db.AutoMigrate(&LocalKeyInfo{})
-	infostore.Close(db)
+	return keyStore, nil
 }
 
 func AddKey(providerName string, hashString string, keyPairNameId string, privateKey string) error {
-
-	encPrivateKey, err := enc.Encrypt(enc.SPIDER_KEY, []byte(privateKey))
+	ks, err := getKeyStore()
 	if err != nil {
 		return err
 	}
-
-	err = infostore.Insert(&LocalKeyInfo{ProviderName: providerName, HashString: hashString, NameId: keyPairNameId, PrivateKey: encPrivateKey})
-	if err != nil {
-		cblog.Error(err)
-		return err
-	}
-	return nil
+	return ks.AddKey(providerName, hashString, keyPairNameId, privateKey)
 }
 
 // return: []KeyValue{Key:KeyPairNameId, Value:PrivateKey}
 func ListKey(providerName string, hashString string) ([]*irs.KeyValue, error) {
-
-	var iidInfoList []*LocalKeyInfo
-	err := infostore.ListByConditions(&iidInfoList, "provider_name", providerName, "hash_string", hashString)
+	ks, err := getKeyStore()
 	if err != nil {
-		cblog.Error(err)
 		return nil, err
 	}
-
-	var keyValueList []*irs.KeyValue
-	for _, iidInfo := range iidInfoList {
-
-		decPrivateKey, err := enc.Decrypt(enc.SPIDER_KEY, []byte(iidInfo.PrivateKey))
-		if err != nil {
-			return nil, err
-		}
-
-		keyValue := &irs.KeyValue{
-			Key:   iidInfo.NameId,
-			Value: decPrivateKey,
-		}
-		keyValueList = append(keyValueList, keyValue)
-	}
-
-	return keyValueList, nil
+	return ks.ListKey(providerName, hashString)
 }
 
 // return: KeyValue{Key:KeyPairNameId, Value:PrivateKey}
 func GetKey(providerName string, hashString string, keyPairNameId string) (*irs.KeyValue, error) {
-
-	var localKeyInfo LocalKeyInfo
-	err := infostore.GetBy3Conditions(&localKeyInfo, "provider_name", providerName, "hash_string", hashString, "name_id", keyPairNameId)
-	if err != nil {
-		// cblog.Error(err) // Call GetKey during creation to check if the Key already exists. This situation is not an error.
-		return nil, err
-	}
-
-	decPrivateKey, err := enc.Decrypt(enc.SPIDER_KEY, []byte(localKeyInfo.PrivateKey))
+	ks, err := getKeyStore()
 	if err != nil {
 		return nil, err
 	}
-
-	keyValue := &irs.KeyValue{
-		Key:   localKeyInfo.NameId,
-		Value: decPrivateKey,
-	}
-
-	return keyValue, nil
+	return ks.GetKey(providerName, hashString, keyPairNameId)
 }
 
 func DelKey(providerName string, hashString string, keyPairNameId string) error {
-
-	_, err := infostore.DeleteBy3Conditions(&LocalKeyInfo{}, "provider_name", providerName, "hash_string", hashString, "name_id", keyPairNameId)
+	ks, err := getKeyStore()
 	if err != nil {
-		cblog.Error(err)
 		return err
 	}
-	return nil
+	return ks.DelKey(providerName, hashString, keyPairNameId)
 }
 
 func GenHash(sourceList []string) (string, error) {

@@ -63,6 +63,18 @@ type VMReqInfo struct {
 	WindowsType  bool
 	UserData     string // Linux init script (cloud-init user data). Empty: the driver's default account setup is used.
 
+	// SkipDefaultUserSetup: true → the driver injects no CB-Spider script (no cb-user template,
+	// no Windows password script) and passes UserData as-is (may be empty); the VM keeps the
+	// CSP-native account and key injection. Default false = existing behavior.
+	// Not exposed over REST (the REST request struct is separate); set by SpiderLib.
+	SkipDefaultUserSetup bool
+
+	// PublicKey: SSH public key (OpenSSH format) injected through the CSP's native metadata,
+	// used with SkipDefaultUserSetup on CSPs without a native key pair resource (GCP, Oracle);
+	// KeyPairIID is then not needed. GCP also needs VMUserId (the account its guest agent creates).
+	// Not exposed over REST; set by SpiderLib.
+	PublicKey string
+
 	AssignPublicIP *bool // nil or true: assign a Public IP at creation (default, current behavior). false: do not assign.
 
 	TagList []KeyValue

@@ -13,7 +13,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	idrv 		"github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
-	infostore 	"github.com/cloud-barista/cb-spider/info-store"	
+	store "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/kt/resources/info_manager/store"	
 
 	cblog 		"github.com/cloud-barista/cb-log"
 )
@@ -23,7 +23,7 @@ const KEY_COLUMN_NAME = "vm_id"
 type SecurityGroupInfo struct {
 	VmID   				string          	`gorm:"primaryKey"`
 	ProviderName      	string               // ex) "KT"
-	KeyValueInfoList  	infostore.KVList 	`gorm:"type:text"`
+	KeyValueInfoList  	store.KVList 	`gorm:"type:text"`
 }
 
 type KTCloudSecurityGroupDef struct {
@@ -35,12 +35,40 @@ type KTCloudSecurityGroupDef struct {
 var cblogger *logrus.Logger
 func init() {
 	cblogger = cblog.GetLogger("CB-SPIDER")
-	db, err := infostore.Open()
+	// table migration is done by the registered store (info_manager/infostore-store)
+}
+
+// store access: the storage is registered by the caller (see info_manager/store).
+func dbInsert(info interface{}) error {
+	s, err := store.Get()
 	if err != nil {
-		panic("failed to connect database")
+		return err
 	}
-	db.AutoMigrate(&SecurityGroupInfo{}, &KTCloudSecurityGroupDef{})
-	infostore.Close(db)
+	return s.Insert(info)
+}
+
+func dbList(infoList interface{}) error {
+	s, err := store.Get()
+	if err != nil {
+		return err
+	}
+	return s.List(infoList)
+}
+
+func dbGet(info interface{}, columnName string, columnValue string) error {
+	s, err := store.Get()
+	if err != nil {
+		return err
+	}
+	return s.Get(info, columnName, columnValue)
+}
+
+func dbDelete(info interface{}, columnName string, columnValue string) (bool, error) {
+	s, err := store.Get()
+	if err != nil {
+		return false, err
+	}
+	return s.Delete(info, columnName, columnValue)
 }
 
 func RegisterSecurityGroupInfo(sgInfo SecurityGroupInfo) (*SecurityGroupInfo, error) {
@@ -58,7 +86,7 @@ func RegisterSecurityGroupInfo(sgInfo SecurityGroupInfo) (*SecurityGroupInfo, er
 
 	cblogger.Debug("insert metainfo into store")
 
-	err = infostore.Insert(&sgInfo)
+	err = dbInsert(&sgInfo)
 	if err != nil {
 		cblogger.Error(err)
 		return nil, err
@@ -97,7 +125,7 @@ func GetSecurityGroup(vmID string) (*SecurityGroupInfo, error) {
 	}
 
 	var sgInfo SecurityGroupInfo
-	err := infostore.Get(&sgInfo, KEY_COLUMN_NAME, vmID)
+	err := dbGet(&sgInfo, KEY_COLUMN_NAME, vmID)
 	if err != nil {
 		cblogger.Debug(err)
 	}
@@ -112,7 +140,7 @@ func UnRegisterSecurityGroup(vmID string) (bool, error) {
 		return false, fmt.Errorf("vmID is empty!")
 	}
 
-	result, err := infostore.Delete(&SecurityGroupInfo{}, KEY_COLUMN_NAME, vmID)
+	result, err := dbDelete(&SecurityGroupInfo{}, KEY_COLUMN_NAME, vmID)
 	if err != nil {
 		cblogger.Error(err)
 		return false, err
@@ -130,7 +158,7 @@ func GetVMIDsBySecurityGroup(sgID string) ([]string, error) {
 	}
 
 	var sgInfoList []SecurityGroupInfo
-	err := infostore.List(&sgInfoList)
+	err := dbList(&sgInfoList)
 	if err != nil {
 		cblogger.Errorf("Failed to list SecurityGroupInfo from store: %v", err)
 		return nil, err
@@ -164,7 +192,7 @@ func SaveKTCloudSGDef(sgID string, zone string, sgInfoJSON string) error {
 		Zone: strings.TrimSpace(zone),
 		Data: sgInfoJSON,
 	}
-	return infostore.Insert(&sgDef)
+	return dbInsert(&sgDef)
 }
 
 // GetKTCloudSGDef retrieves the SecurityGroup definition from infostore (DB)
@@ -174,7 +202,7 @@ func GetKTCloudSGDef(sgID string) (*KTCloudSecurityGroupDef, error) {
 		return nil, fmt.Errorf("sgID is empty")
 	}
 	var sgDef KTCloudSecurityGroupDef
-	err := infostore.Get(&sgDef, "sg_id", strings.TrimSpace(sgID))
+	err := dbGet(&sgDef, "sg_id", strings.TrimSpace(sgID))
 	if err != nil {
 		return nil, err
 	}
@@ -187,14 +215,14 @@ func DeleteKTCloudSGDef(sgID string) (bool, error) {
 	if strings.TrimSpace(sgID) == "" {
 		return false, fmt.Errorf("sgID is empty")
 	}
-	return infostore.Delete(&KTCloudSecurityGroupDef{}, "sg_id", strings.TrimSpace(sgID))
+	return dbDelete(&KTCloudSecurityGroupDef{}, "sg_id", strings.TrimSpace(sgID))
 }
 
 // ListKTCloudSGDefs lists all SecurityGroup definitions from infostore (DB)
 func ListKTCloudSGDefs(zone string) ([]KTCloudSecurityGroupDef, error) {
 	cblogger.Info("KT Cloud VPC Driver: called ListKTCloudSGDefs()")
 	var allDefs []KTCloudSecurityGroupDef
-	err := infostore.List(&allDefs)
+	err := dbList(&allDefs)
 	if err != nil {
 		return nil, err
 	}

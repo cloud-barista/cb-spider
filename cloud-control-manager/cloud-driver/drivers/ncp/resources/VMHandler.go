@@ -97,7 +97,25 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 		publicImageId = vmReqInfo.ImageIID.SystemId
 		publicImageSpecId = vmReqInfo.VMSpecName
 
-		if vmReqInfo.WindowsType {
+		if vmReqInfo.SkipDefaultUserSetup {
+			// No CB-Spider script (no cb-user template, no Windows password script): the VM keeps the
+			// image's native account; the login key is set natively (LoginKeyName). The user's
+			// UserData, if any, is registered as-is as an NCP init script.
+			if vmReqInfo.UserData != "" {
+				osType := LnxTypeOs
+				if vmReqInfo.WindowsType {
+					osType = WinTypeOS
+				}
+				var createErr error
+				initScriptNo, createErr = vmHandler.createRawInitScript(vmReqInfo.UserData, osType)
+				if createErr != nil {
+					newErr := fmt.Errorf("Failed to Create the Init Script with the UserData : [%v]", createErr)
+					cblogger.Error(newErr.Error())
+					LoggingError(callLogInfo, newErr)
+					return irs.VMInfo{}, newErr
+				}
+			}
+		} else if vmReqInfo.WindowsType {
 			var createErr error
 			initScriptNo, createErr = vmHandler.createWinInitScript(vmReqInfo.VMUserPasswd)
 			if createErr != nil {
@@ -172,7 +190,25 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 			RegionInfo: vmHandler.RegionInfo,
 			VMClient:   vmHandler.VMClient,
 		}
-		if vmReqInfo.WindowsType {
+		if vmReqInfo.SkipDefaultUserSetup {
+			// No CB-Spider script (no cb-user template, no Windows password script): the VM keeps the
+			// image's native account; the login key is set natively (LoginKeyName). The user's
+			// UserData, if any, is registered as-is as an NCP init script.
+			if vmReqInfo.UserData != "" {
+				osType := LnxTypeOs
+				if vmReqInfo.WindowsType {
+					osType = WinTypeOS
+				}
+				var createErr error
+				initScriptNo, createErr = vmHandler.createRawInitScript(vmReqInfo.UserData, osType)
+				if createErr != nil {
+					newErr := fmt.Errorf("Failed to Create the Init Script with the UserData : [%v]", createErr)
+					cblogger.Error(newErr.Error())
+					LoggingError(callLogInfo, newErr)
+					return irs.VMInfo{}, newErr
+				}
+			}
+		} else if vmReqInfo.WindowsType {
 			var createErr error
 			initScriptNo, createErr = vmHandler.createWinInitScript(vmReqInfo.VMUserPasswd)
 			if createErr != nil {
@@ -1298,6 +1334,24 @@ func (vmHandler *NcpVpcVMHandler) createLinuxInitScript(imageIID irs.IID, keyPai
 	return result.InitScriptList[0].InitScriptNo, nil
 }
 
+// createRawInitScript registers content as-is as an NCP init script (used with SkipDefaultUserSetup).
+func (vmHandler *NcpVpcVMHandler) createRawInitScript(content string, osTypeCode string) (*string, error) {
+	cblogger.Info("NCP VPC Cloud driver: called createRawInitScript()!!")
+	createInitReq := vserver.CreateInitScriptRequest{
+		RegionCode:        ncloud.String(vmHandler.RegionInfo.Region),
+		InitScriptContent: ncloud.String(content),
+		OsTypeCode:        ncloud.String(osTypeCode),
+	}
+	result, err := vmHandler.VMClient.V2Api.CreateInitScript(&createInitReq)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to Create the Init Script : [%v]", err)
+	}
+	if len(result.InitScriptList) < 1 {
+		return nil, fmt.Errorf("Failed to Create any Init Script!!")
+	}
+	return result.InitScriptList[0].InitScriptNo, nil
+}
+
 func (vmHandler *NcpVpcVMHandler) createWinInitScript(passWord string) (*string, error) {
 	cblogger.Info("NCP VPC Cloud driver: called createInitScript()!!")
 
@@ -1352,6 +1406,9 @@ func (vmHandler *NcpVpcVMHandler) createWinInitScript(passWord string) (*string,
 
 func (vmHandler *NcpVpcVMHandler) deleteInitScript(initScriptNum *string) (*string, error) {
 	cblogger.Info("NCP VPC Cloud driver: called deleteInitScript()!!")
+	if initScriptNum == nil { // no init script was created (only with SkipDefaultUserSetup and no UserData)
+		return ncloud.String("no init script"), nil
+	}
 
 	// Delete Cloud-Init Script with the No.
 	InitScriptNums := []*string{initScriptNum}

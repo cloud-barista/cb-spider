@@ -155,17 +155,27 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	// UserData생성 처리(File기반)
 	//=============================
 	// 향후 공통 파일이나 외부에서 수정 가능하도록 cloud-init 스크립트 파일로 설정
-	rootPath := os.Getenv("CBSPIDER_ROOT")
-	fileDataCloudInit, err := ioutil.ReadFile(rootPath + CBCloudInitFilePath)
-	if err != nil {
-		cblogger.Error(err)
-		return irs.VMInfo{}, err
-	}
-	userData := string(fileDataCloudInit)
-	if vmReqInfo.UserData != "" && !isWindows {
+	var userData string
+	if vmReqInfo.SkipDefaultUserSetup {
+		// No CB-Spider script: the VM keeps the image's native account; the KeyPair (and the
+		// Windows password) are set natively. UserData is passed as-is (may be empty).
 		userData = vmReqInfo.UserData
+	} else if vmReqInfo.UserData != "" && !isWindows {
+		// the user's script replaces the cb-user template (the template is not needed)
+		userData = vmReqInfo.UserData
+	} else {
+		rootPath := os.Getenv("CBSPIDER_ROOT")
+		fileDataCloudInit, err := ioutil.ReadFile(rootPath + CBCloudInitFilePath)
+		if err != nil {
+			cblogger.Error(err)
+			return irs.VMInfo{}, err
+		}
+		userData = string(fileDataCloudInit)
 	}
-	userDataBase64 := base64.StdEncoding.EncodeToString([]byte(userData))
+	userDataBase64 := ""
+	if userData != "" {
+		userDataBase64 = base64.StdEncoding.EncodeToString([]byte(userData))
+	}
 	cblogger.Debugf("cloud-init data : [%s]", userDataBase64)
 
 	//=============================

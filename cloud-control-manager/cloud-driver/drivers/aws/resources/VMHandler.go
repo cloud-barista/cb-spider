@@ -211,9 +211,13 @@ func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 
 	if vmReqInfo.WindowsType {
 
-		err := cdcom.ValidateWindowsPassword(vmReqInfo.VMUserPasswd)
-		if err != nil {
-			return irs.VMInfo{}, err
+		// with SkipDefaultUserSetup no password script is injected (AWS generates the
+		// Administrator password; retrieve it with GetPasswordData and the KeyPair private key)
+		if !vmReqInfo.SkipDefaultUserSetup {
+			err := cdcom.ValidateWindowsPassword(vmReqInfo.VMUserPasswd)
+			if err != nil {
+				return irs.VMInfo{}, err
+			}
 		}
 		isWindowsImage = true
 		initFilePath = rootPath + CBCloudInitWindowsFilePath //windows용 Cloud-Init 탬플릿으로 변경
@@ -221,27 +225,36 @@ func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		isWindowsImage = false
 	}
 
-	fileDataCloudInit, err := ioutil.ReadFile(initFilePath)
-	if err != nil {
-		cblogger.Error(err)
-		return irs.VMInfo{}, err
-	}
-
-	//OS 종류에 따른 Cloud Init Data 처리
-	if isWindowsImage {
-		userData = strings.Replace(string(fileDataCloudInit), "*PASSWORD*", vmReqInfo.VMUserPasswd, 1)
-		cblogger.Debugf("Windows Cloud-Init : [%s]", userData)
+	if vmReqInfo.SkipDefaultUserSetup {
+		// No CB-Spider script: the VM keeps the AMI's native account; the KeyPair is injected
+		// natively through KeyName. UserData is passed as-is (may be empty).
+		userData = vmReqInfo.UserData
+	} else if !isWindowsImage && vmReqInfo.UserData != "" {
+		// the user's script replaces the cb-user template (the template is not needed)
+		userData = vmReqInfo.UserData
 	} else {
-		userData = string(fileDataCloudInit)
-		if vmReqInfo.UserData != "" {
-			userData = vmReqInfo.UserData
+		fileDataCloudInit, err := ioutil.ReadFile(initFilePath)
+		if err != nil {
+			cblogger.Error(err)
+			return irs.VMInfo{}, err
+		}
+
+		//OS 종류에 따른 Cloud Init Data 처리
+		if isWindowsImage {
+			userData = strings.Replace(string(fileDataCloudInit), "*PASSWORD*", vmReqInfo.VMUserPasswd, 1)
+			cblogger.Debugf("Windows Cloud-Init : [%s]", userData)
+		} else {
+			userData = string(fileDataCloudInit)
 		}
 	}
 
 	//userData = strings.ReplaceAll(userData, "{{username}}", CBDefaultVmUserName)
 	//userData = strings.ReplaceAll(userData, "{{public_key}}", keyPairInfo.PublicKey)
-	userDataBase64 := aws.String(base64.StdEncoding.EncodeToString([]byte(userData)))
-	cblogger.Debugf("cloud-init data : [%s]", userDataBase64)
+	var userDataBase64 *string
+	if userData != "" {
+		userDataBase64 = aws.String(base64.StdEncoding.EncodeToString([]byte(userData)))
+	}
+	cblogger.Debugf("cloud-init data : [%v]", aws.StringValue(userDataBase64))
 
 	/*
 		if 1 == 1 {

@@ -16,6 +16,7 @@ package calllog
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"reflect"
@@ -139,6 +140,33 @@ func GetLogger(loggerName string) *logrus.Logger {
 
 	// set config.
 	setup(loggerName)
+	return callLogger.logrus
+}
+
+// InitWithoutConfig initializes the call logger without reading
+// $CBSPIDER_ROOT/conf/calllog_conf.yaml and without any file output: logs go only to out
+// (io.Discard if nil). It is for library use (SpiderLib), where no CB-Spider config files
+// exist; GetLogger would otherwise stop the process when $CBSPIDER_ROOT is not set.
+// It has no effect if the logger is already initialized. The CB-Spider server does not call it.
+func InitWithoutConfig(loggerName string, out io.Writer, level string) *logrus.Logger {
+	if callLogger != nil {
+		return callLogger.logrus
+	}
+	if out == nil {
+		out = io.Discard
+	}
+	callLogger = new(CALLLogger)
+	callLogger.loggerName = loggerName
+	callLogger.logrus = &logrus.Logger{
+		Level:     logrus.InfoLevel,
+		Out:       out,
+		Hooks:     make(logrus.LevelHooks),
+		Formatter: getFormatter(loggerName),
+	}
+	callLogger.logrus.SetReportCaller(true)
+	if lvl, err := logrus.ParseLevel(level); err == nil {
+		callLogger.logrus.SetLevel(lvl)
+	}
 	return callLogger.logrus
 }
 

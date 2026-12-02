@@ -19,6 +19,7 @@
 * CB-Spider is a sub-framework of the [Cloud-Barista](https://github.com/cloud-barista) Multi-Cloud Platform. 
 * CB-Spider provides a **single unified API** for multi-cloud infrastructure control.
 * CB-Spider enables write once, run on any cloud.
+* [SpiderLib](./spiderlib/README.md) (experimental) provides CB-Spider's drivers as a Go library: no server, no MetaDB, CSP state as-is.
 
 <br>
 
