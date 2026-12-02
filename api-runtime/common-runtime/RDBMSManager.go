@@ -379,12 +379,18 @@ func CreateRDBMS(connectionName string, rsType string, reqInfo cres.RDBMSInfo, I
 	for _, sg := range reqInfo.SecurityGroupIIDs {
 		refSGNames = append(refSGNames, sg.NameId)
 	}
+	// On a CSP that may place the RDBMS in any Subnet of the VPC, mark all of them.
+	vpcScoped := false
+	if drvCapabilityInfo, capErr := GetDriverCapabilityInfo(connectionName); capErr == nil {
+		vpcScoped = drvCapabilityInfo.RDBMS_VPC_SCOPED
+	}
 	createRefs := registerCreateRefs(connectionName, createRefTargets{
-		OwnerKind:   "RDBMS",
-		OwnerName:   reqInfo.IId.NameId,
-		VPCName:     reqInfo.VpcIID.NameId,
-		SubnetNames: subnetNames,
-		SGNames:     refSGNames, // NHN ignores SGs; marking them is harmless
+		OwnerKind:     "RDBMS",
+		OwnerName:     reqInfo.IId.NameId,
+		VPCName:       reqInfo.VpcIID.NameId,
+		SubnetNames:   subnetNames,
+		SGNames:       refSGNames, // NHN ignores SGs; marking them is harmless
+		AllVPCSubnets: vpcScoped,
 	})
 	defer createRefs.release()
 

@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	splock "github.com/cloud-barista/cb-spider/api-runtime/common-runtime/sp-lock"
+	infostore "github.com/cloud-barista/cb-spider/info-store"
 )
 
 // The in-use registry marks the VPC, Subnet, SecurityGroups and KeyPair that a resource being created
@@ -124,6 +125,10 @@ type createRefTargets struct {
 	SGNames     []string
 	KeyName     string
 
+	// AllVPCSubnets marks every Subnet of the VPC as in use, in addition to SubnetNames: for a CSP
+	// that may place the resource in any Subnet of the VPC (DriverCapabilityInfo.RDBMS_VPC_SCOPED).
+	AllVPCSubnets bool
+
 	extraKeyNames []string // more KeyPairs (a Cluster's NodeGroups may use different KeyPairs)
 }
 
@@ -137,7 +142,12 @@ func registerCreateRefs(connectionName string, t createRefTargets) *createRefs {
 	if t.VPCName != "" {
 		vpcSPLock.RLock(connectionName, t.VPCName)
 		r.add(inUseVPC, t.VPCName)
-		for _, sn := range uniqueNames(t.SubnetNames) {
+		subnetNames := t.SubnetNames
+		if t.AllVPCSubnets {
+			// listed under the VPC RLock, so no AddSubnet/RemoveSubnet of this VPC runs in between
+			subnetNames = append(subnetNames, listVPCSubnetNames(connectionName, t.VPCName)...)
+		}
+		for _, sn := range uniqueNames(subnetNames) {
 			r.add(inUseSubnet, subnetRefName(t.VPCName, sn))
 		}
 		vpcSPLock.RUnlock(connectionName, t.VPCName)
@@ -151,6 +161,20 @@ func registerCreateRefs(connectionName string, t createRefTargets) *createRefs {
 		rLockAdd(keySPLock, connectionName, func() { r.add(inUseKey, key) }, key)
 	}
 	return r
+}
+
+// listVPCSubnetNames returns the names of the Subnets of the VPC in the metadb (nil on an error).
+func listVPCSubnetNames(connectionName, vpcName string) []string {
+	var subnetIIDInfoList []*SubnetIIDInfo
+	if err := infostore.ListByConditions(&subnetIIDInfoList, CONNECTION_NAME_COLUMN, connectionName, OWNER_VPC_NAME_COLUMN, vpcName); err != nil {
+		cblog.Error(err)
+		return nil
+	}
+	names := make([]string, 0, len(subnetIIDInfoList))
+	for _, info := range subnetIIDInfoList {
+		names = append(names, info.NameId)
+	}
+	return names
 }
 
 // uniqueNames returns the non-empty names without duplicates, in their first order.

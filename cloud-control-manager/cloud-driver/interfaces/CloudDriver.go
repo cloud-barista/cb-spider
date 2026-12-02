@@ -54,6 +54,11 @@ type DriverCapabilityInfo struct {
 	EMULATED_VPC bool // support: true, do not support: false
 	SINGLE_VPC   bool // support: true, do not support: false
 
+	// RDBMS_VPC_SCOPED: true if an RDBMS attaches to the whole VPC (network), so the CSP may
+	// allocate its IP from any Subnet of the VPC, not only the requested ones (e.g., OpenStack Trove).
+	// The runtime then treats every Subnet of the VPC as in use while the RDBMS is being created.
+	RDBMS_VPC_SCOPED bool
+
 	// reserved for future use
 	// VNicHandler     bool // support: true, do not support: false
 	// PublicIPHandler bool // support: true, do not support: false

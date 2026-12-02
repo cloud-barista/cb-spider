@@ -67,6 +67,8 @@ func (OpenStackDriver) GetDriverCapability() idrv.DriverCapabilityInfo {
 	drvCapabilityInfo.RDBMSMySQLHandler = true
 	drvCapabilityInfo.RDBMSMariaDBHandler = true
 	drvCapabilityInfo.RDBMSPostgreSQLHandler = false // implemented but not yet validated
+	// Trove attaches an instance to a network (VPC), not to Subnets: Neutron may allocate its IP from any Subnet.
+	drvCapabilityInfo.RDBMS_VPC_SCOPED = true
 	drvCapabilityInfo.PublicIPHandler = true
 	drvCapabilityInfo.NICHandler = true
 	drvCapabilityInfo.DNSHandler = true
