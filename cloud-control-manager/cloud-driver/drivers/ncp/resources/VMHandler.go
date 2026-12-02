@@ -1277,6 +1277,7 @@ func (vmHandler *NcpVpcVMHandler) createLinuxInitScript(imageIID irs.IID, keyPai
 	// WinTypeOS string = "WND" // WND (WINDOWS)
 	createInitReq := vserver.CreateInitScriptRequest{
 		RegionCode:        ncloud.String(vmHandler.RegionInfo.Region),
+		InitScriptName:    ncloud.String(newInitScriptName()),
 		InitScriptContent: ncloud.String(cmdString),
 		OsTypeCode:        ncloud.String(LnxTypeOs),
 	}
@@ -1329,6 +1330,7 @@ func (vmHandler *NcpVpcVMHandler) createWinInitScript(passWord string) (*string,
 	// WinTypeOS string = "WND" // WND (WINDOWS)
 	createInitReq := vserver.CreateInitScriptRequest{
 		RegionCode:        ncloud.String(vmHandler.RegionInfo.Region),
+		InitScriptName:    ncloud.String(newInitScriptName()),
 		InitScriptContent: ncloud.String(cmdString),
 		OsTypeCode:        ncloud.String(WinTypeOS),
 	}

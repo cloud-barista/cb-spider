@@ -11,10 +11,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
-	// "strconv"
 	"math/rand"
 
 	cblog "github.com/cloud-barista/cb-log"
@@ -129,6 +130,13 @@ func randSeq(n int) string {
 		b[i] = letters[rand.Intn(len(letters))]
 	}
 	return string(b)
+}
+
+// newInitScriptName returns a unique init script name. Without a name, NCP generates one that
+// collides when VMs are created concurrently ("The name of the InitScript that is already in use").
+// NCP rule: 3~30 chars of lowercase letters, digits and '-', starting with a letter.
+func newInitScriptName() string {
+	return "spider-init-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "-" + strings.ToLower(randSeq(4))
 }
 
 func convertTimeFormat(inputTime string) (time.Time, error) {

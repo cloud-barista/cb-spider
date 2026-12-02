@@ -2,6 +2,7 @@ package resources
 
 import (
 	"errors"
+	"fmt"
 	"time"
 	"strconv"
 
@@ -54,6 +55,9 @@ func DescribeDisksByDiskID(client *cbs.Client, diskIID irs.IID) (cbs.Disk, error
 		return cbs.Disk{}, err
 	}
 
+	if len(diskList) == 0 {
+		return cbs.Disk{}, fmt.Errorf("disk %s not found", diskIID.SystemId)
+	}
 	if len(diskList) != 1 {
 		return cbs.Disk{}, errors.New("search failed")
 	}
@@ -183,6 +187,9 @@ func DescribeImagesByID(client *cvm.Client, myImageIID irs.IID, imageTypes []str
 		return cvm.Image{}, err
 	}
 
+	if len(myImageList) == 0 {
+		return cvm.Image{}, fmt.Errorf("image %s not found", myImageIID.SystemId)
+	}
 	if len(myImageList) != 1 {
 		return cvm.Image{}, errors.New("search failed")
 	}
@@ -220,6 +227,9 @@ func DescribeSnapshotByID(client *cbs.Client, snapshotIID irs.IID) (cbs.Snapshot
 		return cbs.Snapshot{}, err
 	}
 
+	if len(response.Response.SnapshotSet) == 0 {
+		return cbs.Snapshot{}, fmt.Errorf("snapshot %s not found", snapshotIID.SystemId)
+	}
 	if len(response.Response.SnapshotSet) != 1 {
 		return cbs.Snapshot{}, errors.New("search failed")
 	}

@@ -794,6 +794,15 @@ func (handler *IbmRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) {
 			calllogger.Info(call.String(hiscallInfo))
 			return true, nil
 		}
+		// A delete on an instance that is already pending reclamation (e.g., the previous
+		// delete timed out while waiting, then the CSP finished it) is rejected with a non-410
+		// error. Check the current state: if it is already removed, the deletion is done.
+		if handler.isResourceInstanceRemoved(rdbmsIID.SystemId) {
+			cblogger.Warnf("[IBM] DeleteRDBMS: instance %s(%s) is already removed or pending reclamation; treating as deleted (delete error: %v)",
+				rdbmsIID.NameId, rdbmsIID.SystemId, err)
+			calllogger.Info(call.String(hiscallInfo))
+			return true, nil
+		}
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -811,6 +820,16 @@ func (handler *IbmRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) {
 	calllogger.Info(call.String(hiscallInfo))
 
 	return true, nil
+}
+
+// isResourceInstanceRemoved reports whether the resource instance is gone (404/410) or in a
+// removed state ("removed" / "pending_reclamation").
+func (handler *IbmRDBMSHandler) isResourceInstanceRemoved(instanceId string) bool {
+	result, resp, err := handler.ResourceController.GetResourceInstance(&resourcecontrollerv2.GetResourceInstanceOptions{ID: &instanceId})
+	if err != nil {
+		return resp != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone)
+	}
+	return result != nil && result.State != nil && isIBMInstanceRemovedState(*result.State)
 }
 
 // waitForResourceInstanceRemoved polls until the resource instance is gone (404/410) or in a

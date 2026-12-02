@@ -19877,6 +19877,10 @@ const docTemplate = `{
                     "description": "support: true, do not support: false",
                     "type": "boolean"
                 },
+                "rdbms_VPC_SCOPED": {
+                    "description": "RDBMS_VPC_SCOPED: true if an RDBMS attaches to the whole VPC (network), so the CSP may\nallocate its IP from any Subnet of the VPC, not only the requested ones (e.g., OpenStack Trove).\nThe runtime then treats every Subnet of the VPC as in use while the RDBMS is being created.",
+                    "type": "boolean"
+                },
                 "rdbmshandler": {
                     "description": "support: true, do not support: false",
                     "type": "boolean"

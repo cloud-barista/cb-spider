@@ -109,7 +109,36 @@ func (h *TencentNICHandler) CreateNIC(nicReqInfo irs.NICReqInfo) (irs.NICInfo, e
 		return irs.NICInfo{}, fmt.Errorf("CreateNIC: empty response from Tencent API")
 	}
 
-	return h.toNICInfo(resp.Response.NetworkInterface), nil
+	// The new NIC starts in PENDING; a Delete/Attach in that state is rejected with
+	// UnsupportedOperation, so return only after it becomes AVAILABLE.
+	created := resp.Response.NetworkInterface
+	if created.NetworkInterfaceId != nil {
+		if nic := h.waitNICAvailable(*created.NetworkInterfaceId, 60*time.Second); nic != nil {
+			created = nic
+		}
+	}
+
+	return h.toNICInfo(created), nil
+}
+
+// waitNICAvailable polls until the NIC state is AVAILABLE and returns it. On a timeout or a
+// lookup error it returns nil (the NIC exists, so the caller still returns the created one).
+func (h *TencentNICHandler) waitNICAvailable(nicId string, timeout time.Duration) *tencentvpc.NetworkInterface {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		req := tencentvpc.NewDescribeNetworkInterfacesRequest()
+		req.NetworkInterfaceIds = []*string{common.StringPtr(nicId)}
+		resp, err := h.VPCClient.DescribeNetworkInterfaces(req)
+		if err == nil && len(resp.Response.NetworkInterfaceSet) > 0 {
+			nic := resp.Response.NetworkInterfaceSet[0]
+			if nic.State != nil && *nic.State == "AVAILABLE" {
+				return nic
+			}
+		}
+		time.Sleep(2 * time.Second)
+	}
+	cblogger.Warnf("CreateNIC: NIC %s did not become AVAILABLE within %v", nicId, timeout)
+	return nil
 }
 
 // ListNIC returns all NICs in the region.
