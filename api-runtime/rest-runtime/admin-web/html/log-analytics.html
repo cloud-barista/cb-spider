@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CB-Spider Log Analytics</title>
+<link rel="icon" type="image/png" href="/spider/adminweb/images/logo.png">
+<style>
+    /* ---- tokens (chart chrome & ink, categorical slots, status) ---- */
+    :root {
+        --surface-1: #fcfcfb;
+        --page: #f9f9f7;
+        --ink-1: #0b0b0b;
+        --ink-2: #52514e;
+        --ink-3: #898781;
+        --grid: #e1e0d9;
+        --axis: #c3c2b7;
+        --ring: rgba(11, 11, 11, 0.10);
+        --wash: #f0efec;
+        --accent: #2a78d6;
+        --critical: #d03b3b;
+        --warning: #fab219;
+        --good: #0ca30c;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0; padding: 8px 12px 40px;
+        font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+        font-size: 12px; color: var(--ink-1); background: var(--page);
+    }
+    h1 { font-size: 16px; margin: 0; }
+    h2 { font-size: 13px; margin: 0 0 2px; }
+    .sub { color: var(--ink-2); font-size: 11px; }
+    .muted { color: var(--ink-3); }
+
+    /* ---- header & filters ---- */
+    .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .filters {
+        position: sticky; top: 0; z-index: 5; background: var(--page);
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+        padding: 6px 0 8px; border-bottom: 1px solid var(--grid); margin-bottom: 10px;
+    }
+    .fgroup { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .flabel { font-weight: 600; color: var(--ink-2); margin-right: 2px; }
+    .seg button, .chip, .btn {
+        font: inherit; font-size: 11px; border: 1px solid var(--axis); background: var(--surface-1);
+        color: var(--ink-1); padding: 3px 8px; cursor: pointer;
+    }
+    .seg { display: inline-flex; }
+    .seg button { border-radius: 0; margin-left: -1px; }
+    .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+    .seg button:last-child { border-radius: 0 6px 6px 0; }
+    .seg button.on { background: var(--ink-1); color: #fff; border-color: var(--ink-1); }
+    .chip { border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; }
+    .chip.on { border-color: var(--ink-1); box-shadow: inset 0 0 0 1px var(--ink-1); font-weight: 600; }
+    .chip.off { color: var(--ink-3); }
+    .btn { border-radius: 6px; }
+    .btn:hover, .chip:hover, .seg button:hover:not(.on) { background: var(--wash); }
+    input[type=datetime-local] { font: inherit; font-size: 11px; padding: 2px 4px; border: 1px solid var(--axis); border-radius: 4px; }
+    .rtype-box { display: none; flex-wrap: wrap; gap: 4px; width: 100%; }
+    .rtype-box.open { display: flex; }
+
+    /* ---- layout ---- */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .kpi { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; }
+    .kpi .k { color: var(--ink-2); font-size: 11px; }
+    .kpi .v { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi .d { color: var(--ink-2); font-size: 11px; margin-top: 2px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .card { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; min-width: 0; }
+    .grid2 .card { margin-bottom: 0; }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .note { color: var(--ink-2); font-size: 11px; margin: 2px 0 6px; }
+    .note b { color: var(--ink-1); }
+    .section-title { font-size: 14px; font-weight: 700; margin: 16px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--ink-1); }
+    svg { display: block; overflow: visible; }
+    svg text { font-family: inherit; }
+    .axis-text { fill: var(--ink-3); font-size: 10px; }
+    .lbl-text { fill: var(--ink-2); font-size: 11px; }
+    .val-text { fill: var(--ink-1); font-size: 10px; font-variant-numeric: tabular-nums; }
+
+    /* ---- legend ---- */
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 6px; color: var(--ink-2); font-size: 11px; }
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+
+    /* ---- tables ---- */
+    .tbl-wrap { overflow: auto; max-height: 420px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    td:last-child { white-space: nowrap; }
+    th, td { padding: 4px 6px; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: middle; }
+    th { position: sticky; top: 0; background: var(--surface-1); color: var(--ink-2); font-weight: 600; font-size: 11px; cursor: pointer; white-space: nowrap; border-bottom: 1px solid var(--axis); }
+    th.num, td.num { text-align: right; }
+    tr:hover td { background: var(--wash); }
+    .msg { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cat { display: inline-block; padding: 1px 6px; border-radius: 8px; background: var(--wash); color: var(--ink-2); font-size: 10px; white-space: nowrap; }
+    .bar-cell { display: flex; align-items: center; gap: 6px; }
+    .bar-cell .b { height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); min-width: 1px; }
+    .rate { font-weight: 600; }
+    .rate.hi { color: var(--critical); }
+    .rate.hi::before { content: "▲ "; font-size: 9px; }
+
+    /* ---- tooltip & states ---- */
+    #tip {
+        position: fixed; z-index: 50; pointer-events: none; display: none; max-width: 420px;
+        background: var(--surface-1); border: 1px solid var(--ring); border-radius: 6px;
+        box-shadow: 0 4px 16px rgba(0,0,0,.15); padding: 6px 8px; font-size: 11px; line-height: 1.45; white-space: pre-line;
+    }
+    #tip b { font-weight: 700; }
+    .hit { fill: transparent; }
+    .hit:hover { fill: rgba(11,11,11,0.05); }
+    [data-tip] { cursor: default; }
+    .loading { position: fixed; top: 8px; right: 14px; z-index: 60; background: var(--ink-1); color: #fff; border-radius: 12px; padding: 3px 10px; font-size: 11px; display: none; }
+    .empty { color: var(--ink-3); padding: 24px; text-align: center; }
+    .err-box { color: var(--critical); padding: 10px; }
+    .src-note { color: var(--ink-3); font-size: 10px; margin-top: 4px; }
+    details summary { cursor: pointer; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<div id="loading" class="loading">Analyzing logs…</div>
+
+<div class="head">
+    <h1>Multi-Cloud Log Analytics</h1>
+    <span class="sub">CSP API calls, latency and errors from the Call-Log &amp; Spider Log</span>
+</div>
+<div class="sub" id="srcInfo" style="margin:-2px 0 4px"></div>
+
+<div class="filters">
+    <div class="fgroup">
+        <span class="flabel">Range</span>
+        <div class="seg" id="rangeSeg">
+            <button data-r="all" class="on">All</button>
+            <button data-r="30d">Last 30d</button>
+            <button data-r="7d">Last 7d</button>
+            <button data-r="24h">Last 24h</button>
+            <button data-r="1h">Last 1h</button>
+        </div>
+        <span class="muted" title="Relative ranges count back from the latest log record">(from latest log)</span>
+    </div>
+    <div class="fgroup">
+        <span class="flabel">From</span><input type="datetime-local" id="fromIn" step="1">
+        <span class="flabel">To</span><input type="datetime-local" id="toIn" step="1">
+        <button class="btn" id="applyTime">Apply</button>
+    </div>
+    <div class="fgroup" id="cspChips"><span class="flabel">CSP</span></div>
+    <div class="fgroup">
+        <button class="btn" id="rtypeToggle">Resource type: All ▾</button>
+        <button class="btn" id="refreshBtn" title="Re-read the log files">↻ Refresh</button>
+    </div>
+    <div class="rtype-box" id="rtypeBox"></div>
+</div>
+
+<div id="content"><div class="empty">Loading…</div></div>
+
+<script>
+'use strict';
+// ======================================================================
+// Palette: fixed categorical order (validated reference palette, light mode).
+// A CSP keeps its color whatever the filter: colors follow the CSP order of all data.
+// CSPs past the 8th reuse a slot hue with a diagonal hatch (composite encoding).
+// ======================================================================
+const SLOTS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+const OP_ORDER = ['Create', 'Read', 'Update', 'Delete', 'Other'];
+const OP_COLOR = { Create: SLOTS[0], Read: '#c3c2b7', Update: SLOTS[3], Delete: SLOTS[1], Other: '#898781' };
+const SEQ_BLUE = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b'];
+const SEQ_ORANGE = ['#fde3d6', '#f8c0a4', '#f39a73', '#eb6834', '#c9501f', '#9c3d16', '#6e2a0e'];
+const STATUS = { critical: '#d03b3b', warning: '#fab219', good: '#0ca30c' };
+
+let allCSPs = [], allRTypes = [], data = null;
+const state = { range: 'all', from: '', to: '', csps: new Set(), rtypes: new Set() };
+
+function cspIndex(csp) { const i = allCSPs.indexOf(csp); return i < 0 ? allCSPs.length : i; }
+function cspColor(csp) { return SLOTS[cspIndex(csp) % SLOTS.length]; }
+function cspHatched(csp) { return cspIndex(csp) >= SLOTS.length; }
+// SVG fill for a CSP (pattern url for hatched CSPs)
+function cspFill(csp) { return cspHatched(csp) ? `url(#hatch${cspIndex(csp) % SLOTS.length})` : cspColor(csp); }
+// CSS background for a legend swatch
+function cspSwatchCss(csp) {
+    const c = cspColor(csp);
+    return cspHatched(csp)
+        ? `background: repeating-linear-gradient(45deg, ${c} 0 2px, #fcfcfb 2px 4px); box-shadow: inset 0 0 0 1px ${c};`
+        : `background:${c};`;
+}
+function svgDefs() {
+    return `<defs>${SLOTS.map((c, i) => `<pattern id="hatch${i}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="5" height="5" fill="#fcfcfb"/><rect width="2.5" height="5" fill="${c}"/></pattern>`).join('')}</defs>`;
+}
+
+// ======================================================================
+// Formatting helpers
+// ======================================================================
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtN = n => (n ?? 0).toLocaleString('en-US');
+const fmtK = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
+const fmtPct = r => r === 0 ? '0%' : r < 0.001 ? '<0.1%' : (r * 100).toFixed(r < 0.1 ? 1 : 0) + '%';
+function fmtSec(s) {
+    if (s == null) return '-';
+    if (s < 0.001) return (s * 1000).toFixed(2) + ' ms';
+    if (s < 1) return Math.round(s * 1000) + ' ms';
+    if (s < 60) return s.toFixed(s < 10 ? 2 : 1) + ' s';
+    return (s / 60).toFixed(1) + ' min';
+}
+function niceMax(v) {
+    if (v <= 0) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (v <= m * p) return m * p;
+    return 10 * p;
+}
+const rateClass = r => r >= 0.05 ? 'rate hi' : 'rate';
+const legendHtml = items => `<div class="legend">${items.map(it =>
+    `<span><i class="sw" style="${it.css || 'background:' + it.color}"></i>${esc(it.label)}</span>`).join('')}</div>`;
+const cspLegend = csps => legendHtml(csps.map(c => ({ label: c, css: cspSwatchCss(c) })));
+const cspDot = c => `<i class="sw" style="${cspSwatchCss(c)}"></i>`;
+
+// ======================================================================
+// Tooltip: any element with data-tip (text, \n for new lines; first line bold)
+// ======================================================================
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', e => {
+    const el = e.target.closest && e.target.closest('[data-tip]');
+    if (!el) { tip.style.display = 'none'; return; }
+    const lines = el.getAttribute('data-tip').split('\n');
+    tip.innerHTML = `<b>${esc(lines[0])}</b>` + (lines.length > 1 ? '\n' + esc(lines.slice(1).join('\n')) : '');
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = e.clientX + 14, y = e.clientY + 14;
+    if (x + w > window.innerWidth - 4) x = e.clientX - w - 14;
+    if (y + h > window.innerHeight - 4) y = e.clientY - h - 14;
+    tip.style.left = Math.max(4, x) + 'px';
+    tip.style.top = Math.max(4, y) + 'px';
+});
+document.addEventListener('mouseleave', () => tip.style.display = 'none');
+
+// ======================================================================
+// Charts (plain SVG)
+// ======================================================================
+
+// Stacked columns over time. series: [{key, values[], fill, label}]
+function stackedColumns(el, labels, series, opt = {}) {
+    const W = Math.max(el.clientWidth, 320), H = opt.height || 200;
+    const m = { l: 44, r: 8, t: 8, b: 22 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b, n = labels.length;
+    const totals = labels.map((_, i) => series.reduce((s, se) => s + se.values[i], 0));
+    const max = niceMax(Math.max(1, ...totals));
+    const bw = iw / n, gap = bw > 6 ? Math.min(2, bw * 0.2) : 0;
+    let s = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(opt.aria || '')}">${svgDefs()}`;
+    for (let k = 0; k <= 4; k++) {
+        const v = max * k / 4, y = m.t + ih - ih * k / 4;
+        s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="${k ? 'var(--grid)' : 'var(--axis)'}"/>`;
+        s += `<text class="axis-text" x="${m.l - 4}" y="${y + 3}" text-anchor="end">${fmtK(v)}</text>`;
+    }
+    const tickEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 90))));
+    for (let i = 0; i < n; i++) {
+        const x = m.l + i * bw;
+        let y = m.t + ih;
+        const segs = series.filter(se => se.values[i] > 0);
+        segs.forEach((se, j) => {
+            const h = se.values[i] / max * ih;
+            y -= h;
+            const top = j === segs.length - 1;
+            const hh = Math.max(0, h - (top ? 0 : (h > 3 ? 1 : 0)));
+            s += top && hh > 4 && bw - gap > 4
+                ? `<path d="${roundTopRect(x + gap / 2, y, bw - gap, hh, Math.min(3, (bw - gap) / 2))}" fill="${se.fill}"/>`
+                : `<rect x="${x + gap / 2}" y="${y + (top ? 0 : 1)}" width="${Math.max(0.5, bw - gap)}" height="${hh}" fill="${se.fill}"/>`;
+        });
+        if (i % tickEvery === 0) {
+            const lb = opt.bucket === 'hour' ? labels[i].slice(5) : labels[i].slice(5);
+            s += `<text class="axis-text" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${esc(lb)}</text>`;
+        }
+        const tipLines = [labels[i] + (opt.bucket === 'week' ? ' (week)' : ''), `Total: ${fmtN(totals[i])}`]
+            .concat(series.filter(se => se.values[i] > 0).sort((a, b) => b.values[i] - a.values[i]).map(se => `${se.label}: ${fmtN(se.values[i])}`));
+        s += `<rect class="hit" x="${x}" y="${m.t}" width="${bw}" height="${ih}" data-tip="${esc(tipLines.join('\n'))}"/>`;
+    }
+    el.innerHTML = s + '</svg>';
+}
+// label ink on a filled mark: dark ink on light fills, white otherwise
+function inkOn(hex) {
+    const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return '#0b0b0b';
+    const n = parseInt(m[1], 16), lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const L = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+    return L > 0.33 ? '#0b0b0b' : '#fff';
+}
+// shorten a label to fit a width (approx. 6px per char at 11px)
+function fitText(t, px) {
+    const n = Math.max(4, Math.floor(px / 6));
+    return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+function roundTopRect(x, y, w, h, r) {
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+function roundRightRect(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+}
+
+// Horizontal bars. rows: [{label, value, fill, tip, right}]
+function hBars(el, rows, opt = {}) {
+    if (!rows.length) { el.innerHTML = '<div class="empty">No data</div>'; return; }
+    const W = Math.max(el.clientWidth, 300), rowH = opt.rowH || 20;
+    const lw = opt.labelW || 110, rw = opt.rightW || 60;
+    const H = rows.length * rowH + 4, iw = W - lw - rw - 56; // room for the value label
+    const max = opt.max || Math.max(...rows.map(r => r.value), 1);
+    let s = `<svg width="${W}" height="${H}">${svgDefs()}`;
+    rows.forEach((r, i) => {
+        const y = i * rowH + 2, w = Math.max(r.value > 0 ? 1 : 0, r.value / max * iw);
+        s += `<text class="lbl-text" x="${lw - 6}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(fitText(r.label, lw - 8))}</text>`;
+        s += `<path d="${roundRightRect(lw, y + 4, w, rowH - 8, 4)}" fill="${r.fill || 'var(--accent)'}"/>`;
+        s += `<text class="val-text" x="${lw + w + 4}" y="${y + rowH / 2 + 4}">${esc(r.valueLabel ?? fmtN(r.value))}</text>`;
+        if (r.right) s += `<text class="lbl-text" x="${W - 2}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(r.right)}</text>`;
+        s += `<rect class="hit" x="0" y="${y}" width="${W}" height="${rowH}" data-tip="${esc(r.tip || r.label + ': ' + fmtN(r.value))}"/>`;
+    });
+    el.innerHTML = s + '</svg>';
+}
+
+// 100% stacked horizontal bars. rows: [{label, parts:{key:value}, tip(key)}], keys order, colors
+function hStack100(el, rows, keys, colorOf, tipOf) {
+    const W = Math.max(el.clientWidth, 300), rowH = 22, lw = 90, rw = 56;
+    const H = rows.length * rowH + 4, iw = W - lw - rw;
+    let s = `<svg width="${W}" height="${H}">`;
+    rows.forEach((r, i) => {
+        const y = i * rowH + 2, total = keys.reduce((a, k) => a + (r.parts[k] || 0), 0);
+        s += `<text class="lbl-text" x="${lw - 6}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(r.label)}</text>`;
+        let x = lw;
+        keys.forEach(k => {
+            const v = r.parts[k] || 0;
+            if (!v) return;
+            const w = v / total * iw;
+            s += `<rect x="${x}" y="${y + 4}" width="${Math.max(0.5, w - 2)}" height="${rowH - 8}" fill="${colorOf(k)}" data-tip="${esc(tipOf(r, k, v, total))}"/>`;
+            if (w > 34) s += `<text x="${x + 4}" y="${y + rowH / 2 + 4}" font-size="10" fill="${inkOn(colorOf(k))}" pointer-events="none">${fmtPct(v / total)}</text>`;
+            x += w;
+        });
+        s += `<text class="val-text" x="${W - 2}" y="${y + rowH / 2 + 4}" text-anchor="end">${fmtK(total)}</text>`;
+    });
+    el.innerHTML = s + '</svg>';
+}
+
+// Latency box plot per row on a log scale: whiskers p5–p95, box p25–p75, median tick.
+function boxPlot(el, rows) {
+    const W = Math.max(el.clientWidth, 320), rowH = 22, lw = 90, rw = 64;
+    const H = rows.length * rowH + 28, iw = W - lw - rw;
+    const lo = 0.01, hi = Math.max(10, niceMax(Math.max(...rows.map(r => r.lat.p95))));
+    const lx = v => lw + (Math.log10(Math.max(lo, Math.min(hi, v))) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * iw;
+    let s = `<svg width="${W}" height="${H}">${svgDefs()}`;
+    for (let t = lo; t <= hi * 1.001; t *= 10) {
+        const x = lx(t);
+        s += `<line x1="${x}" x2="${x}" y1="0" y2="${H - 22}" stroke="var(--grid)"/>`;
+        s += `<text class="axis-text" x="${x}" y="${H - 8}" text-anchor="middle">${fmtSec(t)}</text>`;
+    }
+    rows.forEach((r, i) => {
+        const y = i * rowH + 2, cy = y + rowH / 2, L = r.lat, f = cspFill(r.csp), c = cspColor(r.csp);
+        s += `<text class="lbl-text" x="${lw - 6}" y="${cy + 4}" text-anchor="end">${esc(r.csp)}</text>`;
+        s += `<line x1="${lx(L.p5)}" x2="${lx(L.p95)}" y1="${cy}" y2="${cy}" stroke="${c}" stroke-width="2"/>`;
+        s += `<rect x="${lx(L.p25)}" y="${cy - 6}" width="${Math.max(2, lx(L.p75) - lx(L.p25))}" height="12" rx="3" fill="${f}" stroke="${c}"/>`;
+        s += `<line x1="${lx(L.p50)}" x2="${lx(L.p50)}" y1="${cy - 8}" y2="${cy + 8}" stroke="#0b0b0b" stroke-width="2"/>`;
+        s += `<text class="val-text" x="${W - 2}" y="${cy + 4}" text-anchor="end">${fmtSec(L.p50)}</text>`;
+        s += `<rect class="hit" x="0" y="${y}" width="${W}" height="${rowH}" data-tip="${esc(`${r.csp} API latency (${fmtN(r.calls)} calls)\np5: ${fmtSec(L.p5)}   p25: ${fmtSec(L.p25)}\nmedian: ${fmtSec(L.p50)}   avg: ${fmtSec(L.avg)}\np75: ${fmtSec(L.p75)}   p95: ${fmtSec(L.p95)}\np99: ${fmtSec(L.p99)}   max: ${fmtSec(L.max)}`)}"/>`;
+    });
+    el.innerHTML = s + '</svg>';
+}
+
+// Heatmap rows × cols. cell(r,c) -> {value, text, tip} | null; color by bins of a sequential ramp.
+function heatmap(el, rowKeys, colKeys, cell, ramp, scale) {
+    const W = Math.max(el.clientWidth, 320), lw = 90, th = 96, rowH = 24, padR = 50; // room for rotated labels
+    const cw = Math.max(36, (W - lw - padR) / Math.max(1, colKeys.length));
+    const H = th + rowKeys.length * rowH;
+    const vals = [];
+    rowKeys.forEach(r => colKeys.forEach(c => { const v = cell(r, c); if (v) vals.push(v.value); }));
+    const max = Math.max(...vals, 1e-9), min = Math.min(...vals, 0);
+    const norm = v => scale === 'log' ? Math.log10(1 + v) / Math.log10(1 + max) : (v - Math.min(0, min)) / (max - Math.min(0, min) || 1);
+    let s = `<svg width="${lw + cw * colKeys.length + padR}" height="${H}">`;
+    colKeys.forEach((c, j) => {
+        const x = lw + j * cw + cw / 2;
+        s += `<text class="lbl-text" font-size="10" transform="translate(${x + 3},${th - 6}) rotate(-45)">${esc(c)}</text>`;
+    });
+    rowKeys.forEach((r, i) => {
+        const y = th + i * rowH;
+        s += `<text class="lbl-text" x="${lw - 6}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(r)}</text>`;
+        colKeys.forEach((c, j) => {
+            const x = lw + j * cw, v = cell(r, c);
+            if (!v) {
+                s += `<rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${rowH - 2}" rx="3" fill="var(--wash)" data-tip="${esc(r + ' · ' + c + '\nno calls')}"/>`;
+                return;
+            }
+            const bin = Math.min(ramp.length - 1, Math.floor(norm(v.value) * ramp.length));
+            const fill = ramp[bin];
+            s += `<rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${rowH - 2}" rx="3" fill="${fill}" data-tip="${esc(v.tip)}"/>`;
+            s += `<text x="${x + cw / 2}" y="${y + rowH / 2 + 4}" text-anchor="middle" font-size="10" fill="${inkOn(fill)}" pointer-events="none">${esc(v.text)}</text>`;
+        });
+    });
+    el.innerHTML = s + '</svg>';
+}
+function rampLegend(ramp, lo, hi) {
+    return `<div class="legend"><span>${esc(lo)}</span><span>${ramp.map(c => `<i class="sw" style="background:${c};border-radius:0"></i>`).join('')}</span><span>${esc(hi)}</span></div>`;
+}
+
+// Sortable table. cols: [{key, label, num, render(row), sort(row)}]
+function table(el, rows, cols, opt = {}) {
+    let sortKey = opt.sortKey, sortDir = -1;
+    function draw() {
+        const col = cols.find(c => c.key === sortKey);
+        const sorted = col ? rows.slice().sort((a, b) => {
+            const va = col.sort ? col.sort(a) : a[col.key], vb = col.sort ? col.sort(b) : b[col.key];
+            return (va > vb ? 1 : va < vb ? -1 : 0) * sortDir;
+        }) : rows;
+        el.innerHTML = `<div class="tbl-wrap" style="max-height:${opt.maxH || 420}px"><table><thead><tr>${cols.map(c =>
+            `<th class="${c.num ? 'num' : ''}" data-k="${c.key}">${esc(c.label)}${c.key === sortKey ? (sortDir < 0 ? ' ▼' : ' ▲') : ''}</th>`).join('')}</tr></thead><tbody>${
+            sorted.length ? sorted.map(r => `<tr>${cols.map(c => `<td class="${c.num ? 'num' : ''}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`).join('')
+                : `<tr><td colspan="${cols.length}" class="empty">No data</td></tr>`}</tbody></table></div>`;
+        el.querySelectorAll('th').forEach(th => th.onclick = () => {
+            const k = th.dataset.k;
+            if (k === sortKey) sortDir = -sortDir; else { sortKey = k; sortDir = -1; }
+            draw();
+        });
+    }
+    draw();
+}
+function inlineBar(v, max, color, label) {
+    const w = max > 0 ? Math.max(1, v / max * 80) : 0;
+    return `<div class="bar-cell"><div class="b" style="width:${w}px;background:${color || 'var(--accent)'}"></div><span>${esc(label ?? fmtN(v))}</span></div>`;
+}
+
+// ======================================================================
+// Filters
+// ======================================================================
+function toLocalInput(s) { return s ? s.replace(' ', 'T') : ''; }
+
+function buildFilterControls() {
+    const box = document.getElementById('cspChips');
+    box.querySelectorAll('.chip').forEach(c => c.remove());
+    const all = document.createElement('button');
+    all.className = 'chip' + (state.csps.size === 0 ? ' on' : '');
+    all.textContent = 'All';
+    all.onclick = () => { state.csps.clear(); load(); };
+    box.appendChild(all);
+    allCSPs.forEach(c => {
+        const b = document.createElement('button');
+        const on = state.csps.has(c);
+        b.className = 'chip' + (on ? ' on' : (state.csps.size ? ' off' : ''));
+        b.innerHTML = `${cspDot(c)}${esc(c)}`;
+        b.title = 'Click to filter by this CSP (multi-select)';
+        b.onclick = () => { on ? state.csps.delete(c) : state.csps.add(c); load(); };
+        box.appendChild(b);
+    });
+
+    const rbox = document.getElementById('rtypeBox');
+    rbox.innerHTML = '';
+    const rall = document.createElement('button');
+    rall.className = 'chip' + (state.rtypes.size === 0 ? ' on' : '');
+    rall.textContent = 'All';
+    rall.onclick = () => { state.rtypes.clear(); load(); };
+    rbox.appendChild(rall);
+    allRTypes.forEach(t => {
+        const b = document.createElement('button');
+        const on = state.rtypes.has(t);
+        b.className = 'chip' + (on ? ' on' : (state.rtypes.size ? ' off' : ''));
+        b.textContent = t;
+        b.onclick = () => { on ? state.rtypes.delete(t) : state.rtypes.add(t); load(); };
+        rbox.appendChild(b);
+    });
+    document.getElementById('rtypeToggle').textContent =
+        'Resource type: ' + (state.rtypes.size ? [...state.rtypes].join(', ') : 'All') + ' ▾';
+}
+
+document.getElementById('rtypeToggle').onclick = () => document.getElementById('rtypeBox').classList.toggle('open');
+document.querySelectorAll('#rangeSeg button').forEach(b => b.onclick = () => {
+    state.range = b.dataset.r; state.from = ''; state.to = '';
+    load();
+});
+document.getElementById('applyTime').onclick = () => {
+    state.from = document.getElementById('fromIn').value;
+    state.to = document.getElementById('toIn').value;
+    state.range = '';
+    load();
+};
+document.getElementById('refreshBtn').onclick = () => load();
+
+// ======================================================================
+// Load & render
+// ======================================================================
+let loadSeq = 0;
+async function load() {
+    const seq = ++loadSeq;
+    const q = new URLSearchParams();
+    if (state.range) q.set('range', state.range);
+    if (state.from) q.set('from', state.from);
+    if (state.to) q.set('to', state.to);
+    if (state.csps.size) q.set('csp', [...state.csps].join(','));
+    if (state.rtypes.size) q.set('rtype', [...state.rtypes].join(','));
+    document.getElementById('loading').style.display = 'block';
+    try {
+        const res = await fetch('/spider/adminweb/loganalytics/data?' + q.toString(), { credentials: 'same-origin' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const d = await res.json();
+        if (seq !== loadSeq) return;
+        data = d;
+        allCSPs = d.meta.allCSPs || [];
+        allRTypes = d.meta.allRTypes || [];
+        render();
+    } catch (e) {
+        document.getElementById('content').innerHTML = `<div class="card err-box">Failed to load log analytics: ${esc(e.message)}</div>`;
+    } finally {
+        if (seq === loadSeq) document.getElementById('loading').style.display = 'none';
+    }
+}
+
+function render() {
+    const d = data, k = d.kpi;
+    buildFilterControls();
+    document.querySelectorAll('#rangeSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === state.range));
+    document.getElementById('fromIn').value = toLocalInput(d.meta.from);
+    document.getElementById('toIn').value = toLocalInput(d.meta.to);
+    const nCall = (d.meta.callLogFiles || []).reduce((a, f) => a + f.records, 0);
+    const nCb = (d.meta.cbLogFiles || []).reduce((a, f) => a + f.records, 0);
+    document.getElementById('srcInfo').textContent =
+        `Call-Log ${(d.meta.callLogFiles || []).length} files (${fmtN(nCall)} calls) · Spider Log ${(d.meta.cbLogFiles || []).length} files (${fmtN(nCb)} records) · data ${d.meta.dataMin || '-'} ~ ${d.meta.dataMax || '-'} · analyzed in ${d.meta.parseMs} ms`;
+
+    if (!nCall && !nCb) {
+        document.getElementById('content').innerHTML = `<div class="card empty">No log records found.<br>Check log/calllog/calllogs*.log (conf/calllog_conf.yaml) and log/cblogs*.log (conf/log_conf.yaml).</div>`;
+        return;
+    }
+
+    const csps = d.cspStats.map(s => s.csp).sort((a, b) => cspIndex(a) - cspIndex(b));
+    const createOK = k.creates ? 1 - k.createErrors / k.creates : 0;
+    const spiderErr = d.cblog.levels.ERROR || 0;
+    const worstCSP = d.cspStats.filter(s => s.calls >= 50).sort((a, b) => b.errorRate - a.errorRate)[0];
+    const slowCSP = d.cspStats.filter(s => s.calls >= 50).sort((a, b) => b.latency.p95 - a.latency.p95)[0];
+    const fastCSP = d.cspStats.filter(s => s.calls >= 50).sort((a, b) => a.latency.p50 - b.latency.p50)[0];
+
+    let h = '';
+    // ---- KPI tiles
+    h += `<div class="kpis">
+        <div class="kpi"><div class="k">CSP API calls</div><div class="v">${fmtN(k.calls)}</div><div class="d">${k.apis} distinct APIs · ${k.rtypes} resource types</div></div>
+        <div class="kpi"><div class="k">Multi-cloud footprint</div><div class="v">${k.csps} CSPs</div><div class="d">${k.regions} regions/zones</div></div>
+        <div class="kpi"><div class="k">Call error rate</div><div class="v">${fmtPct(k.errorRate)}</div><div class="d">${fmtN(k.errors)} failed calls${worstCSP ? ` · highest ${esc(worstCSP.csp)} ${fmtPct(worstCSP.errorRate)}` : ''}</div></div>
+        <div class="kpi"><div class="k">API latency (median)</div><div class="v">${fmtSec(k.latency.p50)}</div><div class="d">p95 ${fmtSec(k.latency.p95)} · p99 ${fmtSec(k.latency.p99)}</div></div>
+        <div class="kpi"><div class="k">Create calls</div><div class="v">${fmtN(k.creates)}</div><div class="d">success ${fmtPct(createOK)} · ${fmtN(k.createdResources)} resources created</div></div>
+        <div class="kpi"><div class="k">Delete calls</div><div class="v">${fmtN(k.deletes)}</div><div class="d">failure ${fmtPct(k.deletes ? k.deleteErrors / k.deletes : 0)} (${fmtN(k.deleteErrors)})</div></div>
+        <div class="kpi"><div class="k">Spider log errors</div><div class="v">${fmtN(spiderErr)}</div><div class="d">warnings ${fmtN(d.cblog.levels.WARNING || 0)}</div></div>
+    </div>`;
+
+    // ---- Activity
+    h += `<div class="section-title">Activity over time</div>
+    <div class="card"><div class="card-head"><div><h2>CSP API calls per ${esc(d.timeline.bucket)}</h2>
+        <div class="note">How the work is spread across clouds over time. Hover a column for the breakdown.</div></div></div>
+        ${cspLegend(csps)}<div id="chTimeline"></div></div>
+    <div class="card"><h2>Failed CSP API calls per ${esc(d.timeline.bucket)}</h2>
+        <div class="note">Bursts of failures point at incidents, quota hits or cleanup storms.</div><div id="chTimelineErr"></div></div>`;
+
+    // ---- CSP comparison
+    h += `<div class="section-title">Cloud comparison</div><div class="grid2">
+    <div class="card"><h2>Calls and error rate by CSP</h2>
+        <div class="note">${worstCSP ? `<b>${esc(worstCSP.csp)}</b> has the highest error rate (${fmtPct(worstCSP.errorRate)}).` : ''} Right column: error rate.</div>
+        <div id="chCspCalls"></div></div>
+    <div class="card"><h2>API latency distribution by CSP</h2>
+        <div class="note">${fastCSP ? `Fastest median: <b>${esc(fastCSP.csp)}</b> (${fmtSec(fastCSP.latency.p50)}).` : ''} ${slowCSP ? `Longest tail (p95): <b>${esc(slowCSP.csp)}</b> (${fmtSec(slowCSP.latency.p95)}).` : ''}
+        Whiskers p5–p95, box p25–p75, black tick = median (log scale).</div>
+        <div id="chBox"></div></div></div>`;
+
+    // ---- Matrix
+    h += `<div class="card"><div class="card-head"><div><h2>Resource type × CSP</h2>
+        <div class="note">Where each cloud is used, where it fails and where it is slow.</div></div>
+        <div class="seg" id="mxSeg"><button data-m="calls" class="on">Calls</button><button data-m="err">Error rate</button><button data-m="p50">Median latency</button><button data-m="p95">p95 latency</button></div></div>
+        <div id="mxLegend"></div><div id="chMatrix" style="overflow-x:auto"></div></div>`;
+
+    // ---- Operations
+    h += `<div class="section-title">Operations & resource lifecycle</div>
+    <div class="card"><h2>Operation mix by CSP</h2>
+        <div class="note">Share of Create / Read / Update / Delete API calls. A high Read share is the polling a driver needs to wait for a CSP (e.g. status checks while a VM boots).</div>
+        ${legendHtml(OP_ORDER.map(o => ({ label: o, color: OP_COLOR[o] })))}<div id="chOps"></div></div>
+    <div class="card"><div class="card-head"><div><h2>Create / Delete by CSP and resource type</h2>
+        <div class="note">Success rate and API latency of the create and delete calls; unique resources = distinct resource names created successfully.</div></div>
+        <div class="seg" id="cdSeg"><button data-v="create" class="on">Create</button><button data-v="delete">Delete</button></div></div>
+        <div id="tblCreate"></div></div>`;
+
+    // ---- Errors
+    h += `<div class="section-title">Error analysis</div>
+    <div class="card"><h2>Error categories by CSP</h2>
+        <div class="note">Failed calls grouped by cause (classified from the CSP error message). Not Found on reads is often a driver waiting for a deletion to finish; Dependency/In Use and Busy/Invalid State show resource ordering issues.</div>
+        <div id="lgErrCat"></div><div id="chErrCat"></div></div>
+    <div class="card"><h2>Top error messages</h2>
+        <div class="note">IDs, names, URLs and numbers are masked so the same error groups together. Hover a message for the latest raw sample.</div>
+        <div id="tblErrors"></div></div>`;
+
+    // ---- Performance
+    h += `<div class="section-title">Performance & footprint</div>
+    <div class="card"><h2>Slowest CSP APIs (by p95, ≥ 3 calls)</h2>
+        <div class="note">The CSP APIs that dominate provisioning time.</div><div id="tblSlow"></div></div>
+    <div class="card"><h2>Top regions/zones</h2>
+        <div class="note">Calls per region/zone; right column: error rate.</div>
+        ${cspLegend(csps)}<div id="chRegions"></div></div>`;
+
+    // ---- Spider log
+    h += `<div class="section-title">Spider server log (cblogs)</div>
+    <div class="card"><h2>Errors and warnings per ${esc(d.timeline.bucket)}</h2>
+        <div class="note">Time range filter applies; the CSP filter applies to records whose CSP is known (driver code or connection name).</div>
+        ${legendHtml([{ label: 'Error', color: STATUS.critical }, { label: 'Warning', color: STATUS.warning }])}<div id="chCbTimeline"></div></div>
+    <div class="grid2">
+        <div class="card"><h2>Errors by layer</h2><div class="note">Runtime = Spider common-runtime (validation, locks, IID mapping); Driver = CSP driver code; REST = API layer.</div><div id="chCbLayer"></div></div>
+        <div class="card"><h2>Errors by CSP</h2><div class="note">From driver code, or the connection name in the message.</div><div id="chCbCSP"></div></div>
+    </div>
+    <div class="card"><h2>Top Spider error messages</h2><div id="tblCbMsg"></div></div>
+    <div class="card"><h2>Top error sources (file:line, function)</h2><div id="tblCbSrc"></div></div>
+    <div class="src-note">Sources: ${(d.meta.callLogFiles || []).map(f => esc(f.name)).join(', ')} · ${(d.meta.cbLogFiles || []).map(f => esc(f.name)).join(', ')}</div>`;
+
+    document.getElementById('content').innerHTML = h;
+    drawAll();
+}
+
+let matrixMetric = 'calls', cdView = 'create';
+function drawAll() {
+    const d = data;
+    const csps = d.cspStats.map(s => s.csp).sort((a, b) => cspIndex(a) - cspIndex(b));
+    const byCsp = Object.fromEntries(d.cspStats.map(s => [s.csp, s]));
+
+    // timeline
+    const series = csps.map(c => ({ key: c, label: c, fill: cspFill(c), values: d.timeline.series[c] || [] }));
+    stackedColumns(document.getElementById('chTimeline'), d.timeline.labels, series, { bucket: d.timeline.bucket, aria: 'CSP API calls over time' });
+    stackedColumns(document.getElementById('chTimelineErr'), d.timeline.labels,
+        [{ key: 'err', label: 'Failed calls', fill: STATUS.critical, values: d.timeline.errors }], { height: 120, bucket: d.timeline.bucket });
+
+    // CSP calls
+    hBars(document.getElementById('chCspCalls'), csps.map(c => {
+        const s = byCsp[c];
+        return {
+            label: c, value: s.calls, fill: cspFill(c), right: fmtPct(s.errorRate),
+            tip: `${c}\nCalls: ${fmtN(s.calls)}\nFailed: ${fmtN(s.errors)} (${fmtPct(s.errorRate)})\nRegions/zones: ${s.regions} · APIs: ${s.apis}`
+        };
+    }), { labelW: 90, rowH: 22 });
+
+    // box plot
+    boxPlot(document.getElementById('chBox'), csps.map(c => ({ csp: c, lat: byCsp[c].latency, calls: byCsp[c].calls })));
+
+    drawMatrix();
+    document.querySelectorAll('#mxSeg button').forEach(b => b.onclick = () => {
+        matrixMetric = b.dataset.m;
+        document.querySelectorAll('#mxSeg button').forEach(x => x.classList.toggle('on', x === b));
+        drawMatrix();
+    });
+
+    // operations
+    hStack100(document.getElementById('chOps'), csps.map(c => ({ label: c, parts: d.opMix[c] || {} })), OP_ORDER,
+        k => OP_COLOR[k], (r, k, v, total) => {
+            const e = (d.opErr[r.label] || {})[k] || 0;
+            return `${r.label} · ${k}\n${fmtN(v)} calls (${fmtPct(v / total)})\nFailed: ${fmtN(e)} (${fmtPct(v ? e / v : 0)})`;
+        });
+
+    drawCreateDelete();
+    document.querySelectorAll('#cdSeg button').forEach(b => b.onclick = () => {
+        cdView = b.dataset.v;
+        document.querySelectorAll('#cdSeg button').forEach(x => x.classList.toggle('on', x === b));
+        drawCreateDelete();
+    });
+
+    // error categories (top 7 categories by count + Other)
+    const catTotal = {};
+    Object.values(d.errCats).forEach(m => Object.entries(m).forEach(([c, n]) => catTotal[c] = (catTotal[c] || 0) + n));
+    let cats = Object.keys(catTotal).filter(c => c !== 'Other').sort((a, b) => catTotal[b] - catTotal[a]);
+    const folded = cats.slice(7);
+    cats = cats.slice(0, 7);
+    const catColor = c => c === 'Other' ? '#c3c2b7' : SLOTS[cats.indexOf(c)];
+    const catKeys = cats.concat(catTotal.Other || folded.length ? ['Other'] : []);
+    document.getElementById('lgErrCat').innerHTML = legendHtml(catKeys.map(c => ({ label: c + (c === 'Other' && folded.length ? ` (+${folded.join(', ')})` : ''), color: catColor(c) })));
+    const errRows = csps.filter(c => d.errCats[c]).map(c => {
+        const parts = {};
+        Object.entries(d.errCats[c]).forEach(([cat, n]) => { const key = cats.includes(cat) ? cat : 'Other'; parts[key] = (parts[key] || 0) + n; });
+        return { label: c, parts };
+    });
+    if (errRows.length) {
+        hStack100(document.getElementById('chErrCat'), errRows, catKeys, catColor,
+            (r, k, v, total) => `${r.label} · ${k}\n${fmtN(v)} failed calls (${fmtPct(v / total)} of its errors)`);
+    } else {
+        document.getElementById('chErrCat').innerHTML = '<div class="empty">No failed calls in this range</div>';
+    }
+
+    // top errors table
+    const maxErr = Math.max(1, ...d.topErrors.map(e => e.count));
+    table(document.getElementById('tblErrors'), d.topErrors, [
+        { key: 'count', label: 'Count', num: true, render: r => inlineBar(r.count, maxErr, STATUS.critical) },
+        { key: 'csp', label: 'CSP', render: r => `<span class="bar-cell">${cspDot(r.csp)}${esc(r.csp)}</span>` },
+        { key: 'rtype', label: 'Resource' },
+        { key: 'api', label: 'API' },
+        { key: 'category', label: 'Category', render: r => `<span class="cat">${esc(r.category)}</span>` },
+        { key: 'message', label: 'Message (normalized)', render: r => `<div class="msg" data-tip="${esc('Latest sample\n' + r.sample)}">${esc(r.message)}</div>` },
+        { key: 'lastSeen', label: 'Last seen', render: r => `<span style="white-space:nowrap">${esc(r.lastSeen)}</span>` },
+    ], { sortKey: 'count' });
+
+    // slow APIs
+    const maxP95 = Math.max(1e-9, ...d.slowAPIs.map(s => s.latency.p95));
+    table(document.getElementById('tblSlow'), d.slowAPIs, [
+        { key: 'csp', label: 'CSP', render: r => `<span class="bar-cell">${cspDot(r.csp)}${esc(r.csp)}</span>` },
+        { key: 'api', label: 'API' },
+        { key: 'rtype', label: 'Resource' },
+        { key: 'op', label: 'Op' },
+        { key: 'calls', label: 'Calls', num: true, render: r => fmtN(r.calls) },
+        { key: 'p50', label: 'Median', num: true, sort: r => r.latency.p50, render: r => fmtSec(r.latency.p50) },
+        { key: 'p95', label: 'p95', sort: r => r.latency.p95, render: r => inlineBar(r.latency.p95, maxP95, cspColor(r.csp), fmtSec(r.latency.p95)) },
+        { key: 'max', label: 'Max', num: true, sort: r => r.latency.max, render: r => fmtSec(r.latency.max) },
+        { key: 'errorRate', label: 'Error rate', num: true, render: r => `<span class="${rateClass(r.errorRate)}">${fmtPct(r.errorRate)}</span>` },
+    ], { sortKey: 'p95', maxH: 360 });
+
+    // regions
+    hBars(document.getElementById('chRegions'), d.regions.slice(0, 25).map(r => ({
+        label: `${r.csp} ${r.region || '(none)'}`, value: r.calls, fill: cspFill(r.csp), right: fmtPct(r.errorRate),
+        tip: `${r.csp} · ${r.region || '(no region)'}\nCalls: ${fmtN(r.calls)}\nFailed: ${fmtN(r.errors)} (${fmtPct(r.errorRate)})\nMedian latency: ${fmtSec(r.latency.p50)} · p95 ${fmtSec(r.latency.p95)}`
+    })), { labelW: 210, rowH: 20 });
+
+    // spider log
+    const cb = d.cblog;
+    stackedColumns(document.getElementById('chCbTimeline'), cb.timeline.labels, [
+        { key: 'ERROR', label: 'Error', fill: STATUS.critical, values: cb.timeline.series.ERROR || [] },
+        { key: 'WARNING', label: 'Warning', fill: STATUS.warning, values: cb.timeline.series.WARNING || [] },
+    ], { height: 150, bucket: cb.timeline.bucket });
+    const layerRows = Object.entries(cb.byLayer).sort((a, b) => b[1] - a[1]);
+    const layerTotal = layerRows.reduce((a, x) => a + x[1], 0);
+    hBars(document.getElementById('chCbLayer'), layerRows.map(([l, n]) => ({ label: l, value: n, right: fmtPct(layerTotal ? n / layerTotal : 0), tip: `${l}\n${fmtN(n)} errors (${fmtPct(layerTotal ? n / layerTotal : 0)})` })), { labelW: 80, rowH: 22 });
+    const cbCsps = Object.keys(cb.byCSP).sort((a, b) => cspIndex(a) - cspIndex(b));
+    hBars(document.getElementById('chCbCSP'), cbCsps.map(c => ({ label: c, value: cb.byCSP[c], fill: cspFill(c), tip: `${c}\n${fmtN(cb.byCSP[c])} Spider log errors` })), { labelW: 90, rowH: 20 });
+    const maxCb = Math.max(1, ...cb.topMessages.map(e => e.count));
+    table(document.getElementById('tblCbMsg'), cb.topMessages, [
+        { key: 'count', label: 'Count', num: true, render: r => inlineBar(r.count, maxCb, STATUS.critical) },
+        { key: 'csp', label: 'CSP', render: r => r.csp ? `<span class="bar-cell">${cspDot(r.csp)}${esc(r.csp)}</span>` : '<span class="muted">-</span>' },
+        { key: 'category', label: 'Category', render: r => `<span class="cat">${esc(r.category)}</span>` },
+        { key: 'message', label: 'Message (normalized)', render: r => `<div class="msg" data-tip="${esc('Latest sample\n' + r.sample + '\n\nFirst source: ' + r.source)}">${esc(r.message)}</div>` },
+        { key: 'lastSeen', label: 'Last seen' },
+    ], { sortKey: 'count', maxH: 360 });
+    const maxSrc = Math.max(1, ...cb.topSources.map(e => e.count));
+    table(document.getElementById('tblCbSrc'), cb.topSources, [
+        { key: 'count', label: 'Count', num: true, render: r => inlineBar(r.count, maxSrc, STATUS.critical) },
+        { key: 'source', label: 'Source' },
+        { key: 'message', label: 'Function' },
+        { key: 'sample', label: 'Latest message', render: r => `<div class="msg" data-tip="${esc(r.sample)}">${esc(r.sample)}</div>` },
+        { key: 'lastSeen', label: 'Last seen' },
+    ], { sortKey: 'count', maxH: 320 });
+}
+
+function drawMatrix() {
+    const d = data;
+    const rows = d.cspStats.map(s => s.csp).sort((a, b) => cspIndex(a) - cspIndex(b));
+    const present = new Set(d.matrix.map(m => m.rtype));
+    const cols = allRTypes.filter(t => present.has(t));
+    const idx = Object.fromEntries(d.matrix.map(m => [m.csp + '|' + m.rtype, m]));
+    const metric = matrixMetric;
+    const ramp = metric === 'err' ? SEQ_ORANGE : SEQ_BLUE;
+    const val = m => metric === 'calls' ? m.calls : metric === 'err' ? m.errorRate : metric === 'p50' ? m.latency.p50 : m.latency.p95;
+    const text = m => metric === 'calls' ? fmtK(m.calls) : metric === 'err' ? (m.errors ? fmtPct(m.errorRate) : '0') : fmtSec(val(m)).replace(' ', '');
+    const cell = (r, c) => {
+        const m = idx[r + '|' + c];
+        if (!m) return null;
+        return {
+            value: val(m), text: text(m),
+            tip: `${r} · ${c}\nCalls: ${fmtN(m.calls)}\nFailed: ${fmtN(m.errors)} (${fmtPct(m.errorRate)})\nMedian latency: ${fmtSec(m.latency.p50)}\np95 latency: ${fmtSec(m.latency.p95)}`
+        };
+    };
+    const vals = d.matrix.map(val);
+    const max = Math.max(0, ...vals);
+    const lo = metric === 'calls' ? '1' : metric === 'err' ? '0%' : '0';
+    const hi = metric === 'calls' ? fmtK(max) + ' (log scale)' : metric === 'err' ? fmtPct(max) : fmtSec(max);
+    document.getElementById('mxLegend').innerHTML = rampLegend(ramp, lo, hi);
+    heatmap(document.getElementById('chMatrix'), rows, cols, cell, ramp, metric === 'err' ? 'lin' : 'log');
+}
+
+function drawCreateDelete() {
+    const d = data;
+    const rows = cdView === 'create' ? d.createStats : d.deleteStats;
+    const maxCalls = Math.max(1, ...rows.map(r => r.calls));
+    const maxP95 = Math.max(1e-9, ...rows.map(r => r.latency.p95));
+    const cols = [
+        { key: 'csp', label: 'CSP', render: r => `<span class="bar-cell">${cspDot(r.csp)}${esc(r.csp)}</span>`, sort: r => r.csp },
+        { key: 'rtype', label: 'Resource' },
+        { key: 'calls', label: 'Calls', render: r => inlineBar(r.calls, maxCalls, cspColor(r.csp)) },
+        { key: 'errors', label: 'Failed', num: true, render: r => fmtN(r.errors) },
+        { key: 'success', label: 'Success', num: true, sort: r => 1 - r.errorRate, render: r => `<span class="${rateClass(r.errorRate)}">${fmtPct(1 - r.errorRate)}</span>` },
+    ];
+    if (cdView === 'create') cols.push({ key: 'unique', label: 'Unique resources', num: true, render: r => fmtN(r.unique || 0) });
+    cols.push(
+        { key: 'p50', label: 'Median', num: true, sort: r => r.latency.p50, render: r => fmtSec(r.latency.p50) },
+        { key: 'p95', label: 'p95', sort: r => r.latency.p95, render: r => inlineBar(r.latency.p95, maxP95, '#898781', fmtSec(r.latency.p95)) },
+        { key: 'max', label: 'Max', num: true, sort: r => r.latency.max, render: r => fmtSec(r.latency.max) },
+    );
+    table(document.getElementById('tblCreate'), rows, cols, { sortKey: 'calls', maxH: 380 });
+}
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (data && document.getElementById('chTimeline')) drawAll(); }, 150);
+});
+
+load();
+</script>
+</body>
+</html>

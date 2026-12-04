@@ -197,7 +197,8 @@
             changeSelectedImage(menu);
             const menuUrlMap = {
                 dashboard: "/spider/adminweb/dashboard",
-                connection: "/spider/adminweb/connectionconfig"
+                connection: "/spider/adminweb/connectionconfig",
+                loganalytics: "/spider/adminweb/loganalytics"
             };
 
             const targetUrl = menuUrlMap[menu];
@@ -228,6 +229,7 @@
             'publicip': 'disk',
             'rdbms':    'disk',
             'topology': 'vpc',
+            'loganalytics': 'dashboard',
             'filesystem': 'filesystem'
         };
         function getIconBase(menu) {
@@ -235,7 +237,7 @@
         }
 
         function changeSelectedImage(selectedMenu) {
-            const menus = ['dashboard', 'connection', 'vpc', 'securitygroup', 'keypair', 'vm', 'publicip', 'nic', 'disk', 'myimage', 'nlb', 'cluster', 's3', 'filesystem', 'rdbms', 'topology'];
+            const menus = ['dashboard', 'connection', 'vpc', 'securitygroup', 'keypair', 'vm', 'publicip', 'nic', 'disk', 'myimage', 'nlb', 'cluster', 's3', 'filesystem', 'rdbms', 'topology', 'loganalytics'];
             menus.forEach(menu => {
                 const imgElement = document.getElementById(menu + '-img');
                 const menuEl    = imgElement ? imgElement.closest('.menu-item') : null;
@@ -254,7 +256,7 @@
 
         window.addEventListener('message', function(event) {
             if (event.data.type === 'deselectLeftMenu') {
-                const menus = ['dashboard', 'connection', 'vpc', 'securitygroup', 'keypair', 'vm', 'publicip', 'nic', 'disk', 'myimage', 'nlb', 'cluster', 's3', 'filesystem', 'rdbms', 'topology'];
+                const menus = ['dashboard', 'connection', 'vpc', 'securitygroup', 'keypair', 'vm', 'publicip', 'nic', 'disk', 'myimage', 'nlb', 'cluster', 's3', 'filesystem', 'rdbms', 'topology', 'loganalytics'];
                 menus.forEach(menu => {
                     const imgElement = document.getElementById(menu + '-img');
                     const menuEl    = imgElement ? imgElement.closest('.menu-item') : null;
@@ -344,6 +346,11 @@
     <div class="menu-item" onclick="checkConnectionAndRedirect('topology', event)">
         <img id="topology-img" src="./images/left-menu/vpc.png" alt="Topology Icon">
         <div class="menu-text">Topology</div>
+    </div>
+    <div class="divider"></div> <!-- Divider after Topology -->
+    <div class="menu-item" onclick="selectLeftMenu('loganalytics')" title="Multi-cloud analytics of CSP API calls, latency and errors from the Call-Log and the Spider Log">
+        <img id="loganalytics-img" src="./images/left-menu/dashboard.png" alt="Log Analytics Icon">
+        <div class="menu-text">Log Analytics</div>
     </div>
     <div id="hiddenMenus" class="hidden-menus" style="display: none;">
         <button type="button" class="hidden-menus-toggle" onclick="this.parentElement.classList.toggle('open')"></button>

@@ -750,6 +750,8 @@ func getRoutes() []route {
 			{"GET", "/adminweb/logout", aw.Logout},
 
 			{"GET", "/adminweb/dashboard", aw.Dashboard},
+			{"GET", "/adminweb/loganalytics", aw.LogAnalytics},
+			{"GET", "/adminweb/loganalytics/data", aw.LogAnalyticsData},
 
 			{"GET", "/adminweb/driver1", aw.Driver},
 			{"GET", "/adminweb/driver", aw.DriverManagement},
