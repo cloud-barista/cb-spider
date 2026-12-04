@@ -616,7 +616,8 @@
                     <div class="create-note">
                         Version, DB Spec, Storage and Master User are filled with the values verified by the RDBMS tests (test/rdbms-mysql-test, test/rdbms-mariadb-test) and can be edited.<br>
                         A random password is generated each time the dialog opens (IBM: without special characters). Keep it: it is not shown again after creation.<br>
-                        An AWS RDS instance needs subnets in at least 2 zones. Subnets are not used by GCP, IBM and OpenStack (and by Azure with Public Access); SecurityGroups only by AWS and Tencent.
+                        An AWS RDS instance needs subnets in at least 2 zones. Subnets are not used by GCP, IBM and OpenStack (and by Azure with Public Access); SecurityGroups only by AWS and Tencent.<br>
+                        NCP has no API for the RDBMS Public Access: it is created without it, and with Public Access selected its ACG is opened to 0.0.0.0/0 (request the public domain in the NCP Console).
                     </div>
                 </fieldset>
 
@@ -706,14 +707,14 @@
             NHN:       { version: 'MYSQL_V8408', spec: 'm2.c2m4', storage: 20 },
             GCP:       { version: '8.0',         spec: 'db-custom-2-8192', storage: 20 },
             IBM:       { version: '8.4',         spec: 'multitenant', storage: 30 },
-            OPENSTACK: { version: '5.7.29',      spec: 'm1.small', storage: 20 },
+            OPENSTACK: { version: '8.4',         spec: 'm1.small', storage: 20 },
             TENCENT:   { version: '8.0',         spec: '8000', storage: 50 }
         },
         mariadb: {
             AWS:       { version: '10.6',            spec: 'db.t3.medium', storage: 100 },
             ALIBABA:   { version: '10.6',            spec: 'rds.mariadb.s4.large', storage: 20 },
             NHN:       { version: 'MARIADB_V101118', spec: 'm2.c2m4', storage: 20 },
-            OPENSTACK: { version: '10.4',            spec: 'm1.small', storage: 20 }
+            OPENSTACK: { version: '11.4',            spec: 'm1.small', storage: 20 }
         }
     };
     // Master user names of the RDBMS tests: Tencent=root, IBM=admin, the others=myadmin
@@ -920,15 +921,15 @@
         });
     }
 
-    // CSPs left out of the multi-connection creation, with the reason shown in the row.
-    // NCP: an RDBMS is created with Public Access, but NCP has no API to assign a public domain to an
-    // RDBMS instance (it is set up in the NCP Console), so Spider rejects the request.
-    // OpenStack: the Trove datastore versions depend on the installation (MySQL 5.7.29 of the test scripts
-    // is not active on the test server: "Datastore version '5.7.29' is not active").
-    const RDBMS_EXCLUDED = {
-        NCP: 'Not created here: NCP has no API for the RDBMS Public Access (it is set up in the NCP Console).',
-        OPENSTACK: 'Not created here: the datastore version is not active on this OpenStack installation.'
-    };
+    // CSPs left out of the multi-connection creation, with the reason shown in the row ({PROVIDER: reason}).
+    // None now: NCP is created without Public Access (see NCP_NO_PUBLIC_ACCESS), and OpenStack with the
+    // MySQL/MariaDB versions of the current test scripts (8.4 / 11.4).
+    const RDBMS_EXCLUDED = {};
+    // NCP has no API to assign a public domain to an RDBMS instance, so Spider rejects PublicAccess=true.
+    // NCP is created as in test/rdbms-mysql-test/ncp-rdbms-test.sh: PublicAccess=false, and with Public
+    // Access selected, NCPAutoOpenACG=true (its auto-created ACG is opened to 0.0.0.0/0; the public
+    // domain is then requested in the NCP Console).
+    const NCP_NO_PUBLIC_ACCESS = 'NCP';
 
     function applyCreateInfo(row, info) {
         delete row.dataset.loading;
@@ -1128,7 +1129,10 @@
                     MasterUserPassword: value('.create-password'),
                     NHNAutoOpenDBSecurityGroup: provider === 'NHN' && document.getElementById('nhnAutoOpenDBSecurityGroup').value === 'true' ? true : undefined,
                     TagList: tags.length ? tags : undefined
-                }, common)
+                }, common, provider === NCP_NO_PUBLIC_ACCESS ? {
+                    PublicAccess: false,
+                    NCPAutoOpenACG: common.PublicAccess || undefined
+                } : {})
             });
         });
 
@@ -1137,7 +1141,8 @@
             return;
         }
         const summary = tasks.map(t => `${t.connName}: ${engine} ${t.reqInfo.DBEngineVersion}, ${t.reqInfo.DBSpec}` +
-            (t.reqInfo.StorageSize ? `, ${t.reqInfo.StorageSize}GB` : '')).join('\n  - ');
+            (t.reqInfo.StorageSize ? `, ${t.reqInfo.StorageSize}GB` : '') +
+            (t.provider === NCP_NO_PUBLIC_ACCESS ? ` (no Public Access${t.reqInfo.NCPAutoOpenACG ? ', ACG opened' : ''})` : '')).join('\n  - ');
         if (!confirm(`Create RDBMS "${rdbmsName}" in ${tasks.length} connection(s)? An RDBMS takes several minutes or more to create and is charged by the CSP.\n\n  - ${summary}` +
             (skipped.length ? `\n\nSkipped:\n  - ${skipped.join('\n  - ')}` : '') +
             `\n\nPublic Access: ${common.PublicAccess ? 'Yes' : 'No'}. Keep the master passwords: they are not shown again.`)) {

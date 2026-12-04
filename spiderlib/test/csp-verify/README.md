@@ -79,6 +79,10 @@ Notes from the run:
 - Single-VPC CSPs (KT) return every subnet of the account VPC from `VPC().Create`: pick your
   subnet by `NameId`. KT's `DeleteVPC` reports success but leaves the subnets: remove them with
   `VPC().RemoveSubnet` (`cleanup` does).
+- KT soft-deletes a terminated VM: its root volume (`Auto_Created_Booting_Disk`) stays `Attached`
+  to the deleted server, and KT refuses to delete it. KT reclaims it by itself, about 8 to 25 hours
+  later (observed 2026-11-29/30). A leftover KT boot disk after `cleanup` is not an orphan: check
+  again after a day.
 - Do not add a default outbound "allow all" rule: AWS, GCP and Alibaba add it themselves and
   reject a duplicate.
 - Tencent key pair names may not contain `-`.
