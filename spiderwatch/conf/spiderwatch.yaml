@@ -253,7 +253,9 @@ csps:
       # Alibaba rotates ubuntu images monthly (e.g. alibase_20260413.vhd → alibase_20260501.vhd),
       # so this avoids manual YAML updates on each rotation.
       image_name: "__prefix:ubuntu_24_04_x64_20G_alibase_"
-      spec_name: "ecs.c9i.large"
+      # The connection zone ap-northeast-1a no longer sells ecs.c9i.large (only 1c/1d/1e, 2026-12-04);
+      # ecs.r9ae.large (2 vCPU, 16 GiB) is the only 2-vCPU type still sold in 1a.
+      spec_name: "ecs.r9ae.large"
     disk_test:
       # cloud_essd is the recommended SSD type for Alibaba (min 20 GiB)
       disk_type: "cloud_essd"

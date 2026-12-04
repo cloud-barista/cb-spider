@@ -8,9 +8,12 @@ package adminweb
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strings"
 	"sync"
 
 	cres "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
@@ -89,6 +92,102 @@ func fetchRecentImageSpecs(connName string) json.RawMessage {
 	return json.RawMessage(body)
 }
 
+// CSPs whose public image names end with a release date that the CSP rotates: an old image is
+// removed when a new one is published (ex: Alibaba ubuntu_24_04_x64_20G_alibase_20261016.vhd →
+// ..._alibase_20261123.vhd), so a recently used image name can be gone already.
+var datedImageProviders = map[string]bool{"ALIBABA": true}
+
+// datedImageName matches an image name ending with a date (8 digits) and an optional extension;
+// group 1 is the prefix before the date, group 2 the extension.
+// e.g. "ubuntu_24_04_x64_20G_alibase_20261016.vhd" → "ubuntu_24_04_x64_20G_alibase_", ".vhd"
+var datedImageName = regexp.MustCompile(`^(.+_)\d{8}(\.[A-Za-z0-9]+)?$`)
+
+// latestDatedImage returns the latest image of the same prefix as imageName (the same way as
+// SpiderWatch's "__prefix:" image names): the lexicographically last name in imageNames that starts
+// with the prefix, since the date makes the latest name the last one. The candidate must also have the
+// same extension and length, so only the date differs (not "..._alibase_gpu_20261123.vhd"). It returns imageName unchanged
+// if the name has no date or no image of the prefix is listed.
+func latestDatedImage(imageName string, imageNames []string) string {
+	m := datedImageName.FindStringSubmatch(imageName)
+	if m == nil {
+		return imageName
+	}
+	prefix, ext := m[1], m[2]
+	latest := ""
+	for _, name := range imageNames {
+		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ext) &&
+			datedImageName.MatchString(name) && len(name) == len(imageName) && name > latest {
+			latest = name
+		}
+	}
+	if latest == "" {
+		return imageName
+	}
+	return latest
+}
+
+// replaceDatedRecentImages sets each recent's ImageName to the latest image of its prefix, and drops a
+// recent that then repeats an earlier Image/Spec pair (the list is sorted by the latest use first).
+func replaceDatedRecentImages(recents json.RawMessage, imageNames []string) json.RawMessage {
+	var list []map[string]any
+	if err := json.Unmarshal(recents, &list); err != nil || len(list) == 0 {
+		return recents
+	}
+	seen := map[string]bool{}
+	result := make([]map[string]any, 0, len(list))
+	for _, recent := range list {
+		if image, ok := recent["ImageName"].(string); ok {
+			recent["ImageName"] = latestDatedImage(image, imageNames)
+		}
+		key := fmt.Sprintf("%v\x00%v", recent["ImageName"], recent["SpecName"])
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		result = append(result, recent)
+	}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return recents
+	}
+	return body
+}
+
+// refreshDatedRecentImages replaces the dated image names of the recent Image/Spec list with the latest
+// public image of the same prefix, for the CSPs that rotate their dated images (datedImageProviders).
+// Other CSPs, or a failure to list the images, keep the list as it is.
+func refreshDatedRecentImages(connName string, recents json.RawMessage) json.RawMessage {
+	if string(recents) == "[]" {
+		return recents
+	}
+	if provider, _ := getProviderName(connName); !datedImageProviders[strings.ToUpper(provider)] {
+		return recents
+	}
+	resBody, err := getResourceList_with_Connection_JsonByte(connName, "vmimage")
+	if err != nil {
+		cblog.Info("VM create info: images of " + connName + " are not listed: " + err.Error())
+		return recents
+	}
+	var images struct {
+		ImageList []*cres.ImageInfo `json:"image"`
+	}
+	if err := json.Unmarshal(resBody, &images); err != nil || len(images.ImageList) == 0 {
+		return recents
+	}
+	names := make([]string, 0, len(images.ImageList))
+	for _, image := range images.ImageList {
+		if image == nil {
+			continue
+		}
+		name := image.Name
+		if name == "" {
+			name = image.IId.NameId
+		}
+		names = append(names, name)
+	}
+	return replaceDatedRecentImages(recents, names)
+}
+
 // fetchVMCreateInfo gets the Add VM dialog data of one connection; the 4 lists are fetched at the same time.
 func fetchVMCreateInfo(connName string) vmCreateInfo {
 	info := vmCreateInfo{
@@ -147,7 +246,7 @@ func fetchVMCreateInfo(connName string) vmCreateInfo {
 	}()
 	go func() {
 		defer wg.Done()
-		info.Recents = fetchRecentImageSpecs(connName)
+		info.Recents = refreshDatedRecentImages(connName, fetchRecentImageSpecs(connName))
 	}()
 	wg.Wait()
 	return info
