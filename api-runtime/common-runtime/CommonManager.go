@@ -323,7 +323,8 @@ func checkNotFoundError(err error) bool {
 	return strings.Contains(msg, "notexist") || strings.Contains(msg, "notfound") ||
 		strings.Contains(msg, "failedtofind") || strings.Contains(msg, "failedtogetthevm") ||
 		strings.Contains(msg, "noresult") || strings.Contains(msg, "isundefined") ||
-		strings.Contains(msg, "cannotbefound") // e.g. IBM: "The load balancer with ID '...' cannot be found."
+		strings.Contains(msg, "cannotbefound") || // e.g. IBM: "The load balancer with ID '...' cannot be found."
+		strings.Contains(msg, "couldnotbefound") // e.g. IBM IKS: "The specified cluster could not be found."
 }
 
 func getUserIIDList(iidInfoList []*iidm.IIDInfo) []*cres.IID {

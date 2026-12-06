@@ -537,7 +537,17 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 	}
 
 	for _, rawCluster := range *rawClusters {
-		if rawCluster.Id == clusterIID.SystemId || rawCluster.Name == clusterIID.NameId {
+		// Compare only the IDs that were given: an empty NameId must not match an empty Name.
+		if (clusterIID.SystemId != "" && rawCluster.Id == clusterIID.SystemId) ||
+			(clusterIID.NameId != "" && rawCluster.Name == clusterIID.NameId) {
+			// IKS keeps a removed cluster readable with state "deleted" until it is cleared
+			// from the dashboard. Report it as not found, so that the delete flow ends
+			// right away and ListCluster leaves it out.
+			if strings.EqualFold(rawCluster.State, clusterStateDeleted) {
+				notFoundErr := fmt.Errorf("failed to get cluster: cluster '%s' not found (state: %s)", cluster, rawCluster.State)
+				LoggingError(hiscallInfo, notFoundErr)
+				return irs.ClusterInfo{}, notFoundErr
+			}
 			ret, getClusterInfoErr := ic.setClusterInfo(rawCluster)
 			if getClusterInfoErr != nil {
 				cblogger.Error(getClusterInfoErr)
@@ -549,8 +559,9 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 		}
 	}
 
-	LoggingInfo(hiscallInfo, start)
-	return irs.ClusterInfo{}, nil
+	notFoundErr := fmt.Errorf("failed to get cluster: cluster '%s' not found", cluster)
+	LoggingError(hiscallInfo, notFoundErr)
+	return irs.ClusterInfo{}, notFoundErr
 }
 
 // GenerateClusterToken generates a token for cluster authentication
@@ -1657,6 +1668,15 @@ func (ic *IbmClusterHandler) getClusterIID(clusterIID irs.IID) (irs.IID, error) 
 	}, nil
 }
 
+// IKS cluster states that the delete flow depends on.
+// https://cloud.ibm.com/docs/containers?topic=containers-cluster-states-reference
+const (
+	clusterStateAborted      = "aborted"       // deletion requested before the master was deployed
+	clusterStateDeleting     = "deleting"      // master and workers are being deleted
+	clusterStateDeleted      = "deleted"       // deleted, but not yet removed from the dashboard
+	clusterStateDeleteFailed = "delete_failed" // the deletion failed; the cluster stays as it is
+)
+
 func (ic *IbmClusterHandler) getClusterStatusFromString(clusterStatus string) irs.ClusterStatus {
 	switch strings.ToLower(clusterStatus) {
 	case "requested", "deploying", "pending":
@@ -1665,11 +1685,23 @@ func (ic *IbmClusterHandler) getClusterStatusFromString(clusterStatus string) ir
 		return irs.ClusterActive
 	case "updating":
 		return irs.ClusterUpdating
-	case "aborted", "deleting":
+	case clusterStateAborted, clusterStateDeleting, clusterStateDeleted:
 		return irs.ClusterDeleting
+	case clusterStateDeleteFailed:
+		return irs.ClusterInactive
 	default:
 		return irs.ClusterInactive
 	}
+}
+
+// isClusterBeingDeleted reports whether the cluster is on its way out, so that its
+// dependent resources (worker pools, addons, VPE, kubeconfig) may already be gone.
+func isClusterBeingDeleted(state string) bool {
+	switch strings.ToLower(state) {
+	case clusterStateAborted, clusterStateDeleting, clusterStateDeleted:
+		return true
+	}
+	return false
 }
 
 func (ic *IbmClusterHandler) getDefaultResourceGroupId() (string, error) {
@@ -1875,6 +1907,14 @@ func (ic *IbmClusterHandler) installAutoScalerAddon(clusterReqInfo irs.ClusterIn
 }
 
 func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.GetClusterDetailResponse) (irs.ClusterInfo, error) {
+	// While the cluster is being deleted, its worker pools, addons and VPE disappear one by
+	// one. Looking them up would only cost API calls on every delete poll, and a lookup error
+	// would end the delete wait too early ("not found") or fail it. Return what the cluster
+	// record itself holds.
+	if isClusterBeingDeleted(rawCluster.State) {
+		return ic.setDeletingClusterInfo(rawCluster), nil
+	}
+
 	resourceGroupId, getResourceGroupErr := ic.getDefaultResourceGroupId()
 	if getResourceGroupErr != nil {
 		return irs.ClusterInfo{}, getResourceGroupErr
@@ -2136,6 +2176,45 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(clusterInfo)
 
 	return clusterInfo, nil
+}
+
+// setDeletingClusterInfo builds ClusterInfo from the cluster record alone, without calling
+// any other API. It is used while the cluster is being deleted.
+func (ic *IbmClusterHandler) setDeletingClusterInfo(rawCluster kubernetesserviceapiv1.GetClusterDetailResponse) irs.ClusterInfo {
+	var vpcIID irs.IID
+	if len(rawCluster.Vpcs) > 0 {
+		vpcIID.SystemId = rawCluster.Vpcs[0]
+	}
+
+	var serviceEndpoint string
+	if rawCluster.ServiceEndpoints.PublicServiceEndpointEnabled {
+		serviceEndpoint = rawCluster.ServiceEndpoints.PublicServiceEndpointURL
+	} else {
+		serviceEndpoint = rawCluster.ServiceEndpoints.PrivateServiceEndpointURL
+	}
+
+	createdTime, _ := strfmt.ParseDateTime(rawCluster.CreatedDate)
+
+	clusterInfo := irs.ClusterInfo{
+		IId: irs.IID{
+			NameId:   rawCluster.Name,
+			SystemId: rawCluster.Id,
+		},
+		Version: rawCluster.MasterKubeVersion,
+		Network: irs.NetworkInfo{
+			VpcIID: vpcIID,
+		},
+		AccessInfo: irs.AccessInfo{
+			Endpoint: serviceEndpoint,
+		},
+		Status:      ic.getClusterStatusFromString(rawCluster.State),
+		CreatedTime: time.Time(createdTime).Local(),
+	}
+
+	clusterInfo.Network.KeyValueList = irs.StructToKeyValueList(clusterInfo.Network)
+	clusterInfo.KeyValueList = irs.StructToKeyValueList(clusterInfo)
+
+	return clusterInfo
 }
 
 func (ic *IbmClusterHandler) uninstallAutoScalerAddon(clusterId string, clusterCrn string, resourceGroupId string) error {

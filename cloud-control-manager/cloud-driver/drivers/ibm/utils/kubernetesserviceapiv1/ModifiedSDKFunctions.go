@@ -98,6 +98,10 @@ func (kubernetesServiceApi *KubernetesServiceApiV1) VpcGetClusterWithContext(ctx
 	var rawResponse []json.RawMessage
 	result = &[]GetClusterDetailResponse{}
 	response, err = kubernetesServiceApi.Service.Request(request, &rawResponse)
+	// response is nil on transport errors (e.g. timeout), and err then holds the cause.
+	if response == nil {
+		return
+	}
 	if !(response.StatusCode < 200 || response.StatusCode >= 300) {
 		isObject, isArray := isJsonObjectOrArray(response.RawResult)
 		if isArray {
@@ -174,6 +178,10 @@ func (kubernetesServiceApi *KubernetesServiceApiV1) VpcGetWorkerPoolsWithContext
 	var rawResponse map[string]json.RawMessage
 	result = &[]GetWorkerPoolsDetailResponse{}
 	response, err = kubernetesServiceApi.Service.Request(request, &rawResponse)
+	// response is nil on transport errors (e.g. timeout), and err then holds the cause.
+	if response == nil {
+		return
+	}
 	if !(response.StatusCode < 200 || response.StatusCode >= 300) {
 		isObject, isArray := isJsonObjectOrArray(response.RawResult)
 		if isArray {
