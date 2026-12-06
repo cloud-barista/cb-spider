@@ -1,86 +1,339 @@
 # This workflow performs continuous integration (CI).
-# This workflow will build the container image for amd64 arch. (as a basic build test)
 name: Continuous Integration (CI)
 
 on:
-  # On pull-request event with detailed condition below.
   pull_request:
     branches:
       - master
-    paths-ignore:
-      - "**.md"
-      - ".all-contributorsrc"
-      - ".gitignore"
-      - "LICENSE"
-      - "CODEOWNERS"
+  push:
+    branches:
+      - master
+    paths:
+      - "spiderlib/**"
+      - "cloud-control-manager/**"
+      - "cloud-info-manager/**"
+      - "cloud-driver-libs/**"
+      - "go.mod"
+      - "go.sum"
+  workflow_call:
+    inputs:
+      full-validation:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The job key (i.e., ID) is "build-source-code"
-  build-source-code:
-    # Job name is "Building source code"
-    # This job runs on Ubuntu-latest (Ubuntu 22.04 LTS checked on 2023-12-13)
-    # See https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners
-    name: Build source code
-    strategy:
-      matrix:
-        go-version: ["1.25"]
-        os: [ubuntu-22.04]
-    runs-on: ${{matrix.os}}
+  fast-checks:
+    name: Detect changes and check Go format
+    runs-on: ubuntu-22.04
+    outputs:
+      base: ${{ steps.changes.outputs.base }}
+      source_build: ${{ steps.changes.outputs.source_build }}
+      docker_build: ${{ steps.changes.outputs.docker_build }}
+      spiderlib: ${{ steps.changes.outputs.spiderlib }}
+      lint: ${{ steps.changes.outputs.lint }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # Fetch all history for version information
+          fetch-depth: 0
+          persist-credentials: false
 
-      # Cache Go modules
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
+      - name: Detect changes
+        id: changes
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          FULL_VALIDATION: ${{ inputs.full-validation }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          actual=$(git rev-parse HEAD)
+          target=$(git rev-parse "${GITHUB_SHA}^{commit}")
+          if [[ "$actual" != "$target" ]]; then
+            echo "::error::Checkout does not match the target commit."
+            exit 1
+          fi
+          base="$PR_BASE"
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            if [[ "$FULL_VALIDATION" == "true" ]]; then
+              base=$(git rev-parse HEAD^ 2>/dev/null || true)
+            else
+              base="$PUSH_BEFORE"
+            fi
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [[ "$FULL_VALIDATION" == "true" ]]; then
+            bash .github/scripts/ci-changes.sh --full
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$REPOSITORY_OWNER" != "cloud-barista" ]]; then
+            bash .github/scripts/ci-changes.sh "$base"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            bash .github/scripts/ci-changes.sh --spiderlib-docs "$base"
+          else
+            bash .github/scripts/ci-changes.sh "$base"
+          fi
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        if: steps.changes.outputs.format == 'true'
+        uses: actions/setup-go@v7
         with:
-          go-version: ${{matrix.go-version}}
+          go-version-file: go.mod
+          cache: false
 
+      - name: Check Go format
+        if: steps.changes.outputs.format == 'true'
+        env:
+          BASE: ${{ steps.changes.outputs.base }}
+        run: |
+          bash .github/scripts/test-ci.sh
+          bash .github/scripts/check-go-format.sh "$BASE"
+
+  go-lint:
+    name: Go lint (advisory)
+    needs: fast-checks
+    if: needs.fast-checks.outputs.lint == 'true'
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    outputs:
+      lint_status: ${{ steps.report.outputs.status }}
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            cli/go.sum
+            spiderwatch/go.sum
+      - name: Set lint arguments
+        id: args
+        env:
+          BASE: ${{ needs.fast-checks.outputs.base }}
+        run: |
+          args="--no-config --enable-only=govet,staticcheck,errcheck,ineffassign --build-tags=cb-spider --timeout=15m"
+          has_base=false
+          if [[ -n "$BASE" ]] && git cat-file -e "${BASE}^{commit}"; then
+            args="$args --new-from-rev=$BASE"
+            has_base=true
+          else
+            echo "::warning::No usable base revision; linting all code."
+          fi
+          module=$(go list -m)
+          go list -tags cb-spider -f '{{.ImportPath}}' ./... > "$RUNNER_TEMP/ci-packages"
+          packages=""
+          skipped=0
+          while IFS= read -r package; do
+            case "$package" in
+              "$module") path=. ;;
+              "$module"/*) path=${package#"$module"/} ;;
+              *) echo "::error::Unexpected package: $package"; exit 1 ;;
+            esac
+            case "$path" in
+              test|test/*|*/test|*/test/*|cloud-control-manager/cloud-driver/drivers/*/main|cloud-control-manager/cloud-driver/drivers/*/main/*)
+                if [[ "$has_base" == true ]]; then
+                  diff_status=0
+                  git diff --quiet "$BASE" HEAD -- "$path" || diff_status=$?
+                  if (( diff_status > 1 )); then
+                    echo "::error::Could not determine changes for $path."
+                    exit 1
+                  elif (( diff_status == 0 )); then
+                    skipped=$((skipped + 1))
+                    continue
+                  fi
+                fi
+                ;;
+            esac
+            packages="$packages ./$path"
+          done < "$RUNNER_TEMP/ci-packages"
+          if [[ -z "$packages" ]]; then
+            echo "::error::No Go packages selected for lint."
+            exit 1
+          fi
+          echo "Go lint omitted $skipped unchanged standalone test program packages." >> "$GITHUB_STEP_SUMMARY"
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+          echo "root_args=$args$packages" >> "$GITHUB_OUTPUT"
+      - name: Lint CB-Spider and SpiderLib
+        id: root
+        continue-on-error: true
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          args: ${{ steps.args.outputs.root_args }}
+      - name: Set up Go for CLI
+        if: always() && steps.args.outcome == 'success'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Prepare CLI Swagger document
+        run: cp api/swagger.json cli/cmd/swagger.json
+      - name: Lint CLI
+        id: cli
+        continue-on-error: true
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: cli
+          skip-cache: true
+          args: ${{ steps.args.outputs.args }}
+      - name: Set up Go for Spiderwatch
+        if: always() && steps.args.outcome == 'success'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: spiderwatch/go.mod
+          cache: false
+      - name: Lint Spiderwatch
+        id: spiderwatch
+        continue-on-error: true
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: spiderwatch
+          skip-cache: true
+          args: ${{ steps.args.outputs.args }}
+      - name: Report lint results
+        id: report
+        if: always()
+        env:
+          ROOT_RESULT: ${{ steps.root.outcome }}
+          CLI_RESULT: ${{ steps.cli.outcome }}
+          SPIDERWATCH_RESULT: ${{ steps.spiderwatch.outcome }}
+        run: |
+          echo "Go lint is advisory: root=$ROOT_RESULT, cli=$CLI_RESULT, spiderwatch=$SPIDERWATCH_RESULT" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$ROOT_RESULT" != success || "$CLI_RESULT" != success || "$SPIDERWATCH_RESULT" != success ]]; then
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "::warning::Go lint reported issues or could not complete; see the lint job."
+            exit 1
+          fi
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+  build-source-code:
+    name: Build source code
+    needs: fast-checks
+    if: needs.fast-checks.outputs.source_build == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            cli/go.sum
       - name: Install swag CLI
         run: go install github.com/swaggo/swag/cmd/swag@v1.16.6
-        
       - name: Build
         run: make
 
-      # - name: Test
-      #   run: go test -v ./...
-
-  # The job key is "build-container-image"
   build-container-image:
-    # Job name is "Build a container image"
-    name: Build a container image
-
-    # This job runs on Ubuntu-latest (Ubuntu 22.04 LTS checked on 2023-12-13)
-    # See https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners
+    name: Build and smoke test container image
+    needs: fast-checks
+    if: needs.fast-checks.outputs.docker_build == 'true'
     runs-on: ubuntu-22.04
-    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
-
     steps:
-      - name: Checkout source code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # Fetch all history for version information
-
-      # Set up Docker Buildx
+          fetch-depth: 0
+          persist-credentials: false
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
+        uses: docker/setup-buildx-action@v4
       - name: Build image
-        env:
-          IMAGE_NAME: ${{ github.event.repository.name }}
         run: |
-          docker buildx build --file Dockerfile --tag $IMAGE_NAME \
-            --cache-from=type=gha \
-            --cache-to=type=gha,mode=max \
+          docker buildx build --file Dockerfile --tag cb-spider-ci \
+            --cache-from=type=gha,scope=ci \
+            --cache-to=type=gha,scope=ci,mode=max \
             --load .
+      - name: Start container and check REST API
+        run: |
+          password=$(openssl rand -hex 16)
+          docker run -d --name cb-spider-ci -e SERVER_ADDRESS=0.0.0.0:1024 \
+            -e SPIDER_USERNAME=ci-smoke -e SPIDER_PASSWORD="$password" \
+            -p 127.0.0.1::1024 cb-spider-ci
+          port=$(docker port cb-spider-ci 1024/tcp | sed 's/.*://')
+          for attempt in {1..30}; do
+            if curl --fail --silent --max-time 2 "http://127.0.0.1:$port/spider/version" |
+              jq -e '.Version | type == "string" and startswith("CB-Spider ")' > /dev/null; then
+              exit 0
+            fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' cb-spider-ci)" != true ]]; then
+              break
+            fi
+            sleep 2
+          done
+          echo "::error::Container did not return the expected REST response."
+          exit 1
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs cb-spider-ci || true
+      - name: Remove container
+        if: always()
+        run: |
+          if docker inspect cb-spider-ci > /dev/null 2>&1; then
+            docker rm -f cb-spider-ci
+          fi
+
+  spiderlib:
+    name: SpiderLib CI
+    needs: fast-checks
+    if: needs.fast-checks.outputs.spiderlib == 'true'
+    uses: ./.github/workflows/spiderlib.yaml
+
+  quality-gate:
+    name: CI Quality Gate
+    if: always()
+    needs: [fast-checks, go-lint, build-source-code, build-container-image, spiderlib]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check results
+        env:
+          FAST_RESULT: ${{ needs.fast-checks.result }}
+          LINT_RESULT: ${{ needs.go-lint.result }}
+          LINT_STATUS: ${{ needs.go-lint.outputs.lint_status }}
+          SOURCE_RESULT: ${{ needs.build-source-code.result }}
+          DOCKER_RESULT: ${{ needs.build-container-image.result }}
+          SPIDERLIB_RESULT: ${{ needs.spiderlib.result }}
+          LINT_REQUIRED: ${{ needs.fast-checks.outputs.lint }}
+          SOURCE_REQUIRED: ${{ needs.fast-checks.outputs.source_build }}
+          DOCKER_REQUIRED: ${{ needs.fast-checks.outputs.docker_build }}
+          SPIDERLIB_REQUIRED: ${{ needs.fast-checks.outputs.spiderlib }}
+        run: |
+          failed=false
+          if [[ "$FAST_RESULT" != success ]]; then
+            echo "::error::Fast checks: $FAST_RESULT"
+            failed=true
+          fi
+          check() {
+            local name="$1" required="$2" result="$3"
+            echo "$name: required=$required result=$result"
+            if [[ "$required" == true && "$result" != success ]] ||
+               [[ "$required" == false && "$result" != skipped ]] ||
+               [[ "$required" != true && "$required" != false ]]; then
+              echo "::error::$name did not complete as expected."
+              failed=true
+            fi
+          }
+          check "Source build" "$SOURCE_REQUIRED" "$SOURCE_RESULT"
+          check "Docker build and smoke test" "$DOCKER_REQUIRED" "$DOCKER_RESULT"
+          check "SpiderLib CI" "$SPIDERLIB_REQUIRED" "$SPIDERLIB_RESULT"
+          check "Advisory Go lint" "$LINT_REQUIRED" "$LINT_RESULT"
+          if [[ "$LINT_REQUIRED" == true && "$LINT_RESULT" == success ]]; then
+            case "$LINT_STATUS" in
+              success) echo "Go lint completed successfully." ;;
+              failure) echo "::warning::Advisory Go lint reported issues or could not complete." ;;
+              *) echo "::error::Go lint did not report its result."; failed=true ;;
+            esac
+          fi
+          [[ "$failed" == false ]]
