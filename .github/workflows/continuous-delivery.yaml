@@ -29,11 +29,22 @@ env:
   GHCR_REGISTRY_NAME: ${{ github.repository_owner }}
   IMAGE_NAME: ${{ github.event.repository.name }}
 
+permissions:
+  contents: read
+
 jobs:
+  validate-target-commit:
+    name: Validate target commit
+    if: github.repository_owner == 'cloud-barista'
+    uses: ./.github/workflows/continuous-integration.yaml
+    with:
+      full-validation: true
+
   # The job key is "publish-container-image"
   publish-container-image:
     # Job name is "Publish a container image"
     name: Publish a container image
+    needs: validate-target-commit
 
     if: github.repository_owner == 'cloud-barista'
 
@@ -43,9 +54,10 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0  # Fetch all history for version information
+          persist-credentials: false
 
       # About billing for GitHub Packages
       # https://docs.github.com/en/billing/managing-billing-for-github-packages/about-billing-for-github-packages
@@ -79,13 +91,13 @@ jobs:
             # type=schedule,enable=true,pattern={{date 'YYYYMMDD-hhmmss' tz='Asia/Tokyo'}}
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: all
 
       - name: Set up Docker Buildx
         id: buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to Docker Hub
         uses: docker/login-action@v3
@@ -103,7 +115,7 @@ jobs:
 
       - name: Build and publish
         id: docker_build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           builder: ${{ steps.buildx.outputs.name }}
           context: ./

@@ -3,29 +3,10 @@
 name: SpiderLib CI
 
 on:
-  pull_request:
-    branches:
-      - master
-    paths:
-      - "spiderlib/**"
-      - "cloud-control-manager/**"
-      - "cloud-info-manager/**"
-      - "cloud-driver-libs/**"
-      - "info-store/**"
-      - "api-runtime/**"
-      - "go.mod"
-      - "go.sum"
-      - ".github/workflows/spiderlib.yaml"
-  push:
-    branches:
-      - master
-    paths:
-      - "spiderlib/**"
-      - "cloud-control-manager/**"
-      - "cloud-info-manager/**"
-      - "cloud-driver-libs/**"
-      - "go.mod"
-      - "go.sum"
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   # Unit tests, examples and principle guards (no files written, no MetaDB linked)
@@ -33,10 +14,12 @@ jobs:
     name: SpiderLib tests
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -55,7 +38,8 @@ jobs:
 
       - name: Guard - SpiderLib must not link the MetaDB or local stores
         run: |
-          forbidden=$(go list -deps ./spiderlib/... | grep -E 'cb-spider/info-store$|^gorm\.io/|infostore-keystore|info_manager/infostore-store|api-runtime' || true)
+          deps=$(go list -deps ./spiderlib/...)
+          forbidden=$(printf '%s\n' "$deps" | grep -E 'cb-spider/info-store$|^gorm\.io/|infostore-keystore|info_manager/infostore-store|api-runtime' || true)
           if [ -n "$forbidden" ]; then
             echo "Forbidden dependencies linked by SpiderLib:"; echo "$forbidden"; exit 1
           fi
@@ -66,10 +50,12 @@ jobs:
     name: External consumer build
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -81,10 +67,12 @@ jobs:
     name: Server regression (static / dynamic)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -103,7 +91,8 @@ jobs:
 
       - name: Guard - the server must not link SpiderLib
         run: |
-          if go list -deps -tags cb-spider ./api-runtime | grep -q 'cb-spider/spiderlib'; then
+          deps=$(go list -deps -tags cb-spider ./api-runtime)
+          if grep -q 'cb-spider/spiderlib' <<< "$deps"; then
             echo "The server links SpiderLib"; exit 1
           fi
           echo "OK"
