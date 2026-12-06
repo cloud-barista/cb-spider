@@ -450,6 +450,7 @@ func (ic *IbmClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	}
 
 	var wait sync.WaitGroup
+	var retMutex sync.Mutex // guards ret: the goroutines below append to it concurrently
 	wait.Add(len(clusterList))
 	var ret []*irs.ClusterInfo
 	for _, cluster := range clusterList {
@@ -457,7 +458,9 @@ func (ic *IbmClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 			defer wait.Done()
 			irsCluster, getIrsClusterErr := ic.GetCluster(irs.IID{SystemId: *cluster.ID})
 			if getIrsClusterErr == nil {
+				retMutex.Lock()
 				ret = append(ret, &irsCluster)
+				retMutex.Unlock()
 			}
 		}()
 	}
