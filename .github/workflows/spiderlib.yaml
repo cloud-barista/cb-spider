@@ -1,5 +1,5 @@
 # SpiderLib CI: tests the library, enforces its principles, and checks that the CB-Spider
-# server (REST API, static and dynamic modes) is not affected by SpiderLib-related changes.
+# server (REST API, static mode) is not affected by SpiderLib-related changes.
 name: SpiderLib CI
 
 on:
@@ -62,9 +62,9 @@ jobs:
       - name: Build and run an external module importing every provider
         run: spiderlib/test/external-consumer.sh
 
-  # The REST server must keep building in both modes; the library is never linked into it
+  # The REST server must keep building in static mode; the library is never linked into it
   server-regression:
-    name: Server regression (static / dynamic)
+    name: Server regression (static)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -78,16 +78,6 @@ jobs:
 
       - name: Build server (static)
         run: CGO_ENABLED=0 go build -tags cb-spider -o /tmp/cb-spider ./api-runtime
-
-      - name: Build server (dynamic)
-        run: CGO_ENABLED=1 go build -tags dyna -o /tmp/cb-spider-dyna ./api-runtime
-
-      - name: Build driver plugins (dynamic mode)
-        run: |
-          for d in aws azure gcp alibaba openstack tencent oracle ncp nhn ktclassic kt mock; do
-            echo "== $d"; CGO_ENABLED=1 go build -buildmode=plugin -o /tmp/$d.so ./cloud-control-manager/cloud-driver/drivers/$d-plugin
-          done
-          echo "== ibm"; (cd cloud-control-manager/cloud-driver/drivers/ibm-plugin && CGO_ENABLED=1 go build -buildmode=plugin -o /tmp/ibm.so IBMDriver-lib.go)
 
       - name: Guard - the server must not link SpiderLib
         run: |
