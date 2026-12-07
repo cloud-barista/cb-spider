@@ -906,13 +906,13 @@ func (ic *IbmClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo i
 			NameId:   RetrieveUnableErr,
 			SystemId: RetrieveUnableErr,
 		},
-		OnAutoScaling:            nodeGroupReqInfo.OnAutoScaling,
+		OnAutoScaling:   nodeGroupReqInfo.OnAutoScaling,
 		DesiredNodeSize: int(*newNodeGroup.WorkerCount),
 		MinNodeSize:     minNodeSize,
 		MaxNodeSize:     maxNodeSize,
 		Status:          ic.getNodeGroupStatusFromString(*newNodeGroup.Lifecycle.DesiredState),
-		Nodes:                    nodesIID,
-		KeyValueList:             nil,
+		Nodes:           nodesIID,
+		KeyValueList:    nil,
 	}, nil
 }
 
@@ -1156,9 +1156,9 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 				workerPoolAutoscalerConfigs[i].MaxSize = MaxNodeSize
 			}
 			newNodeGroupInfo = append(newNodeGroupInfo, irs.NodeGroupInfo{
-				IId:                      irs.IID{NameId: workerPoolAutoscalerConfigs[i].Name},
-				OnAutoScaling:            workerPoolAutoscalerConfigs[i].Enabled,
-				MinNodeSize:              workerPoolAutoscalerConfigs[i].MinSize,
+				IId:           irs.IID{NameId: workerPoolAutoscalerConfigs[i].Name},
+				OnAutoScaling: workerPoolAutoscalerConfigs[i].Enabled,
+				MinNodeSize:   workerPoolAutoscalerConfigs[i].MinSize,
 				MaxNodeSize:   workerPoolAutoscalerConfigs[i].MaxSize,
 			})
 		}
@@ -1220,13 +1220,13 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 			NameId:   RetrieveUnableErr,
 			SystemId: RetrieveUnableErr,
 		},
-		OnAutoScaling:            newNodeGroupInfo[changedNodeGroupIndex].OnAutoScaling,
+		OnAutoScaling:   newNodeGroupInfo[changedNodeGroupIndex].OnAutoScaling,
 		DesiredNodeSize: getIBMWorkerPoolSize(*targetNodeGroup),
 		MinNodeSize:     newNodeGroupInfo[changedNodeGroupIndex].MinNodeSize,
 		MaxNodeSize:     newNodeGroupInfo[changedNodeGroupIndex].MaxNodeSize,
 		Status:          ic.getNodeGroupStatusFromString(targetNodeGroup.Lifecycle.DesiredState),
-		Nodes:                    nodesIID,
-		KeyValueList:             nil,
+		Nodes:           nodesIID,
+		KeyValueList:    nil,
 	}, nil
 }
 
@@ -2596,4 +2596,3 @@ func applyIBMNodeGroupScalingInfo(nodeGroups []irs.NodeGroupInfo, data string) e
 	}
 	return nil
 }
-

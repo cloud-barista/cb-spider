@@ -400,7 +400,25 @@ func (handler *IbmRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 		}
 	}
 
+	// The CreateResourceInstance result is a snapshot taken at provisioning time
+	// (state "provisioning", no endpoint). Read the instance again now that it is
+	// ready, so the caller gets its current status and endpoint.
+	createdIID := irs.IID{NameId: rdbmsReqInfo.IId.NameId, SystemId: resourceInstanceID}
+	createdInfo, getErr := handler.GetRDBMS(createdIID)
+	if getErr == nil {
+		// GetRDBMS does not report these; keep the requested values.
+		if createdInfo.MasterUserName == "" {
+			createdInfo.MasterUserName = rdbmsReqInfo.MasterUserName
+		}
+		createdInfo.HighAvailability = createdInfo.HighAvailability || rdbmsReqInfo.HighAvailability
+		return createdInfo, nil
+	}
+	cblogger.Warnf("[IBM] CreateRDBMS: failed to read created RDBMS %s(%s), returning request-based info: %v",
+		createdIID.NameId, createdIID.SystemId, getErr)
+
 	info := handler.convertResourceInstanceToRDBMSInfo(result)
+	// The instance reached "active" above; the snapshot still says "provisioning".
+	info.Status = irs.RDBMSAvailable
 	info.DBEngineVersion = rdbmsReqInfo.DBEngineVersion
 	info.StorageSize = rdbmsReqInfo.StorageSize
 	info.DBSpec = rdbmsReqInfo.DBSpec
@@ -1146,10 +1164,14 @@ func convertIBMStateToRDBMSStatus(state string) irs.RDBMSStatus {
 	switch state {
 	case "active":
 		return irs.RDBMSAvailable
-	case "provisioning":
+	case "pre_provisioning", "provisioning":
 		return irs.RDBMSCreating
 	case "inactive":
 		return irs.RDBMSStopped
+	case "pending_removal":
+		// Deletion is in progress; the instance still exists until it becomes
+		// "pending_reclamation" or "removed".
+		return irs.RDBMSDeleting
 	case "removed", "pending_reclamation":
 		// Instance has been deleted (or is awaiting reclamation); it is not a
 		// stopped instance that can be resumed.
