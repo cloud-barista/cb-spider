@@ -31,7 +31,7 @@ func (ac *AzureClusterHandler) GetClusterAutoscaler(clusterIID irs.IID) (irs.Clu
 	start := call.Start()
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		getErr := fmt.Errorf("Failed to Get Cluster Autoscaler. err = %w", err)
+		getErr := fmt.Errorf("failed to get cluster autoscaler. err = %w", err)
 		cblogger.Error(getErr.Error())
 		LoggingError(hiscallInfo, getErr)
 		return irs.ClusterAutoscalerInfo{}, getErr
@@ -53,13 +53,13 @@ func (ac *AzureClusterHandler) SetClusterAutoscaler(clusterIID irs.IID, settings
 	}
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		setErr := fmt.Errorf("Failed to Set Cluster Autoscaler. err = %w", err)
+		setErr := fmt.Errorf("failed to set cluster autoscaler. err = %w", err)
 		cblogger.Error(setErr.Error())
 		LoggingError(hiscallInfo, setErr)
 		return irs.ClusterAutoscalerInfo{}, setErr
 	}
 	if getClusterStatus(&cluster) != irs.ClusterActive {
-		setErr := errors.New("Failed to Set Cluster Autoscaler. err = Cluster's status must be Active")
+		setErr := errors.New("failed to set cluster autoscaler. err = cluster's status must be Active")
 		LoggingError(hiscallInfo, setErr)
 		return irs.ClusterAutoscalerInfo{}, setErr
 	}
@@ -83,14 +83,14 @@ func (ac *AzureClusterHandler) SetClusterAutoscaler(clusterIID irs.IID, settings
 	// The profile is part of the ManagedCluster resource: a PUT of the cluster as read, as UpgradeCluster does.
 	poller, err := ac.ManagedClustersClient.BeginCreateOrUpdate(ac.Ctx, ac.Region.Region, *cluster.Name, cluster, nil)
 	if err != nil {
-		setErr := fmt.Errorf("Failed to Set Cluster Autoscaler. err = %w", err)
+		setErr := fmt.Errorf("failed to set cluster autoscaler. err = %w", err)
 		cblogger.Error(setErr.Error())
 		LoggingError(hiscallInfo, setErr)
 		return irs.ClusterAutoscalerInfo{}, setErr
 	}
 	result, err := poller.PollUntilDone(ac.Ctx, nil)
 	if err != nil {
-		setErr := fmt.Errorf("Failed to Set Cluster Autoscaler. err = %w", err)
+		setErr := fmt.Errorf("failed to set cluster autoscaler. err = %w", err)
 		cblogger.Error(setErr.Error())
 		LoggingError(hiscallInfo, setErr)
 		return irs.ClusterAutoscalerInfo{}, setErr

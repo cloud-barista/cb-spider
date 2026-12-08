@@ -63,7 +63,7 @@ func (clusterHandler *TencentClusterHandler) GetClusterAutoscaler(clusterIID irs
 			return tencentAutoscalerInfo(option), nil
 		}
 	}
-	err = fmt.Errorf("Failed to Get Cluster Autoscaler: %w", err)
+	err = fmt.Errorf("failed to get cluster autoscaler: %w", err)
 	cblogger.Error(err)
 	callLogInfo.ErrorMSG = err.Error()
 	calllogger.Error(call.String(callLogInfo))
@@ -76,7 +76,7 @@ func (clusterHandler *TencentClusterHandler) SetClusterAutoscaler(clusterIID irs
 	start := call.Start()
 
 	fail := func(err error) (irs.ClusterAutoscalerInfo, error) {
-		err = fmt.Errorf("Failed to Set Cluster Autoscaler: %w", err)
+		err = fmt.Errorf("failed to set cluster autoscaler: %w", err)
 		cblogger.Error(err)
 		callLogInfo.ElapsedTime = call.Elapsed(start)
 		callLogInfo.ErrorMSG = err.Error()

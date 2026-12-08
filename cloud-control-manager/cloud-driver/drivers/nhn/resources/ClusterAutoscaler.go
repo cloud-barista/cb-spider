@@ -63,7 +63,7 @@ func (nch *NhnCloudClusterHandler) GetClusterAutoscaler(clusterIID irs.IID) (irs
 	start := call.Start()
 	_, list, err := nch.listNodeGroupAutoscale(clusterIID)
 	if err != nil {
-		err = fmt.Errorf("Failed to Get Cluster Autoscaler: %w", err)
+		err = fmt.Errorf("failed to get cluster autoscaler: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.ClusterAutoscalerInfo{}, err
@@ -76,7 +76,7 @@ func (nch *NhnCloudClusterHandler) SetClusterAutoscaler(clusterIID irs.IID, sett
 	hiscallInfo := getCallLogScheme(nch.RegionInfo.Region, call.CLUSTER, clusterIID.NameId, "SetClusterAutoscaler()")
 	start := call.Start()
 	fail := func(err error) (irs.ClusterAutoscalerInfo, error) {
-		err = fmt.Errorf("Failed to Set Cluster Autoscaler: %w", err)
+		err = fmt.Errorf("failed to set cluster autoscaler: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.ClusterAutoscalerInfo{}, err

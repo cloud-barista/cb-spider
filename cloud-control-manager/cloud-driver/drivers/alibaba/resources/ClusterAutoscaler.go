@@ -100,7 +100,7 @@ func (ach *AlibabaClusterHandler) GetClusterAutoscaler(clusterIID irs.IID) (irs.
 	hiscallInfo := GetCallLogScheme(ach.RegionInfo, call.CLUSTER, clusterIID.NameId, "GetClusterAutoscaler()")
 	start := call.Start()
 	fail := func(err error) (irs.ClusterAutoscalerInfo, error) {
-		err = fmt.Errorf("Failed to Get Cluster Autoscaler: %w", err)
+		err = fmt.Errorf("failed to get cluster autoscaler: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.ClusterAutoscalerInfo{}, err
@@ -127,7 +127,7 @@ func (ach *AlibabaClusterHandler) SetClusterAutoscaler(clusterIID irs.IID, setti
 	hiscallInfo := GetCallLogScheme(ach.RegionInfo, call.CLUSTER, clusterIID.NameId, "SetClusterAutoscaler()")
 	start := call.Start()
 	fail := func(err error) (irs.ClusterAutoscalerInfo, error) {
-		err = fmt.Errorf("Failed to Set Cluster Autoscaler: %w", err)
+		err = fmt.Errorf("failed to set cluster autoscaler: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.ClusterAutoscalerInfo{}, err

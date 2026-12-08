@@ -60,7 +60,7 @@ func (ic *IbmClusterHandler) GetClusterAutoscaler(clusterIID irs.IID) (irs.Clust
 	hiscallInfo := GetCallLogScheme(ic.Region, call.CLUSTER, clusterIID.NameId, "GetClusterAutoscaler()")
 	start := call.Start()
 	fail := func(err error) (irs.ClusterAutoscalerInfo, error) {
-		err = fmt.Errorf("Failed to Get Cluster Autoscaler. err = %w", err)
+		err = fmt.Errorf("failed to get cluster autoscaler. err = %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.ClusterAutoscalerInfo{}, err
@@ -85,7 +85,7 @@ func (ic *IbmClusterHandler) SetClusterAutoscaler(clusterIID irs.IID, settings i
 	hiscallInfo := GetCallLogScheme(ic.Region, call.CLUSTER, clusterIID.NameId, "SetClusterAutoscaler()")
 	start := call.Start()
 	fail := func(err error) (irs.ClusterAutoscalerInfo, error) {
-		err = fmt.Errorf("Failed to Set Cluster Autoscaler. err = %w", err)
+		err = fmt.Errorf("failed to set cluster autoscaler. err = %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.ClusterAutoscalerInfo{}, err
