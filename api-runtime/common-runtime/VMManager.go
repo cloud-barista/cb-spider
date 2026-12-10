@@ -2452,34 +2452,37 @@ func DeleteVM(connectionName string, rsType string, nameID string, force string)
 	// Check Sync Called
 	waiter := NewWaiter(15, 600) // (sleep, timeout)
 
+	// The VM is deleted only when the CSP reports it as not found, NotExist or Terminated.
+	// Any other error, even with status Failed, does not mean the VM is gone.
+	var lastErr error
 	for {
 		status, err := handler.(cres.VMHandler).GetVMStatus(driverIId)
-		if status == cres.NotExist { // alibaba returns NotExist with err==nil
-			err = fmt.Errorf("Not Found %s", driverIId.SystemId)
+		if status == cres.NotExist { // e.g. alibaba and tencent return NotExist with err==nil
+			break
 		}
 		if err != nil {
 			if checkNotFoundError(err) { // VM can be deleted after terminate.
 				break
 			}
-			if status == cres.Failed { // tencent returns Failed with "Not Found Status error msg" in Korean
-				break
-			}
 			cblog.Error(err)
-			if force != "true" {
-				callInfo.ErrorMSG = err.Error()
-				callogger.Info(call.String(callInfo))
-				return false, status, err
-			} else {
+			if force == "true" {
 				break
 			}
-		}
-		if status == cres.Terminated {
-			vmStatus = status
-			break
+			// The error may be temporary (e.g. throttling): keep polling until the timeout.
+			lastErr = err
+		} else {
+			lastErr = nil
+			if status == cres.Terminated {
+				vmStatus = status
+				break
+			}
 		}
 
 		if !waiter.Wait() {
 			err := fmt.Errorf("[%s] Failed to terminate VM %s. (Timeout=%v)", connectionName, driverIId.NameId, waiter.Timeout)
+			if lastErr != nil {
+				err = fmt.Errorf("%v: last status check error: %w", err, lastErr)
+			}
 			if force != "true" {
 				callInfo.ErrorMSG = err.Error()
 				callogger.Info(call.String(callInfo))
