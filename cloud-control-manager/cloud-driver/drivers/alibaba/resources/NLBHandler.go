@@ -3,6 +3,7 @@ package resources
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk/requests"
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/ecs"
@@ -59,10 +60,10 @@ https://www.alibabacloud.com/help/en/server-load-balancer/latest/createloadbalan
 
 	같은이름의 NLB생성가능. ID가 다름.
 */
-func (NLBHandler *AlibabaNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo, error) {
+func (NLBHandler *AlibabaNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (nlbInfo irs.NLBInfo, err error) {
 	// validation Check
 	//// validation check area
-	err := NLBHandler.validateCreateNLB(nlbReqInfo)
+	err = NLBHandler.validateCreateNLB(nlbReqInfo)
 	if err != nil {
 		cblogger.Error("validateCreateNLB ", err)
 		return irs.NLBInfo{}, err
@@ -137,60 +138,62 @@ func (NLBHandler *AlibabaNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 	}
 	cblogger.Debug(response)
 
+	// Delete the CLB unless the creation completes. Its listeners are deleted together.
+	// This also runs during a panic; the panic itself is not recovered here.
+	completed := false
+	defer func() {
+		if completed {
+			return
+		}
+		delErr := retryNLBCall(nlbRollbackDeleteAttempts, "DeleteLoadBalancer "+response.LoadBalancerId, func() error {
+			deleteRequest := slb.CreateDeleteLoadBalancerRequest()
+			deleteRequest.LoadBalancerId = response.LoadBalancerId
+			_, e := NLBHandler.Client.DeleteLoadBalancer(deleteRequest)
+			return e
+		})
+		if delErr != nil {
+			cblogger.Errorf("failed to roll back CLB %s: %v", response.LoadBalancerId, delErr)
+			callLogInfo.ErrorMSG = delErr.Error()
+			callogger.Info(call.String(callLogInfo))
+			if err != nil {
+				err = fmt.Errorf("%w; failed to roll back CLB %s: %v", err, response.LoadBalancerId, delErr)
+			}
+			return
+		}
+		cblogger.Infof("rolled back CLB %s", response.LoadBalancerId)
+	}()
+
 	nlbIID := irs.IID{NameId: nlbReqInfo.IId.NameId, SystemId: response.LoadBalancerId}
 
 	////// add Listener /////
 	nlbListener, err := NLBHandler.AddLoadBalancerListener(nlbIID, nlbReqInfo)
 	if err != nil {
-		// 자원 회수
-		deleteRequest := slb.CreateDeleteLoadBalancerRequest()
-		deleteRequest.LoadBalancerId = response.LoadBalancerId
-		_, delerr := NLBHandler.Client.DeleteLoadBalancer(deleteRequest)
-		if delerr != nil {
-			callLogInfo.ErrorMSG = delerr.Error()
-			callogger.Info(call.String(callLogInfo))
-
-			return irs.NLBInfo{}, errors.New(err.Error() + " recalled of resource " + delerr.Error())
-		}
-		return irs.NLBInfo{}, errors.New(err.Error() + " recalled of resource ")
+		return irs.NLBInfo{}, err
 	}
 	// Listener 생성 후에는 start를 시켜줘야 Active가 됨. 안하면 Inactive상태
 	cblogger.Debug(nlbListener)
 
 	////// add VM Group /////
-	nlbVmGroup, vmGroupErr := NLBHandler.addBackendServer(nlbIID, nlbReqInfo)
+	nlbVmGroup, err := NLBHandler.addBackendServer(nlbIID, nlbReqInfo)
 	//nlbVmGroup, err := NLBHandler.addVMGroupInfo(nlbIID, nlbReqInfo)// VServerGroup 으로 만들 때
-	if vmGroupErr != nil {
-		// 자원 회수 : Listener
-		delListenerResult, delListenerErr := NLBHandler.deleteLoadBalancerListener(nlbIID, nlbReqInfo)
-		if delListenerErr != nil {
-			cblogger.Error("deleteLoadBalancerListener err ", delListenerErr)
-		}
-		cblogger.Info("deleteLoadBalancerListener result ", delListenerResult)
-
-		// 자원 회수 : LB 껍데기
-		deleteRequest := slb.CreateDeleteLoadBalancerRequest()
-		deleteRequest.LoadBalancerId = response.LoadBalancerId
-		_, delLBerr := NLBHandler.Client.DeleteLoadBalancer(deleteRequest)
-		if delLBerr != nil {
-			callLogInfo.ErrorMSG = delLBerr.Error()
-			callogger.Info(call.String(callLogInfo))
-
-			return irs.NLBInfo{}, errors.New(" recalled of resource " + delLBerr.Error())
-		}
-		return irs.NLBInfo{}, errors.New(" recalled of resource " + vmGroupErr.Error())
+	if err != nil {
+		return irs.NLBInfo{}, err
 	}
 	cblogger.Debug(nlbVmGroup)
 
-	//nlbReqInfo.IId.SystemId = response.LoadBalancerId
-	//returnNlbInfo := irs.NLBInfo{}
-	//returnNlbInfo.IId.SystemId = response.LoadBalancerId
-	returnNlbInfo, err := NLBHandler.GetNLB(irs.IID{SystemId: response.LoadBalancerId})
+	// The CLB is already created, so retry the lookup before rolling it back:
+	// the error may be temporary, such as throttling.
+	err = retryNLBCall(nlbCreateGetAttempts, "GetNLB "+response.LoadBalancerId, func() error {
+		var getErr error
+		nlbInfo, getErr = NLBHandler.GetNLB(irs.IID{SystemId: response.LoadBalancerId})
+		return getErr
+	})
 	if err != nil {
-		return irs.NLBInfo{}, errors.New("Load balancer created successfully. However, the inquiry failed for the following reasons:" + err.Error())
+		return irs.NLBInfo{}, fmt.Errorf("failed to get CLB %s after creation: %w", response.LoadBalancerId, err)
 	}
 
-	return returnNlbInfo, err
+	completed = true
+	return nlbInfo, nil
 }
 
 /*
@@ -869,44 +872,28 @@ func (NLBHandler *AlibabaNLBHandler) modifyLoadBalancerUdpListener(nlbIID irs.II
 	return irs.ListenerInfo{}, nil
 }
 
-/*
-listenerPort : required
-listenerProtocol : not required 이나, 동일한 포트를 쓰는 리스너가 여러개면 required
-*/
-func (NLBHandler *AlibabaNLBHandler) deleteLoadBalancerListener(nlbIID irs.IID, nlbReqInfo irs.NLBInfo) (bool, error) {
-	listener := nlbReqInfo.Listener
-	cblogger.Debug(listener)
-	listenerRequest := slb.CreateDeleteLoadBalancerListenerRequest()
-	listenerRequest.LoadBalancerId = nlbIID.SystemId
-	listenerRequest.ListenerProtocol = listener.Protocol
-	listenerRequest.ListenerPort = requests.Integer(listener.Port)
-	listenerRequest.RegionId = NLBHandler.Region.Region // 일단은 동일 region으로 set.
+// Attempts for the calls retried by CreateNLB, and the base wait between attempts.
+// The wait grows with each attempt: interval, 2*interval, ...
+var (
+	nlbCreateGetAttempts      = 3
+	nlbRollbackDeleteAttempts = 3
+	nlbRetryInterval          = 3 * time.Second
+)
 
-	callogger := call.GetLogger("HISCALL")
-	callLogInfo := call.CLOUDLOGSCHEMA{
-		CloudOS:      call.ALIBABA,
-		RegionZone:   NLBHandler.Region.Zone,
-		ResourceType: call.NLB,
-		ResourceName: "List()",
-		CloudOSAPI:   "deleteLoadBalancers()",
-		ElapsedTime:  "",
-		ErrorMSG:     "",
+// retryNLBCall calls fn until it succeeds or attempts calls have failed,
+// and returns the last error.
+func retryNLBCall(attempts int, what string, fn func() error) error {
+	var err error
+	for i := 1; i <= attempts; i++ {
+		if err = fn(); err == nil {
+			return nil
+		}
+		if i < attempts {
+			cblogger.Warnf("%s failed (attempt %d/%d), retrying: %v", what, i, attempts, err)
+			time.Sleep(time.Duration(i) * nlbRetryInterval)
+		}
 	}
-	callLogStart := call.Start()
-	cblogger.Debug(listenerRequest)
-	response, err := NLBHandler.Client.DeleteLoadBalancerListener(listenerRequest)
-	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	if err != nil {
-		callLogInfo.ErrorMSG = err.Error()
-		callogger.Info(call.String(callLogInfo))
-
-		return false, err
-	}
-	cblogger.Debug(response)
-	requestId := response.RequestId
-	cblogger.Debug(response)
-	cblogger.Debug(requestId)
-	return true, nil
+	return err
 }
 
 /*
