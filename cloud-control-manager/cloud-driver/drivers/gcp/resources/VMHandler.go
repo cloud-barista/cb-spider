@@ -859,9 +859,16 @@ func ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 		//resultStatus = "Resuming" // Resume 요청을 받아서 재기동되는 단계에도 Pending이 있기 때문에 Pending은 Resuming으로 맵핑함.
 	} else if strings.EqualFold(vmStatus, "RUNNING") {
 		resultStatus = "Running"
-	} else if strings.EqualFold(vmStatus, "STOPPING") {
+	} else if strings.EqualFold(vmStatus, "PENDING") {
+		// Flex Start: waiting for capacity before provisioning
+		resultStatus = "Creating"
+	} else if strings.EqualFold(vmStatus, "STOPPING") || strings.EqualFold(vmStatus, "PENDING_STOP") || strings.EqualFold(vmStatus, "SUSPENDING") {
 		resultStatus = "Suspending"
-	} else if strings.EqualFold(vmStatus, "Terminated") {
+	} else if strings.EqualFold(vmStatus, "DEPROVISIONING") {
+		// tear-down after the instance halts, both on stop and on delete;
+		// GetVMStatus reports Terminating when a delete operation is running
+		resultStatus = "Suspending"
+	} else if strings.EqualFold(vmStatus, "TERMINATED") || strings.EqualFold(vmStatus, "STOPPED") || strings.EqualFold(vmStatus, "SUSPENDED") {
 		resultStatus = "Suspended"
 	} else if strings.EqualFold(vmStatus, "STAGING") {
 		resultStatus = "Resuming"
@@ -915,9 +922,10 @@ func (vmHandler *GCPVMHandler) GetVMStatus(vmID irs.IID) (irs.VMStatus, error) {
 	// Get powerState, provisioningState
 	//vmStatus := instanceView.Status
 	vmStatus, errStatus := ConvertVMStatusString(instanceView.Status)
-	// GCP reports an instance being deleted as STOPPING and then TERMINATED (= stopped), exactly
-	// like a stop. Only in those states, check for a running delete operation to report Terminating.
-	if errStatus == nil && (strings.EqualFold(instanceView.Status, "STOPPING") || strings.EqualFold(instanceView.Status, "TERMINATED")) {
+	// GCP reports an instance being deleted as STOPPING, DEPROVISIONING and then TERMINATED (= stopped),
+	// exactly like a stop. Only in those states, check for a running delete operation to report Terminating.
+	if errStatus == nil && (strings.EqualFold(instanceView.Status, "STOPPING") || strings.EqualFold(instanceView.Status, "DEPROVISIONING") ||
+		strings.EqualFold(instanceView.Status, "TERMINATED")) {
 		if vmHandler.isBeingDeleted(projectID, zone, instanceView.Id) {
 			vmStatus = irs.Terminating
 		}

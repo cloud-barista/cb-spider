@@ -1196,6 +1196,12 @@ func ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 		resultStatus = "Resuming"
 	} else if strings.EqualFold(vmStatus, "running") {
 		resultStatus = "Running"
+	} else if strings.EqualFold(vmStatus, "ENTER_SERVICE_LIVE_MIGRATE") || strings.EqualFold(vmStatus, "SERVICE_LIVE_MIGRATE") ||
+		strings.EqualFold(vmStatus, "EXIT_SERVICE_LIVE_MIGRATE") {
+		// live migration keeps the instance running
+		resultStatus = "Running"
+	} else if strings.EqualFold(vmStatus, "LAUNCH_FAILED") {
+		resultStatus = "Failed"
 	} else if strings.EqualFold(vmStatus, "stopping") {
 		resultStatus = "Suspending"
 	} else if strings.EqualFold(vmStatus, "stopped") {
@@ -1211,6 +1217,9 @@ func ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 	} else if strings.EqualFold(vmStatus, "shut-down") {
 		resultStatus = "Terminated"
 	} else if strings.EqualFold(vmStatus, "Terminated") {
+		resultStatus = "Terminated"
+	} else if strings.EqualFold(vmStatus, "SHUTDOWN") {
+		// stopped and waiting to be destroyed (isolated, e.g. in the recycle bin)
 		resultStatus = "Terminated"
 	} else {
 		//resultStatus = "Failed"
