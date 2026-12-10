@@ -24,7 +24,9 @@ func TestMain(m *testing.M) {
 		if err != nil {
 			panic(err)
 		}
-		os.Setenv("CBSPIDER_ROOT", root)
+		if err := os.Setenv("CBSPIDER_ROOT", root); err != nil {
+			panic(err)
+		}
 	}
 	InitLog()
 	nlbRetryInterval = 0 // do not wait between retries in tests
