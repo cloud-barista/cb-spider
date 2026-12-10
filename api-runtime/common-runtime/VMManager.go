@@ -2485,6 +2485,11 @@ func DeleteVM(connectionName string, rsType string, nameID string, force string)
 				callogger.Info(call.String(callInfo))
 				return false, status, err
 			}
+			// force: stop waiting and go on to delete the metadata.
+			// Without this break the loop never ends: after the timeout, Wait() returns
+			// false at once without sleeping, so GetVMStatus would be called without pause.
+			cblog.Error(err)
+			break
 		}
 	} // end of for
 
