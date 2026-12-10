@@ -581,6 +581,9 @@ func getRoutes() []route {
 		{"GET", "/cluster/:Name/storagedriver", ListStorageDriver},
 		{"PUT", "/cluster/:Name/storagedriver", EnableStorageDriver},
 		{"DELETE", "/cluster/:Name/storagedriver/:Kind", DisableStorageDriver},
+		//-- for Cluster Autoscaler
+		{"GET", "/cluster/:Name/autoscaler", GetClusterAutoscaler},
+		{"PUT", "/cluster/:Name/autoscaler", SetClusterAutoscaler},
 		{"GET", "/cspvm/:Id", GetCSPVM},
 
 		//-- for management
