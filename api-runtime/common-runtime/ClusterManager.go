@@ -1918,8 +1918,17 @@ func RemoveNodeGroup(connectionName string, clusterName string, nodeGroupName st
 		return false, err
 	}
 
+	// Hold the write lock only while looking up the IIDs and requesting the removal to the CSP.
+	// The wait until the NodeGroup disappears runs without the lock, like DeleteCluster.
 	clusterSPLock.Lock(connectionName, clusterName)
-	defer clusterSPLock.Unlock(connectionName, clusterName)
+	locked := true
+	unlock := func() {
+		if locked {
+			clusterSPLock.Unlock(connectionName, clusterName)
+			locked = false
+		}
+	}
+	defer unlock()
 
 	if err := checkClusterNotDeleting(connectionName, clusterName); err != nil {
 		cblog.Error(err)
@@ -1955,6 +1964,22 @@ func RemoveNodeGroup(connectionName string, clusterName string, nodeGroupName st
 	if force != "true" {
 		if !result {
 			return result, nil
+		}
+	}
+
+	// Many CSPs remove a NodeGroup asynchronously. Wait until the CSP no longer lists it,
+	// so that its metadata is not deleted while the NodeGroup still exists.
+	// Release the lock meanwhile, and mark the cluster so that its other changes are rejected.
+	if force != "true" {
+		markClusterBusy(connectionName, clusterName, fmt.Sprintf("NodeGroup '%s' is being removed from Cluster '%s'", nodeGroupName, clusterName))
+		unlock()
+		err = waitNodeGroupRemoved(handler, connectionName, cluserDriverIID, nodeGroupDriverIID)
+		clusterSPLock.Lock(connectionName, clusterName)
+		locked = true
+		unmarkClusterDeleting(connectionName, clusterName)
+		if err != nil {
+			cblog.Error(err)
+			return false, err
 		}
 	}
 
@@ -2442,21 +2467,27 @@ func clusterCreateRefTargets(reqInfo cres.ClusterInfo) createRefTargets {
 	return t
 }
 
-// clustersDeleting marks the clusters whose DeleteCluster released the cluster lock while waiting
-// for the CSP to finish the deletion. Changes of such a cluster are rejected right away.
+// clustersDeleting marks the clusters whose DeleteCluster or RemoveNodeGroup released the cluster lock
+// while waiting for the CSP to finish. Changes of such a cluster are rejected right away.
 var clustersDeleting = struct {
 	sync.Mutex
-	m map[string]bool // "<connection>/<cluster name>"
-}{m: map[string]bool{}}
+	m map[string]string // "<connection>/<cluster name>" -> reason for the rejection
+}{m: map[string]string{}}
 
 func clusterDeletingKey(connectionName, clusterName string) string {
 	return inUseConn(connectionName) + "/" + clusterName
 }
 
 func markClusterDeleting(connectionName, clusterName string) {
+	markClusterBusy(connectionName, clusterName, fmt.Sprintf("Cluster '%s' is being deleted in connection '%s'", clusterName, connectionName))
+}
+
+// markClusterBusy marks the cluster with the reason that checkClusterNotDeleting returns.
+// The caller should hold the cluster's write lock and have checked checkClusterNotDeleting.
+func markClusterBusy(connectionName, clusterName, reason string) {
 	clustersDeleting.Lock()
 	defer clustersDeleting.Unlock()
-	clustersDeleting.m[clusterDeletingKey(connectionName, clusterName)] = true
+	clustersDeleting.m[clusterDeletingKey(connectionName, clusterName)] = reason
 }
 
 func unmarkClusterDeleting(connectionName, clusterName string) {
@@ -2465,16 +2496,62 @@ func unmarkClusterDeleting(connectionName, clusterName string) {
 	delete(clustersDeleting.m, clusterDeletingKey(connectionName, clusterName))
 }
 
-// checkClusterNotDeleting returns an error if the cluster is being deleted.
+// checkClusterNotDeleting returns an error if the cluster is being deleted
+// or one of its NodeGroups is being removed.
 // The caller should hold the cluster's write lock.
 func checkClusterNotDeleting(connectionName, clusterName string) error {
 	clustersDeleting.Lock()
-	deleting := clustersDeleting.m[clusterDeletingKey(connectionName, clusterName)]
+	reason, busy := clustersDeleting.m[clusterDeletingKey(connectionName, clusterName)]
 	clustersDeleting.Unlock()
-	if deleting {
-		return fmt.Errorf("Cluster '%s' is being deleted in connection '%s'", clusterName, connectionName)
+	if busy {
+		return fmt.Errorf("%s", reason)
 	}
 	return nil
+}
+
+// waitNodeGroupRemoved polls the cluster until the CSP no longer lists the NodeGroup
+// (or the cluster itself is not found). Errors may be temporary, so they are retried until the timeout.
+func waitNodeGroupRemoved(handler cres.ClusterHandler, connectionName string, clusterIID cres.IID, nodeGroupIID cres.IID) error {
+	waiter := NewWaiter(15, 1200) // (sleep, timeout): removing a NodeGroup can take more than 10 minutes
+	var lastErr error
+	for {
+		clusterInfo, err := handler.GetCluster(clusterIID)
+		if err != nil {
+			if checkNotFoundError(err) {
+				return nil
+			}
+			cblog.Error(err)
+			lastErr = err
+		} else {
+			lastErr = nil
+			if !hasNodeGroup(clusterInfo.NodeGroupList, nodeGroupIID) {
+				return nil
+			}
+		}
+
+		if !waiter.Wait() {
+			err = fmt.Errorf("[%s] Failed to remove NodeGroup %s from Cluster %s. (Timeout=%v)",
+				connectionName, nodeGroupIID.NameId, clusterIID.NameId, waiter.Timeout)
+			if lastErr != nil {
+				err = fmt.Errorf("%v: last check error: %w", err, lastErr)
+			}
+			return err
+		}
+	}
+}
+
+// hasNodeGroup reports whether the list has the NodeGroup, matched by SystemId (or NameId if SystemId is empty).
+func hasNodeGroup(nodeGroups []cres.NodeGroupInfo, nodeGroupIID cres.IID) bool {
+	for _, ng := range nodeGroups {
+		if nodeGroupIID.SystemId != "" {
+			if ng.IId.SystemId == nodeGroupIID.SystemId {
+				return true
+			}
+		} else if ng.IId.NameId == nodeGroupIID.NameId {
+			return true
+		}
+	}
+	return false
 }
 
 // deleteNodeGroupIIDInfos deletes the NodeGroup IIDs of a cluster from metadb (used when the cluster IID is removed).
