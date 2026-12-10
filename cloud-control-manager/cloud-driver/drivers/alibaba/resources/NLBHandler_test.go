@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 		os.Setenv("CBSPIDER_ROOT", root)
 	}
 	InitLog()
+	nlbRetryInterval = 0 // do not wait between retries in tests
 	os.Exit(m.Run())
 }
 
@@ -34,6 +35,7 @@ func TestMain(m *testing.M) {
 // so that the real SDK client and handler code run without network access.
 type fakeSLB struct {
 	failOn  map[string]string // Action -> error code to return
+	failN   map[string]int    // Action -> number of first calls to fail (temporary error)
 	panicOn string            // Action to panic on
 	actions []string
 	deleted []string // LoadBalancerIds passed to DeleteLoadBalancer
@@ -54,6 +56,9 @@ func (f *fakeSLB) RoundTrip(req *http.Request) (*http.Response, error) {
 	status, body := http.StatusOK, `{"RequestId":"req"}`
 	if code, ok := f.failOn[action]; ok {
 		status, body = http.StatusBadRequest, `{"RequestId":"req","Code":"`+code+`","Message":"injected"}`
+	} else if f.failN[action] > 0 {
+		f.failN[action]--
+		status, body = http.StatusBadRequest, `{"RequestId":"req","Code":"Throttling","Message":"injected"}`
 	} else {
 		switch action {
 		case "CreateLoadBalancer":
@@ -95,8 +100,13 @@ func testNLBReq() irs.NLBInfo {
 
 func assertRolledBackOnce(t *testing.T, fake *fakeSLB) {
 	t.Helper()
-	if !slices.Equal(fake.deleted, []string{testCLBID}) {
-		t.Errorf("DeleteLoadBalancer calls = %v, want exactly one for %s (API calls: %v)", fake.deleted, testCLBID, fake.actions)
+	assertDeleteCalls(t, fake, 1)
+}
+
+func assertDeleteCalls(t *testing.T, fake *fakeSLB, want int) {
+	t.Helper()
+	if !slices.Equal(fake.deleted, slices.Repeat([]string{testCLBID}, want)) {
+		t.Errorf("DeleteLoadBalancer calls = %v, want %d for %s (API calls: %v)", fake.deleted, want, testCLBID, fake.actions)
 	}
 }
 
@@ -162,7 +172,7 @@ func TestCreateNLBReportsCLBIDWhenRollbackFails(t *testing.T) {
 			fake := &fakeSLB{failOn: map[string]string{action: "Injected.Step", "DeleteLoadBalancer": "Injected.Delete"}}
 			_, err := newTestNLBHandler(t, fake).CreateNLB(testNLBReq())
 			assertErrorContains(t, err, "Injected.Step", "Injected.Delete", testCLBID)
-			assertRolledBackOnce(t, fake)
+			assertDeleteCalls(t, fake, nlbRollbackDeleteAttempts)
 		})
 	}
 }
@@ -192,7 +202,11 @@ func TestCreateNLBRollsBackOnPanic(t *testing.T) {
 			if recovered != "injected panic in AddBackendServers" {
 				t.Errorf("recovered = %v, want the original panic to propagate", recovered)
 			}
-			assertRolledBackOnce(t, fake)
+			if tc.failOn != nil {
+				assertDeleteCalls(t, fake, nlbRollbackDeleteAttempts)
+			} else {
+				assertRolledBackOnce(t, fake)
+			}
 			if tc.failOn != nil {
 				for _, want := range []string{testCLBID, "Injected.Delete"} {
 					if !strings.Contains(logs.String(), want) {
@@ -202,4 +216,33 @@ func TestCreateNLBRollsBackOnPanic(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCreateNLBRetriesGetNLBBeforeRollback(t *testing.T) {
+	// GetNLB fails with a temporary error on all but the last attempt.
+	fake := &fakeSLB{failN: map[string]int{"DescribeLoadBalancerAttribute": nlbCreateGetAttempts - 1}}
+	info, err := newTestNLBHandler(t, fake).CreateNLB(testNLBReq())
+	if err != nil {
+		t.Fatalf("CreateNLB() error = %v", err)
+	}
+	if info.IId.SystemId != testCLBID {
+		t.Errorf("SystemId = %q, want %q", info.IId.SystemId, testCLBID)
+	}
+	if len(fake.deleted) != 0 {
+		t.Errorf("CLB deleted although GetNLB succeeded on retry: %v", fake.deleted)
+	}
+}
+
+func TestCreateNLBRetriesRollbackDelete(t *testing.T) {
+	// The first DeleteLoadBalancer call fails with a temporary error; the retry succeeds.
+	fake := &fakeSLB{
+		failOn: map[string]string{"AddBackendServers": "Injected.Step"},
+		failN:  map[string]int{"DeleteLoadBalancer": 1},
+	}
+	_, err := newTestNLBHandler(t, fake).CreateNLB(testNLBReq())
+	assertErrorContains(t, err, "Injected.Step")
+	if strings.Contains(err.Error(), "roll back") {
+		t.Errorf("CreateNLB() error = %q, want no rollback failure after a successful retry", err)
+	}
+	assertDeleteCalls(t, fake, 2)
 }

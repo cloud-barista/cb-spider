@@ -145,9 +145,13 @@ func (NLBHandler *AlibabaNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (nlbInfo 
 		if completed {
 			return
 		}
-		deleteRequest := slb.CreateDeleteLoadBalancerRequest()
-		deleteRequest.LoadBalancerId = response.LoadBalancerId
-		if _, delErr := NLBHandler.Client.DeleteLoadBalancer(deleteRequest); delErr != nil {
+		delErr := retryNLBCall(nlbRollbackDeleteAttempts, "DeleteLoadBalancer "+response.LoadBalancerId, func() error {
+			deleteRequest := slb.CreateDeleteLoadBalancerRequest()
+			deleteRequest.LoadBalancerId = response.LoadBalancerId
+			_, e := NLBHandler.Client.DeleteLoadBalancer(deleteRequest)
+			return e
+		})
+		if delErr != nil {
 			cblogger.Errorf("failed to roll back CLB %s: %v", response.LoadBalancerId, delErr)
 			callLogInfo.ErrorMSG = delErr.Error()
 			callogger.Info(call.String(callLogInfo))
@@ -177,7 +181,13 @@ func (NLBHandler *AlibabaNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (nlbInfo 
 	}
 	cblogger.Debug(nlbVmGroup)
 
-	nlbInfo, err = NLBHandler.GetNLB(irs.IID{SystemId: response.LoadBalancerId})
+	// The CLB is already created, so retry the lookup before rolling it back:
+	// the error may be temporary, such as throttling.
+	err = retryNLBCall(nlbCreateGetAttempts, "GetNLB "+response.LoadBalancerId, func() error {
+		var getErr error
+		nlbInfo, getErr = NLBHandler.GetNLB(irs.IID{SystemId: response.LoadBalancerId})
+		return getErr
+	})
 	if err != nil {
 		return irs.NLBInfo{}, fmt.Errorf("failed to get CLB %s after creation: %w", response.LoadBalancerId, err)
 	}
@@ -860,6 +870,30 @@ func (NLBHandler *AlibabaNLBHandler) modifyLoadBalancerUdpListener(nlbIID irs.II
 	cblogger.Debug(response)
 	cblogger.Debug(requestId)
 	return irs.ListenerInfo{}, nil
+}
+
+// Attempts for the calls retried by CreateNLB, and the base wait between attempts.
+// The wait grows with each attempt: interval, 2*interval, ...
+var (
+	nlbCreateGetAttempts      = 3
+	nlbRollbackDeleteAttempts = 3
+	nlbRetryInterval          = 3 * time.Second
+)
+
+// retryNLBCall calls fn until it succeeds or attempts calls have failed,
+// and returns the last error.
+func retryNLBCall(attempts int, what string, fn func() error) error {
+	var err error
+	for i := 1; i <= attempts; i++ {
+		if err = fn(); err == nil {
+			return nil
+		}
+		if i < attempts {
+			cblogger.Warnf("%s failed (attempt %d/%d), retrying: %v", what, i, attempts, err)
+			time.Sleep(time.Duration(i) * nlbRetryInterval)
+		}
+	}
+	return err
 }
 
 /*
