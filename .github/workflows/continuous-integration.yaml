@@ -59,6 +59,12 @@ jobs:
             exit 1
           fi
           base="$PR_BASE"
+          # A pull_request run checks out the PR merged into the current base branch.
+          # pull_request.base.sha can be older than that base, so compare against the
+          # merge commit's first parent; otherwise newer base-branch commits are checked too.
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && git rev-parse --verify --quiet HEAD^2 >/dev/null; then
+            base=$(git rev-parse HEAD^1)
+          fi
           if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
             if [[ "$FULL_VALIDATION" == "true" ]]; then
               base=$(git rev-parse HEAD^ 2>/dev/null || true)
