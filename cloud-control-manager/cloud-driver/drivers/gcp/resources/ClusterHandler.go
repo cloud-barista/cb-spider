@@ -333,7 +333,9 @@ func (ClusterHandler *GCPClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 
 	operationErr := WaitContainerOperationFail(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_CREATE_CLUSTER)
 	if operationErr != nil {
-		cblogger.Error(err)
+		// Go on: the cluster can still exist on GCP (e.g. in the ERROR state), and returning
+		// its info registers it, so that it can be deleted.
+		cblogger.Error(operationErr)
 	}
 	//
 
@@ -509,8 +511,8 @@ func (ClusterHandler *GCPClusterHandler) DeleteCluster(clusterIID irs.IID) (bool
 
 	operationErr := WaitContainerOperationFail(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_DELETE_CLUSTER)
 	if operationErr != nil {
-		cblogger.Error(err)
-		return false, err
+		cblogger.Error(operationErr)
+		return false, operationErr
 	}
 
 	return true, nil
@@ -633,8 +635,8 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 
 	operationErr := WaitContainerOperationFail(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_CREATE_NODE_POOL)
 	if operationErr != nil {
-		cblogger.Error(err)
-		return nodeGroupInfo, err
+		cblogger.Error(operationErr)
+		return nodeGroupInfo, operationErr
 	}
 
 	nodePool, err := getNodePools(ClusterHandler.ContainerClient, projectID, ClusterHandler.Region, clusterIID, nodeGroupReqInfo.IId)
@@ -799,7 +801,7 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 		operationErr := WaitContainerOperationDone(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_SET_NODE_POOL_MANAGEMENT, 30)
 		if operationErr != nil {
 			cblogger.Error(operationErr)
-			return irs.NodeGroupInfo{}, err
+			return irs.NodeGroupInfo{}, operationErr
 		}
 
 	}
@@ -857,7 +859,7 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 		operationErr2 := WaitContainerOperationDone(ClusterHandler.ContainerClient, projectID, region, zone, op2.Name, GCP_CONTAINER_OPERATION_SET_NODE_POOL_SIZE, 30)
 		if operationErr2 != nil {
 			cblogger.Error(operationErr2)
-			return irs.NodeGroupInfo{}, err
+			return irs.NodeGroupInfo{}, operationErr2
 		}
 	}
 
@@ -894,8 +896,8 @@ func (ClusterHandler *GCPClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nod
 
 	operationErr := WaitContainerOperationDone(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_DELETE_NODE_POOL, 600)
 	if operationErr != nil {
-		cblogger.Error(err)
-		return false, err
+		cblogger.Error(operationErr)
+		return false, operationErr
 	}
 
 	return true, nil
@@ -1444,13 +1446,21 @@ func convertCluster(client *compute.Service, credential idrv.CredentialInfo, reg
 		// return irs.ClusterInfo{}, err
 	}
 
+	// While the cluster is being deleted, its instance groups and nodes disappear one by one.
+	// Return the node groups as the cluster record holds them, without looking up their nodes.
+	if clusterInfo.Status == irs.ClusterDeleting {
+		return clusterInfo, nil
+	}
+
 	// mappingClusterInfo sets the nodeGroup info first. nodeGroup.KeyValueList contains the instanceGroupID.
 	cblogger.Info("nodeGroupList ", clusterInfo.NodeGroupList)
 	//nodePools = resp.NodePools
 	nodeGroupList, err := convertNodeGroup(client, credential, region, clusterInfo.NodeGroupList)
-	if err != err { // pass clusterInfo along even if an error occurred
-		// failed to get nodeGroupInfo
+	if err != nil {
+		// Pass clusterInfo along even if the nodes could not be looked up: keep the node groups
+		// as the cluster record holds them.
 		cblogger.Error(err)
+		return clusterInfo, nil
 	}
 
 	clusterInfo.NodeGroupList = nodeGroupList

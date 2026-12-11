@@ -564,6 +564,22 @@ func FindImageByID(client *compute.Service, imageIID irs.IID) (*compute.Image, e
 
 }
 
+// containerOperationResult reports whether the GKE operation has ended and, if so, its error.
+// A GKE operation is DONE whether it succeeded or failed, so op.Error must be checked too.
+// An ABORTING operation is reported as failed.
+func containerOperationResult(op *container.Operation) (bool, error) {
+	switch op.Status {
+	case "DONE":
+		if op.Error != nil && (op.Error.Code != 0 || op.Error.Message != "") {
+			return true, fmt.Errorf("the GKE operation %s (%s) failed: %s (code %d)", op.Name, op.OperationType, op.Error.Message, op.Error.Code)
+		}
+		return true, nil
+	case "ABORTING":
+		return true, fmt.Errorf("the GKE operation %s (%s) is aborting: %s", op.Name, op.OperationType, op.StatusMessage)
+	}
+	return false, nil
+}
+
 // container operation
 func WaitContainerOperationComplete(client *container.Service, project string, region string, zone string, resourceId string, operationType int) error {
 	before_time := time.Now()
@@ -579,7 +595,7 @@ func WaitContainerOperationComplete(client *container.Service, project string, r
 			cblogger.Errorf("WaitUntilOperationComplete / [%s]", err)
 			return err
 		}
-		cblogger.Infof("==> Status: Progress: [%d] / [%s]", opSatus.Progress, opSatus.Status)
+		cblogger.Infof("==> Status: Progress: [%v] / [%s]", opSatus.Progress, opSatus.Status)
 
 		//PENDING, RUNNING, or DONE.
 
@@ -588,16 +604,16 @@ func WaitContainerOperationComplete(client *container.Service, project string, r
 		// RUNNING 	The operation is currently running.
 		// DONE 	The operation is done, either cancelled or completed.
 		// ABORTING 	The operation is aborting.
-		if opSatus.Status == "DONE" {
+		if done, opErr := containerOperationResult(opSatus); done {
 			cblogger.Info("Exiting Wait.", resourceId, ":", opSatus.Status)
-			return nil
+			return opErr
 		}
 
 		time.Sleep(time.Second * 1)
 		after_time := time.Now()
 		diff := after_time.Sub(before_time)
 		if int(diff.Seconds()) > max_time {
-			cblogger.Errorf("Forcing termination of Wait because the status of resource [%s] has not completed within [%d] seconds.", max_time, resourceId)
+			cblogger.Errorf("Forcing termination of Wait because the status of resource [%s] has not completed within [%d] seconds.", resourceId, max_time)
 			return errors.New("Forcing termination of Wait due to the request operation not completing for a long time.")
 		}
 	}
@@ -605,7 +621,9 @@ func WaitContainerOperationComplete(client *container.Service, project string, r
 	return nil
 }
 
-// Success if Fail does not occur for 30 seconds
+// WaitContainerOperationFail waits up to 30 seconds for the operation to fail. It returns the
+// operation's error if the operation fails or aborts in that time, and nil if it succeeds or is
+// still running.
 func WaitContainerOperationFail(client *container.Service, project string, region string, zone string, resourceId string, operationType int) error {
 	before_time := time.Now()
 	max_time := 30
@@ -633,9 +651,9 @@ func WaitContainerOperationFail(client *container.Service, project string, regio
 		// RUNNING 	The operation is currently running.
 		// DONE 	The operation is done, either cancelled or completed.
 		// ABORTING 	The operation is aborting.
-		if opSatus.Status == "ABORTING" {
+		if done, opErr := containerOperationResult(opSatus); done {
 			cblogger.Info("Exiting Wait.", resourceId, ":", opSatus.Status)
-			return nil
+			return opErr
 		}
 
 		time.Sleep(time.Second * 5)
@@ -665,7 +683,7 @@ func WaitContainerOperationDone(client *container.Service, project string, regio
 			return err
 		}
 		cblogger.Debug(opSatus)
-		cblogger.Infof("==> Status: Progress: [%d] / [%s]", opSatus.Progress, opSatus.Status)
+		cblogger.Infof("==> Status: Progress: [%v] / [%s]", opSatus.Progress, opSatus.Status)
 
 		//PENDING, RUNNING, or DONE.
 
@@ -674,16 +692,16 @@ func WaitContainerOperationDone(client *container.Service, project string, regio
 		// RUNNING 	The operation is currently running.
 		// DONE 	The operation is done, either cancelled or completed.
 		// ABORTING 	The operation is aborting.
-		if opSatus.Status == "DONE" {
+		if done, opErr := containerOperationResult(opSatus); done {
 			cblogger.Info("Exiting Wait.", resourceId, ":", opSatus.Status)
-			return nil
+			return opErr
 		}
 
 		time.Sleep(time.Second * 5)
 		after_time := time.Now()
 		diff := after_time.Sub(before_time)
 		if int(diff.Seconds()) > maxTime {
-			cblogger.Errorf("Forcing termination of Wait because the status of resource [%s] has not completed within [%d] seconds.", maxTime, resourceId)
+			cblogger.Errorf("Forcing termination of Wait because the status of resource [%s] has not completed within [%d] seconds.", resourceId, maxTime)
 			return nil
 		}
 	}
