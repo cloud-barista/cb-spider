@@ -918,6 +918,13 @@ func getVmStatus(instanceView armcompute.VirtualMachineInstanceView) irs.VMStatu
 	if provisioningState == "succeeded" && powerState == "stopped" {
 		resultStatus = irs.Suspended
 	}
+	// deallocating/deallocated: stopped and its compute resources released
+	if powerState == "deallocating" && provisioningState != "deleting" {
+		resultStatus = irs.Suspending
+	}
+	if provisioningState == "succeeded" && powerState == "deallocated" {
+		resultStatus = irs.Suspended
+	}
 	if provisioningState == "updating" && powerState == "starting" {
 		resultStatus = irs.Resuming
 	}
@@ -932,6 +939,9 @@ func getVmStatus(instanceView armcompute.VirtualMachineInstanceView) irs.VMStatu
 
 func (vmHandler *AzureVMHandler) cleanDeleteVm(vmIId irs.IID) error {
 	convertedIID, err := ConvertVMIID(vmIId, vmHandler.CredentialInfo, vmHandler.Region)
+	if err != nil {
+		return err
+	}
 	exist, err := CheckExistVM(convertedIID, vmHandler.Region.Region, vmHandler.Client, vmHandler.Ctx)
 	if err != nil {
 		return err
@@ -991,7 +1001,9 @@ func (vmHandler *AzureVMHandler) cleanDeleteVm(vmIId irs.IID) error {
 			CleanTargetResource: cleanResources,
 		})
 		if deperr != nil {
-			return vmDeleteErr
+			// The VM itself is deleted; report the related resources that remain.
+			return fmt.Errorf("the VM %s is deleted, but failed to clean its related resources (NIC: %q, PublicIP: %q, Disk: %q): %w",
+				*vm.Name, cleanResources.NetworkInterfaceName, cleanResources.PublicIPName, cleanResources.VmDiskName, deperr)
 		}
 	}
 	return nil
@@ -1420,8 +1432,8 @@ type CleanVMClientSet struct {
 
 // VMCleanRelatedResource
 func (vmHandler *AzureVMHandler) cleanVMRelatedResource(cleanRelatedResource VMCleanRelatedResource) (bool, error) {
-	curRetryCnt := 0
-	maxRetryCnt := 40 // 15sec * 40 = 10min (Total waiting time for deletion of related resources)
+	// Total waiting time for the deletion of the related resources
+	deadline := time.Now().Add(10 * time.Minute)
 
 	networkInterfaceName := cleanRelatedResource.CleanTargetResource.NetworkInterfaceName
 	publicIPId := cleanRelatedResource.CleanTargetResource.PublicIPName
@@ -1454,27 +1466,24 @@ func (vmHandler *AzureVMHandler) cleanVMRelatedResource(cleanRelatedResource VMC
 			Location: toStrPtr(vmHandler.Region.Region),
 		}
 		if vnicExist {
-			for {
-				vnicExist, _ = CheckExistVNic(networkInterfaceName, resourceGroup, vmHandler.NicClient, vmHandler.Ctx)
-				if !vnicExist {
-					break
-				}
-
-				curRetryCnt++
-				time.Sleep(15 * time.Second)
-				if curRetryCnt > maxRetryCnt {
-					createErr := errors.New(fmt.Sprintf("Failed to clean remained vnic ("+networkInterfaceName+"). exceeded maximum retry count %d", maxRetryCnt))
-					cblogger.Warn(createErr.Error())
-				}
-
-				poller, _ := vmHandler.NicClient.BeginCreateOrUpdate(vmHandler.Ctx, resourceGroup, networkInterfaceName, detachOpts, nil)
-				if poller != nil {
-					_, _ = poller.PollUntilDone(vmHandler.Ctx, nil)
-				}
-				poller2, _ := vmHandler.NicClient.BeginDelete(vmHandler.Ctx, resourceGroup, networkInterfaceName, nil)
-				if poller2 != nil {
-					_, _ = poller2.PollUntilDone(vmHandler.Ctx, nil)
-				}
+			err := deleteUntilGone("vnic ("+networkInterfaceName+")", deadline,
+				func() (bool, error) {
+					return CheckExistVNic(networkInterfaceName, resourceGroup, vmHandler.NicClient, vmHandler.Ctx)
+				},
+				func() error {
+					// detach the public IP first, then delete the vnic
+					if poller, err := vmHandler.NicClient.BeginCreateOrUpdate(vmHandler.Ctx, resourceGroup, networkInterfaceName, detachOpts, nil); err == nil {
+						_, _ = poller.PollUntilDone(vmHandler.Ctx, nil)
+					}
+					poller, err := vmHandler.NicClient.BeginDelete(vmHandler.Ctx, resourceGroup, networkInterfaceName, nil)
+					if err != nil {
+						return err
+					}
+					_, err = poller.PollUntilDone(vmHandler.Ctx, nil)
+					return err
+				})
+			if err != nil {
+				return false, err
 			}
 		}
 	}
@@ -1486,23 +1495,20 @@ func (vmHandler *AzureVMHandler) cleanVMRelatedResource(cleanRelatedResource VMC
 			return false, err
 		}
 		if publicIPExist {
-			for {
-				publicIPExist, _ = CheckExistPublicIp(publicIPId, resourceGroup, vmHandler.PublicIPClient, vmHandler.Ctx)
-				if !publicIPExist {
-					break
-				}
-
-				curRetryCnt++
-				time.Sleep(15 * time.Second)
-				if curRetryCnt > maxRetryCnt {
-					createErr := errors.New(fmt.Sprintf("Failed to clean remained public IP ("+publicIPId+"). exceeded maximum retry count %d", maxRetryCnt))
-					cblogger.Warn(createErr.Error())
-				}
-
-				poller, _ := vmHandler.PublicIPClient.BeginDelete(vmHandler.Ctx, resourceGroup, publicIPId, nil)
-				if poller != nil {
-					_, _ = poller.PollUntilDone(vmHandler.Ctx, nil)
-				}
+			err := deleteUntilGone("public IP ("+publicIPId+")", deadline,
+				func() (bool, error) {
+					return CheckExistPublicIp(publicIPId, resourceGroup, vmHandler.PublicIPClient, vmHandler.Ctx)
+				},
+				func() error {
+					poller, err := vmHandler.PublicIPClient.BeginDelete(vmHandler.Ctx, resourceGroup, publicIPId, nil)
+					if err != nil {
+						return err
+					}
+					_, err = poller.PollUntilDone(vmHandler.Ctx, nil)
+					return err
+				})
+			if err != nil {
+				return false, err
 			}
 		}
 	}
@@ -1514,27 +1520,53 @@ func (vmHandler *AzureVMHandler) cleanVMRelatedResource(cleanRelatedResource VMC
 			return false, err
 		}
 		if vmDiskExist {
-			for {
-				vmDiskExist, _ = CheckExistVMDisk(vmDiskId, vmHandler.DiskClient, vmHandler.Ctx)
-				if !vmDiskExist {
-					break
-				}
-
-				curRetryCnt++
-				time.Sleep(15 * time.Second)
-				if curRetryCnt > maxRetryCnt {
-					createErr := errors.New(fmt.Sprintf("Failed to clean remained disk ("+vmDiskId+"). exceeded maximum retry count %d", maxRetryCnt))
-					cblogger.Warn(createErr.Error())
-				}
-
-				poller, _ := vmHandler.DiskClient.BeginDelete(vmHandler.Ctx, resourceGroup, vmDiskId, nil)
-				if poller != nil {
-					_, _ = poller.PollUntilDone(vmHandler.Ctx, nil)
-				}
+			err := deleteUntilGone("disk ("+vmDiskId+")", deadline,
+				func() (bool, error) {
+					return CheckExistVMDisk(vmDiskId, vmHandler.DiskClient, vmHandler.Ctx)
+				},
+				func() error {
+					poller, err := vmHandler.DiskClient.BeginDelete(vmHandler.Ctx, resourceGroup, vmDiskId, nil)
+					if err != nil {
+						return err
+					}
+					_, err = poller.PollUntilDone(vmHandler.Ctx, nil)
+					return err
+				})
+			if err != nil {
+				return false, err
 			}
 		}
 	}
 	return true, nil
+}
+
+// deleteUntilGone deletes a resource and checks again until it no longer exists or the deadline
+// passes. It waits between attempts only while the resource still exists, and returns an error
+// with the last delete or check error when the deadline passes.
+func deleteUntilGone(what string, deadline time.Time, exists func() (bool, error), del func() error) error {
+	const retryInterval = 15 * time.Second
+	var lastErr error
+	for {
+		if err := del(); err != nil {
+			lastErr = err
+		}
+		exist, err := exists()
+		if err == nil && !exist {
+			return nil
+		}
+		if err != nil {
+			lastErr = err
+		}
+		if time.Now().Add(retryInterval).After(deadline) {
+			err := fmt.Errorf("failed to clean remained %s before the deadline", what)
+			if lastErr != nil {
+				err = fmt.Errorf("%v: %w", err, lastErr)
+			}
+			cblogger.Warn(err.Error())
+			return err
+		}
+		time.Sleep(retryInterval)
+	}
 }
 
 func CheckExistPublicIp(publicIPId string, resourceGroup string, client *armnetwork.PublicIPAddressesClient, ctx context.Context) (bool, error) {
