@@ -263,6 +263,9 @@ func (ach *AlibabaClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	//
 	var clusterInfoList []*irs.ClusterInfo
 	for _, cluster := range clusters {
+		if strings.EqualFold(tea.StringValue(cluster.State), clusterStateDeleted) {
+			continue // already deleted
+		}
 		clusterInfo, err := ach.getClusterInfo(regionId, tea.StringValue(cluster.ClusterId))
 		if err != nil {
 			err := fmt.Errorf("Failed to List Cluster: %v", err)
@@ -816,6 +819,9 @@ func (ach *AlibabaClusterHandler) getClusterInfoListWithoutNodeGroupList(regionI
 
 	var clusterInfoList []*irs.ClusterInfo
 	for _, cluster := range clusters {
+		if strings.EqualFold(tea.StringValue(cluster.State), clusterStateDeleted) {
+			continue // already deleted
+		}
 		clusterInfo, err := ach.getClusterInfoWithoutNodeGroupList(regionId, tea.StringValue(cluster.ClusterId))
 		if err != nil {
 			err = fmt.Errorf("failed to get ClusterInfoList: %v", err)
@@ -836,6 +842,11 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 	if err != nil {
 		err = fmt.Errorf("failed to get ClusterInfo: %v", err)
 		return nil, err
+	}
+	// ACK keeps a deleted cluster for a while with the state "deleted".
+	// Report it as not found, so that DeleteCluster's wait ends.
+	if strings.EqualFold(tea.StringValue(cluster.State), clusterStateDeleted) {
+		return nil, fmt.Errorf("cluster %s not found (state: %s)", clusterId, clusterStateDeleted)
 	}
 
 	clusterStatus := irs.ClusterInactive
