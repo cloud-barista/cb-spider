@@ -694,33 +694,46 @@ func (vmHandler *AlibabaVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, err
 		ErrorMSG:     "",
 	}
 
-	maxRetryCnt := 40 // retry until 120s
-	for i := 0; i < maxRetryCnt; i++ {
-
+	err := retryWhileIncorrectInstanceStatus(terminateVMMaxAttempts, terminateVMRetryInterval, func() error {
 		callLogStart := call.Start()
 		response, err := vmHandler.Client.DeleteInstance(request)
 		callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-
 		if err != nil {
-			if strings.Contains(err.Error(), "IncorrectInstanceStatus") {
-				// Loop: IncorrectInstanceStatus error
-				callLogInfo.ErrorMSG = err.Error()
-				callogger.Error(call.String(callLogInfo))
-				cblogger.Error(err.Error())
-				time.Sleep(time.Second * 3)
-			} else { // general error
-				callLogInfo.ErrorMSG = err.Error()
-				callogger.Error(call.String(callLogInfo))
-				cblogger.Error(err.Error())
-				return irs.VMStatus("Failed"), err
-			}
-		} else {
-			callogger.Debug(call.String(callLogInfo))
-			cblogger.Debug(response)
-			break
+			callLogInfo.ErrorMSG = err.Error()
+			callogger.Error(call.String(callLogInfo))
+			cblogger.Error(err.Error())
+			return err
+		}
+		callogger.Debug(call.String(callLogInfo))
+		cblogger.Debug(response)
+		return nil
+	})
+	if err != nil {
+		return irs.Failed, err
+	}
+	return irs.Terminating, nil
+}
+
+const (
+	terminateVMMaxAttempts   = 40 // about 120s with terminateVMRetryInterval
+	terminateVMRetryInterval = 3 * time.Second
+)
+
+// retryWhileIncorrectInstanceStatus calls fn until it succeeds, fails with an error other than
+// IncorrectInstanceStatus (the instance is in a transition state), or maxAttempts is reached.
+// It returns the last error, so a delete that never got accepted is reported as a failure.
+func retryWhileIncorrectInstanceStatus(maxAttempts int, interval time.Duration, fn func() error) error {
+	var err error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		err = fn()
+		if err == nil || !strings.Contains(err.Error(), "IncorrectInstanceStatus") {
+			return err
+		}
+		if attempt < maxAttempts {
+			time.Sleep(interval)
 		}
 	}
-	return irs.VMStatus("Terminating"), nil
+	return err
 }
 
 func (vmHandler *AlibabaVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
