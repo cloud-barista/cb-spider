@@ -502,10 +502,16 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 	// SecurityGroup/Subnet are round-tripped as internal cluster Tags (see getCreateClusterRequest()).
 	security_group_id, subnet_id := extractNetworkIDsFromTags(res.Response.Clusters[0].TagSpecification)
 
-	accessInfo, err := getClusterAccessInfo(access_key, access_secret, region_id, cluster_id, security_group_id)
-	if err != nil {
-		cblogger.Error(err)
-		return nil, err
+	// While the cluster is being deleted, do not look up its endpoint: an endpoint that is
+	// gone (NotFound/Deleted) would make getClusterAccessInfo() request a new one for a
+	// cluster that is going away.
+	accessInfo := irs.AccessInfo{Endpoint: "Cluster is being deleted"}
+	if cluster_status != irs.ClusterDeleting {
+		accessInfo, err = getClusterAccessInfo(access_key, access_secret, region_id, cluster_id, security_group_id)
+		if err != nil {
+			cblogger.Error(err)
+			return nil, err
+		}
 	}
 
 	clusterInfo = &irs.ClusterInfo{
@@ -587,6 +593,13 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 	// }
 
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(*res.Response.Clusters[0])
+
+	// While the cluster is being deleted, its node pools disappear one by one. Looking them
+	// up would only cost API calls on every delete poll, and a lookup error would end the
+	// delete wait too early ("not found") or fail it.
+	if cluster_status == irs.ClusterDeleting {
+		return clusterInfo, nil
+	}
 
 	// NodeGroups
 	res2, err := tencent.ListNodeGroup(access_key, access_secret, region_id, cluster_id)
@@ -921,7 +934,7 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 		status = irs.NodeGroupCreating
 	} else if strings.EqualFold(health_status, "removing") {
 		status = irs.NodeGroupUpdating // removing is a kind of updating?
-	} else if strings.EqualFold(health_status, "deleting") {
+	} else if strings.EqualFold(health_status, "deleting") || strings.EqualFold(health_status, "deleted") {
 		status = irs.NodeGroupDeleting
 	} else if strings.EqualFold(health_status, "updating") {
 		status = irs.NodeGroupUpdating

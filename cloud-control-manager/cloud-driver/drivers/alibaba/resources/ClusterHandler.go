@@ -880,6 +880,33 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 		}
 	}
 
+	// While the cluster is being deleted, its kubeconfig, security group and node pools
+	// disappear one by one. Looking them up would only cost API calls on every delete poll
+	// (the security group lookup alone retries for up to 100s), and a lookup error would end
+	// the delete wait too early ("not found") or fail it. Return what the cluster record
+	// itself holds.
+	if clusterStatus == irs.ClusterDeleting {
+		clusterInfo := &irs.ClusterInfo{
+			IId: irs.IID{
+				NameId:   tea.StringValue(cluster.Name),
+				SystemId: tea.StringValue(cluster.ClusterId),
+			},
+			Version: tea.StringValue(cluster.CurrentVersion),
+			Network: irs.NetworkInfo{
+				VpcIID:            irs.IID{SystemId: tea.StringValue(cluster.VpcId)},
+				SubnetIIDs:        []irs.IID{{SystemId: tea.StringValue(cluster.VswitchId)}},
+				SecurityGroupIIDs: []irs.IID{{SystemId: tea.StringValue(cluster.SecurityGroupId)}},
+			},
+			Status:      clusterStatus,
+			CreatedTime: createdTime,
+			AccessInfo: irs.AccessInfo{
+				Endpoint: endpoint,
+			},
+		}
+		clusterInfo.KeyValueList = irs.StructToKeyValueList(cluster)
+		return clusterInfo, nil
+	}
+
 	kubeconfig := "Kubeconfig is not ready yet!"
 	userKubeconfig, err := aliDescribeClusterUserKubeconfig(ach.CsClient, clusterId)
 	if err != nil {
@@ -999,6 +1026,11 @@ func (ach *AlibabaClusterHandler) getClusterInfo(regionId, clusterId string) (*i
 	if err != nil {
 		err = fmt.Errorf("failed to get ClusterInfo: %v", err)
 		return nil, err
+	}
+
+	// While the cluster is being deleted, its node pools are being deleted too.
+	if clusterInfo.Status == irs.ClusterDeleting {
+		return clusterInfo, nil
 	}
 
 	//
