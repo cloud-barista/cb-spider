@@ -1001,33 +1001,35 @@ func (vmHandler *OpenStackVMHandler) vmCleaner(vmIId irs.IID, publicIP string) e
 		return err
 	}
 
-	curRetryCnt := 0
-	maxRetryCnt := 120
+	// Wait until the VM is gone. Look it up by ID: the Name filter of servers.List is a regular
+	// expression, so it also matches other VMs (e.g. "vm-1" matches "vm-10").
+	// Every path is bounded by the deadline; lookup errors are retried until then.
+	const terminateWaitTimeout = 5 * time.Minute
+	const terminateWaitInterval = 2 * time.Second
+	deadline := time.Now().Add(terminateWaitTimeout)
+	var lastErr error
 	for {
-		listopts := servers.ListOpts{
-			Name: server.IId.NameId,
-		}
-		pager, err := servers.List(vmHandler.ComputeClient, listopts).AllPages(context.TODO())
+		rawServer, err := servers.Get(context.TODO(), vmHandler.ComputeClient, server.IId.SystemId).Extract()
 		if err != nil {
-			curRetryCnt++
-			time.Sleep(1 * time.Second)
-			continue
+			if isNotFoundError(err) {
+				return nil
+			}
+			lastErr = err
+		} else {
+			lastErr = nil
+			if status := strings.ToLower(rawServer.Status); status == "deleted" || status == "soft_deleted" {
+				return nil
+			}
 		}
 
-		servers, err := servers.ExtractServers(pager)
-		if err != nil {
-			curRetryCnt++
-			time.Sleep(1 * time.Second)
-			continue
+		if time.Now().After(deadline) {
+			err := fmt.Errorf("the VM delete was requested, but the VM %s still exists after %v", server.IId.SystemId, terminateWaitTimeout)
+			if lastErr != nil {
+				err = fmt.Errorf("%v: last check error: %w", err, lastErr)
+			}
+			return err
 		}
-		if len(servers) == 0 {
-			return nil
-		}
-		curRetryCnt++
-		time.Sleep(1 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			return errors.New(fmt.Sprintf("Success to Terminate. but Failed to confirm Terminate VM err = exceeded maximum retry count %d", maxRetryCnt))
-		}
+		time.Sleep(terminateWaitInterval)
 	}
 }
 
