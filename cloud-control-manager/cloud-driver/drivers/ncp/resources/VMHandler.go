@@ -639,14 +639,14 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 
 	vmInfo, getErr := vmHandler.GetVM(vmIID)
 	if getErr != nil {
-		newErr := fmt.Errorf("Failed to Get the VM info with the VM ID : [%s], [%v]", vmIID.SystemId, getErr)
+		newErr := fmt.Errorf("failed to get the VM info with the VM ID : [%s], [%v]", vmIID.SystemId, getErr)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return irs.Failed, newErr
 	}
 
 	if vmStatus != irs.Running && vmStatus != irs.Suspended {
-		newErr := fmt.Errorf("The VM status is '%s', not 'Running' or 'Suspended' yet. so it Can NOT be Terminated!! Run or Suspend the VM before terminating.", vmStatus)
+		newErr := fmt.Errorf("the VM status is '%s', not 'Running' or 'Suspended', so it cannot be terminated; run or suspend the VM before terminating", vmStatus)
 		cblogger.Error(newErr.Error())
 		return irs.Failed, newErr
 	}
@@ -687,7 +687,7 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 
 	callLogStart := call.Start()
 	if err := vmHandler.terminateServerInstance(vmIID.SystemId); err != nil {
-		newErr := fmt.Errorf("Failed to Terminate the VM instance on NCP VPC. : [%v]", err)
+		newErr := fmt.Errorf("failed to terminate the VM instance on NCP VPC : [%v]", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return irs.Failed, newErr
