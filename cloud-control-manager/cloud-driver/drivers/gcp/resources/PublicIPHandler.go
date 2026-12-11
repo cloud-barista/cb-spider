@@ -233,6 +233,8 @@ func gcpPublicIPTagMap(tagList []irs.KeyValue) map[string]string {
 
 // WaitForGCPRegionOperation waits for a regional GCP operation to complete.
 func WaitForGCPRegionOperation(client *compute.Service, ctx context.Context, project, region, opName string) error {
+	ctx, cancel := context.WithTimeout(ctx, gcpPublicIPOperationTimeout)
+	defer cancel()
 	for {
 		op, err := client.RegionOperations.Get(project, region, opName).Context(ctx).Do()
 		if err != nil {
@@ -244,7 +246,9 @@ func WaitForGCPRegionOperation(client *compute.Service, ctx context.Context, pro
 			}
 			return nil
 		}
-		time.Sleep(2 * time.Second)
+		if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			return fmt.Errorf("timed out waiting for operation %s: %w", opName, err)
+		}
 	}
 }
 
@@ -338,6 +342,8 @@ func (h *GCPPublicIPHandler) RemoveDefaultPublicIP(vmIID irs.IID) (bool, error) 
 
 // WaitForGCPZoneOperation waits for a zone-level GCP operation to complete.
 func WaitForGCPZoneOperation(client *compute.Service, ctx context.Context, project, zone, opName string) error {
+	ctx, cancel := context.WithTimeout(ctx, gcpPublicIPOperationTimeout)
+	defer cancel()
 	for {
 		op, err := client.ZoneOperations.Get(project, zone, opName).Context(ctx).Do()
 		if err != nil {
@@ -349,6 +355,8 @@ func WaitForGCPZoneOperation(client *compute.Service, ctx context.Context, proje
 			}
 			return nil
 		}
-		time.Sleep(2 * time.Second)
+		if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			return fmt.Errorf("timed out waiting for zone operation %s: %w", opName, err)
+		}
 	}
 }

@@ -296,6 +296,26 @@ func gcpOperationResult(op *compute.Operation) (bool, error) {
 	return true, nil
 }
 
+// Limits for the GCP operation waits that used to have no time limit (variables for tests).
+var (
+	gcpPublicIPOperationTimeout = 5 * time.Minute
+	gcpGlobalOperationTimeout   = 10 * time.Minute
+	gcpZoneOperationTimeout     = 15 * time.Minute
+	gcpTPUOperationTimeout      = 30 * time.Minute
+)
+
+// sleepCtx waits for d, or returns the context's error if the context ends first.
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 // Wait until Operation is complete.
 func WaitUntilComplete(client *compute.Service, project string, region string, resourceId string, isGlobalAction bool) error {
 	before_time := time.Now()
