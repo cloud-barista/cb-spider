@@ -61,7 +61,7 @@ const (
 	clusterStateStopped        = "stopped"
 	clusterStateDeleting       = "deleting"
 	clusterStateDeleted        = "deleted"
-	clusterStateDeletedFailed  = "deleted_failed"
+	clusterStateDeleteFailed   = "delete_failed"
 
 	nodepoolStatusActive   = "active"
 	nodepoolStatusScaling  = "scaling"

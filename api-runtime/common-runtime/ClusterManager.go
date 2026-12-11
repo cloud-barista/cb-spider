@@ -2252,6 +2252,7 @@ func DeleteCluster(connectionName string, rsType string, nameID string, force st
 	// Release the lock while waiting for the CSP to finish the deletion. Mark the cluster as being
 	// deleted first, so that other changes of it (Delete, AddNodeGroup, Upgrade, Unregister, ...),
 	// which would get the lock meanwhile, are rejected right away.
+	deleteRequestedAt := time.Now()
 	markClusterDeleting(connectionName, nameID)
 	defer unmarkClusterDeleting(connectionName, nameID)
 	unlock()
@@ -2259,11 +2260,21 @@ func DeleteCluster(connectionName string, rsType string, nameID string, force st
 	// Wait until the cluster is not found in CSP, like VM deletion flow.
 	waiter := NewWaiter(15, 600)
 	for {
-		_, err = handler.GetCluster(driverIId)
+		var info cres.ClusterInfo
+		info, err = handler.GetCluster(driverIId)
 		if err != nil {
 			if checkNotFoundError(err) {
 				break
 			}
+			cblog.Error(err)
+			if force != "true" {
+				return false, err
+			}
+			break
+		}
+
+		if progressErr := checkClusterDeleteProgress(info.Status, time.Since(deleteRequestedAt)); progressErr != nil {
+			err = fmt.Errorf("[%s] Failed to delete Cluster %s: %v", connectionName, driverIId.NameId, progressErr)
 			cblog.Error(err)
 			if force != "true" {
 				return false, err
@@ -2306,6 +2317,21 @@ func DeleteCluster(connectionName string, rsType string, nameID string, force st
 	}
 
 	return result, nil
+}
+
+// clusterDeleteGracePeriod is how long DeleteCluster's wait accepts a cluster status other than
+// Deleting, so that the CSP has time to switch the cluster to its deleting state.
+const clusterDeleteGracePeriod = 60 * time.Second
+
+// checkClusterDeleteProgress returns an error if the cluster is still not being deleted after the
+// grace period. Then the CSP refused or gave up on the delete (e.g. NHN DELETE_FAILED, Alibaba
+// delete_failed or IBM delete_failed, which the drivers report as Inactive), and waiting for the
+// timeout would only delay the error.
+func checkClusterDeleteProgress(status cres.ClusterStatus, elapsed time.Duration) error {
+	if status == cres.ClusterDeleting || elapsed < clusterDeleteGracePeriod {
+		return nil
+	}
+	return fmt.Errorf("the cluster is not being deleted (status: %s)", status)
 }
 
 func CountAllClusters() (int64, error) {
