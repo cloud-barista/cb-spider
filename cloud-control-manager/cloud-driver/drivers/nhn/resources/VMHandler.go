@@ -537,12 +537,16 @@ func (vmHandler *NhnCloudVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, er
 	cblogger.Info("NHN Cloud Driver: called TerminateVM()")
 	callLogInfo := getCallLogScheme(vmHandler.RegionInfo.Region, call.VM, vmIID.SystemId, "TerminateVM()")
 
-	server, err := vmHandler.GetVM(vmIID)
+	// Only the server ID and its public IP are needed here: a full GetVM also looks up the image,
+	// flavor, volumes, VPC, ports and security groups, and fails if e.g. the source image is gone.
+	server, err := vmHandler.getRawVM(vmIID)
 	if err != nil {
-		cblogger.Error(err.Error())
-		LoggingError(callLogInfo, err)
-		return irs.Failed, err
+		newErr := fmt.Errorf("Failed to Get the VM info.!! : [%v] ", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return irs.Failed, newErr
 	}
+	serverPublicIP := vmHandler.getVMPrimaryPublicIP(server)
 
 	allPages, err := floatingips.List(vmHandler.VMClient).AllPages()
 	if err != nil {
@@ -559,7 +563,7 @@ func (vmHandler *NhnCloudVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, er
 
 	var publicIPId string
 	for _, p := range publicIPList {
-		if strings.EqualFold(server.PublicIP, p.IP) {
+		if serverPublicIP != "" && strings.EqualFold(serverPublicIP, p.IP) {
 			publicIPId = p.ID
 			break
 		}
@@ -576,7 +580,7 @@ func (vmHandler *NhnCloudVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, er
 	}
 
 	start := call.Start()
-	err = servers.Delete(vmHandler.VMClient, server.IId.SystemId).ExtractErr()
+	err = servers.Delete(vmHandler.VMClient, server.ID).ExtractErr()
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Terminate the VM!! : [%v] ", err)
 		cblogger.Error(newErr.Error())
@@ -586,6 +590,47 @@ func (vmHandler *NhnCloudVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, er
 	LoggingInfo(callLogInfo, start)
 
 	return irs.Terminating, nil
+}
+
+// getVMPrimaryPublicIP returns the VM's public IP the same way mappingVMInfo sets VMInfo.PublicIP:
+// the first floating IP of the first network interface, falling back to Nova's server.Addresses
+// when the live lookup is not available. It returns "" when the VM has no public IP.
+func (vmHandler *NhnCloudVMHandler) getVMPrimaryPublicIP(server servers.Server) string {
+	if allPages, err := attachinterfaces.List(vmHandler.VMClient, server.ID).AllPages(); err == nil {
+		if ifaces, err := attachinterfaces.ExtractInterfaces(allPages); err == nil && len(ifaces) > 0 {
+			fipPages, err := nhnl3fips.List(vmHandler.NetworkClient, nhnl3fips.ListOpts{PortID: ifaces[0].PortID}).AllPages()
+			if err == nil {
+				if fips, err := nhnl3fips.ExtractFloatingIPs(fipPages); err == nil {
+					for _, fip := range fips {
+						if fip.FloatingIP != "" {
+							return fip.FloatingIP
+						}
+					}
+					return ""
+				}
+			}
+		}
+	}
+
+	var publicIP string
+	for _, subnet := range server.Addresses {
+		addrs, ok := subnet.([]interface{})
+		if !ok {
+			continue
+		}
+		for _, addr := range addrs {
+			addrMap, ok := addr.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if addrMap["OS-EXT-IPS:type"] == "floating" {
+				if ip, ok := addrMap["addr"].(string); ok {
+					publicIP = ip
+				}
+			}
+		}
+	}
+	return publicIP
 }
 
 func (vmHandler *NhnCloudVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
