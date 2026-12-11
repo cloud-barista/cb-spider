@@ -215,6 +215,9 @@ func (nch *NhnCloudClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	//
 	var clusterInfoList []*irs.ClusterInfo
 	for _, cluster := range clusterList {
+		if strings.EqualFold(cluster.Status, clusterStatusDeleteComplete) {
+			continue // already deleted
+		}
 		clusterInfo, err := nch.getClusterInfo(cluster.UUID)
 		if err != nil {
 			listErr = fmt.Errorf("Failed to List Cluster: %v", err)
@@ -258,6 +261,12 @@ func (nch *NhnCloudClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterIn
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
 		getErr = fmt.Errorf("Failed to Get Cluster: %v", err)
+		return emptyClusterInfo, getErr
+	}
+	// A deleted cluster can still be returned with the status DELETE_COMPLETE.
+	// Report it as not found, so that DeleteCluster's wait ends.
+	if strings.EqualFold(cluster.Status, clusterStatusDeleteComplete) {
+		getErr = fmt.Errorf("cluster %s not found (status: %s)", cluster.UUID, cluster.Status)
 		return emptyClusterInfo, getErr
 	}
 

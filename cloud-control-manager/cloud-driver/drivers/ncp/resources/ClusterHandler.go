@@ -515,6 +515,9 @@ func (nvch *NcpVpcClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 
 	clusterInfoList := []*irs.ClusterInfo{}
 	for _, cluster := range clusterList {
+		if ncloud.StringValue(cluster.Status) == ncpClusterStatusReturned {
+			continue // already deleted
+		}
 		clusterInfo, err := nvch.convertCluster(cluster)
 		if err != nil {
 			listErr := fmt.Errorf("failed to get cluster %s: %v", ncloud.StringValue(cluster.Uuid), err)
@@ -565,6 +568,12 @@ func (nvch *NcpVpcClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInf
 	}
 	if targetCluster == nil {
 		getErr = fmt.Errorf("cluster with SystemId %s not found", clusterIID.SystemId)
+		return emptyClusterInfo, getErr
+	}
+	// NCP keeps a deleted cluster in the list for a while with the status RETURNED.
+	// Report it as not found, so that DeleteCluster's wait ends.
+	if ncloud.StringValue(targetCluster.Status) == ncpClusterStatusReturned {
+		getErr = fmt.Errorf("cluster with SystemId %s not found (status: %s)", clusterIID.SystemId, ncpClusterStatusReturned)
 		return emptyClusterInfo, getErr
 	}
 
