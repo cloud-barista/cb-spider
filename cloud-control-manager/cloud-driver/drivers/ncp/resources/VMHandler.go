@@ -625,23 +625,30 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 		newErr := fmt.Errorf("Invalid VM SystemId required")
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
-		return irs.VMStatus("Failed"), newErr
+		return irs.Failed, newErr
 	}
 
 	vmStatus, err := vmHandler.GetVMStatus(vmIID)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get the VM Status with the VM ID : [%s], [%v]", vmIID.SystemId, err)
 		cblogger.Error(newErr.Error())
-		return irs.VMStatus("Failed"), newErr
+		return irs.Failed, newErr
 	} else {
 		cblogger.Infof("Succeed in Getting the VM Status of [%s] : [%s]", vmIID.SystemId, vmStatus)
 	}
 
-	vmInfo, error := vmHandler.GetVM(vmIID)
-	if error != nil {
-		LoggingError(callLogInfo, error)
-		cblogger.Error(error.Error())
-		return irs.VMStatus("Failed to get the VM info"), err
+	vmInfo, getErr := vmHandler.GetVM(vmIID)
+	if getErr != nil {
+		newErr := fmt.Errorf("Failed to Get the VM info with the VM ID : [%s], [%v]", vmIID.SystemId, getErr)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return irs.Failed, newErr
+	}
+
+	if vmStatus != irs.Running && vmStatus != irs.Suspended {
+		newErr := fmt.Errorf("The VM status is '%s', not 'Running' or 'Suspended' yet. so it Can NOT be Terminated!! Run or Suspend the VM before terminating.", vmStatus)
+		cblogger.Error(newErr.Error())
+		return irs.Failed, newErr
 	}
 
 	// NCP refuses to terminate a server that still has added storage
@@ -651,66 +658,16 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 		if err := vmHandler.detachDataDisks(vmIID, vmInfo.DataDiskIIDs); err != nil {
 			cblogger.Error(err.Error())
 			LoggingError(callLogInfo, err)
-			return irs.VMStatus("Failed"), err
+			return irs.Failed, err
 		}
 	}
 
-	serverInstanceNos := []*string{ncloud.String(vmIID.SystemId)}
-	switch string(vmStatus) {
-	case "Suspended":
+	switch vmStatus {
+	case irs.Suspended:
 		cblogger.Info("VM Status : 'Suspended'. so it Can be Terminated!!")
 
-		retryCount := 0
-		timeout := 7 * time.Second
-		req := vserver.TerminateServerInstancesRequest{
-			RegionCode:           ncloud.String(vmHandler.RegionInfo.Region), // $$$ Caution!!
-			ServerInstanceNoList: serverInstanceNos,
-		}
-		start := call.Start()
-		runResult, err := vmHandler.VMClient.V2Api.TerminateServerInstances(&req)
-		if err != nil {
-			cblogger.Infof("Return message : [%v]", err.Error())
-
-			if strings.Contains(err.Error(), "The storage allocated to the server is being manipulated.") || strings.Contains(err.Error(), "The storage assigned to the server is in operation.") {
-				retryCount++
-				if retryCount >= 6 {
-					_, err := vmHandler.VMClient.V2Api.TerminateServerInstances(&req)
-					if err != nil {
-						cblogger.Error(err.Error())
-						LoggingError(callLogInfo, err)
-						return irs.VMStatus("Suspending"), err
-					}
-				}
-				time.Sleep(timeout)
-			}
-
-			newErr := fmt.Errorf("Failed to Terminate the VM instance on NCP VPC. : [%v]", err)
-			cblogger.Error(newErr.Error())
-			if runResult != nil { // nil when the API returns an error
-				cblogger.Error(ncloud.StringValue(runResult.ReturnMessage))
-			}
-			LoggingError(callLogInfo, newErr)
-			return irs.VMStatus("Failed to Terminate!!"), newErr
-		}
-		LoggingInfo(callLogInfo, start)
-		// cblogger.Infof("[%v]", runResult)
-
-		// If the NCP instance has a 'Public IP', delete it after termination of the instance.
-		if !strings.EqualFold(vmInfo.PublicIP, "") {
-			vmStatus, err := vmHandler.DeletePublicIP(vmInfo)
-			if err != nil {
-				cblogger.Error(err)
-				return vmStatus, err
-			}
-		}
-
-		return irs.VMStatus("Terminating"), nil
-
-	case "Running":
+	case irs.Running:
 		cblogger.Infof("VM Status : 'Running'. so it Can be Terminated AFTER SUSPENSION !!")
-		cblogger.Infof("vmID : [%s]", *serverInstanceNos[0])
-
-		cblogger.Info("Start Suspend VM !!")
 		result, err := vmHandler.SuspendVM(vmIID)
 		if err != nil {
 			cblogger.Errorf("Failed to Suspend the VM [%s] :  [%s]", vmIID.SystemId, result)
@@ -719,71 +676,57 @@ func (vmHandler *NcpVpcVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, erro
 			cblogger.Infof("Succeed in Suspending the VM [%s] : [%s]", vmIID.SystemId, result)
 		}
 
-		//===================================
-		// Wait for Suspending
-		//===================================
 		curStatus, statusErr := vmHandler.waitToBeSuspended(vmIID)
 		if statusErr != nil {
 			cblogger.Error(statusErr.Error())
 			LoggingError(callLogInfo, statusErr)
-			return irs.VMStatus("Failed to Terminate!!"), statusErr
+			return irs.Failed, statusErr
 		}
 		cblogger.Infof("==> VM [%s] status : [%s]", vmIID.SystemId, curStatus)
+	}
 
-		retryCount := 0
-		timeout := 7 * time.Second
-		req := vserver.TerminateServerInstancesRequest{
-			RegionCode:           ncloud.String(vmHandler.RegionInfo.Region), // $$$ Caution!!
-			ServerInstanceNoList: serverInstanceNos,
-		}
-		callLogStart := call.Start()
-		runResult, err := vmHandler.VMClient.V2Api.TerminateServerInstances(&req)
+	callLogStart := call.Start()
+	if err := vmHandler.terminateServerInstance(vmIID.SystemId); err != nil {
+		newErr := fmt.Errorf("Failed to Terminate the VM instance on NCP VPC. : [%v]", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return irs.Failed, newErr
+	}
+	LoggingInfo(callLogInfo, callLogStart)
+
+	// If the NCP instance has a 'Public IP', delete it after termination of the instance.
+	if !strings.EqualFold(vmInfo.PublicIP, "") {
+		vmStatus, err := vmHandler.DeletePublicIP(vmInfo)
 		if err != nil {
-
-			if strings.Contains(err.Error(), "The storage allocated to the server is being manipulated.") || strings.Contains(err.Error(), "The storage assigned to the server is in operation.") {
-				retryCount++
-				if retryCount >= 6 {
-					_, err := vmHandler.VMClient.V2Api.TerminateServerInstances(&req)
-					if err != nil {
-						cblogger.Error(err.Error())
-						LoggingError(callLogInfo, err)
-						return irs.VMStatus("Suspending"), err
-					}
-				}
-				time.Sleep(timeout)
-			}
-
-			newErr := fmt.Errorf("Failed to Terminate the VM instance on NCP VPC. : [%v]", err)
-			cblogger.Error(newErr.Error())
-			if runResult != nil { // nil when the API returns an error
-				cblogger.Error(ncloud.StringValue(runResult.ReturnMessage))
-			}
-			LoggingError(callLogInfo, newErr)
-			return irs.VMStatus("Failed to Terminate!!"), newErr
+			cblogger.Error(err)
+			return vmStatus, err
 		}
-		LoggingInfo(callLogInfo, callLogStart)
-		// cblogger.Infof("[%v]", runResult)
+	}
 
-		// If the NCP instance has a 'Public IP', delete it after termination of the instance.
-		if !strings.EqualFold(vmInfo.PublicIP, "") {
-			vmStatus, err := vmHandler.DeletePublicIP(vmInfo)
-			if err != nil {
-				cblogger.Error(err)
-				return vmStatus, err
-			}
+	return irs.Terminating, nil
+}
+
+// terminateServerInstance requests the termination. While the server's storage is still being
+// changed (e.g. right after detaching data disks), NCP rejects the request, so retry it for a while.
+func (vmHandler *NcpVpcVMHandler) terminateServerInstance(serverInstanceNo string) error {
+	const maxAttempts = 10
+	const retryInterval = 7 * time.Second
+	req := vserver.TerminateServerInstancesRequest{
+		RegionCode:           ncloud.String(vmHandler.RegionInfo.Region), // $$$ Caution!!
+		ServerInstanceNoList: []*string{ncloud.String(serverInstanceNo)},
+	}
+	for attempt := 1; ; attempt++ {
+		_, err := vmHandler.VMClient.V2Api.TerminateServerInstances(&req)
+		if err == nil {
+			return nil
 		}
-
-		return irs.VMStatus("Terminating"), nil
-
-	case "Not Exist!!":
-		newErr := fmt.Errorf("The VM instance does Not Exist!!")
-		cblogger.Error(newErr.Error())
-		return irs.VMStatus("Failed to Terminate!!"), newErr
-
-	default:
-		newErr := fmt.Errorf("The VM status is not 'Running' or 'Suspended' yet. so it Can NOT be Terminated!! Run or Suspend the VM before terminating.")
-		cblogger.Error(newErr.Error())
-		return irs.VMStatus("Failed to Terminate!!"), newErr
+		storageBusy := strings.Contains(err.Error(), "The storage allocated to the server is being manipulated.") ||
+			strings.Contains(err.Error(), "The storage assigned to the server is in operation.")
+		if !storageBusy || attempt >= maxAttempts {
+			return err
+		}
+		cblogger.Infof("The storage of the server [%s] is busy (attempt %d/%d); retrying: %v", serverInstanceNo, attempt, maxAttempts, err)
+		time.Sleep(retryInterval)
 	}
 }
 
