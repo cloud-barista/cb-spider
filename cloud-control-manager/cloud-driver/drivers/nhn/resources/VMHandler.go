@@ -541,7 +541,7 @@ func (vmHandler *NhnCloudVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, er
 	// flavor, volumes, VPC, ports and security groups, and fails if e.g. the source image is gone.
 	server, err := vmHandler.getRawVM(vmIID)
 	if err != nil {
-		newErr := fmt.Errorf("Failed to Get the VM info.!! : [%v] ", err)
+		newErr := fmt.Errorf("failed to get the VM info : [%v]", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return irs.Failed, newErr
