@@ -721,6 +721,14 @@ func (nch *NhnCloudClusterHandler) getClusterInfoWithoutNodeGroupList(clusterId 
 		return nil, "", err
 	}
 
+	// While the cluster is being deleted, its security group, kubeconfig and node groups
+	// disappear one by one. Looking them up would only cost API calls on every delete poll,
+	// and a lookup error would end the delete wait too early ("not found") or fail it.
+	// Return what the cluster record itself holds.
+	if strings.EqualFold(cluster.Status, clusterStatusDeleteInProgress) {
+		return setDeletingClusterInfo(cluster), cluster.KeyPair, nil
+	}
+
 	clusterName := cluster.Name
 
 	version, err := getClusterVersion(cluster)
@@ -763,6 +771,37 @@ func (nch *NhnCloudClusterHandler) getClusterInfoWithoutNodeGroupList(clusterId 
 	return clusterInfo, cluster.KeyPair, nil
 }
 
+// setDeletingClusterInfo builds ClusterInfo from the cluster record alone, without calling
+// the network, kubeconfig or node group APIs.
+func setDeletingClusterInfo(cluster *clusters.Cluster) *irs.ClusterInfo {
+	version, _ := getClusterVersion(cluster)
+
+	endpoint := "Endpoint is not ready yet!"
+	if !strings.EqualFold(cluster.APIAddress, "") {
+		endpoint = cluster.APIAddress
+	}
+
+	clusterInfo := &irs.ClusterInfo{
+		IId: irs.IID{
+			NameId:   cluster.Name,
+			SystemId: cluster.UUID,
+		},
+		Version: version,
+		Network: irs.NetworkInfo{
+			VpcIID:     irs.IID{SystemId: cluster.FixedNetwork},
+			SubnetIIDs: []irs.IID{{SystemId: cluster.FixedSubnet}},
+		},
+		Status:      convertClusterStatusToClusterInfoStatus(cluster),
+		CreatedTime: cluster.CreatedAt,
+		AccessInfo: irs.AccessInfo{
+			Endpoint: endpoint,
+		},
+	}
+	clusterInfo.KeyValueList = irs.StructToKeyValueList(cluster)
+
+	return clusterInfo
+}
+
 func (nch *NhnCloudClusterHandler) getClusterInfoListWithoutNodeGroupList() ([]*irs.ClusterInfo, error) {
 	clusterList, err := nhnGetClusterList(nch.ClusterClient)
 	if err != nil {
@@ -792,6 +831,11 @@ func (nch *NhnCloudClusterHandler) getClusterInfo(clusterId string) (clusterInfo
 	if err != nil {
 		err = fmt.Errorf("failed to get ClusterInfo: %v", err)
 		return nil, err
+	}
+
+	// While the cluster is being deleted, its node groups are being deleted too.
+	if clusterInfo.Status == irs.ClusterDeleting {
+		return clusterInfo, nil
 	}
 
 	for _, kv := range clusterInfo.KeyValueList {
