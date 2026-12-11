@@ -358,6 +358,7 @@ func getTPUClient(credential idrv.CredentialInfo) (*tpu.Service, error) {
 	var client *http.Client
 	// Use the default client if CALL_COUNT is not set.
 	client = conf.Client(o2.NoContext)
+	client.Timeout = 5 * time.Minute // bound each request; the context has no deadline
 
 	tpuService, err := tpu.New(client)
 	if err != nil {
@@ -542,6 +543,8 @@ func createTPUInstance(ctx context.Context, tpuService *tpu.Service, projectID s
 	cblogger.Infof("TPU creation operation started: %s", op.Name)
 
 	cblogger.Infof("Waiting for TPU creation to complete...")
+	ctx, cancel := context.WithTimeout(ctx, gcpTPUOperationTimeout)
+	defer cancel()
 	for {
 		result, err := tpuService.Projects.Locations.Operations.Get(op.Name).Context(ctx).Do()
 		if err != nil {
@@ -556,7 +559,9 @@ func createTPUInstance(ctx context.Context, tpuService *tpu.Service, projectID s
 			break
 		}
 
-		time.Sleep(5 * time.Second)
+		if err := sleepCtx(ctx, 5*time.Second); err != nil {
+			return fmt.Errorf("timed out waiting for TPU creation: %w", err)
+		}
 	}
 
 	return nil
@@ -584,8 +589,10 @@ func createFirewallRule(anyCallHandler *GCPAnyCallHandler, computeService *compu
 	}
 
 	cblogger.Infof("Waiting for firewall rule creation to complete...")
+	ctx, cancel := context.WithTimeout(anyCallHandler.Ctx, gcpGlobalOperationTimeout)
+	defer cancel()
 	for {
-		result, err := computeService.GlobalOperations.Get(anyCallHandler.Credential.ProjectID, op.Name).Context(anyCallHandler.Ctx).Do()
+		result, err := computeService.GlobalOperations.Get(anyCallHandler.Credential.ProjectID, op.Name).Context(ctx).Do()
 		if err != nil {
 			return fmt.Errorf("could not get firewall creation status: %v", err)
 		}
@@ -593,13 +600,17 @@ func createFirewallRule(anyCallHandler *GCPAnyCallHandler, computeService *compu
 			cblogger.Infof("Firewall rule created successfully.")
 			break
 		}
-		time.Sleep(5 * time.Second)
+		if err := sleepCtx(ctx, 5*time.Second); err != nil {
+			return fmt.Errorf("timed out waiting for firewall creation: %w", err)
+		}
 	}
 
 	return nil
 }
 
 func waitForOperation(ctx context.Context, computeService *compute.Service, projectID string, zone string, operationName string) error {
+	ctx, cancel := context.WithTimeout(ctx, gcpZoneOperationTimeout)
+	defer cancel()
 	for {
 		result, err := computeService.ZoneOperations.Get(projectID, zone, operationName).Context(ctx).Do()
 		if err != nil {
@@ -612,7 +623,9 @@ func waitForOperation(ctx context.Context, computeService *compute.Service, proj
 			cblogger.Infof("Operation completed successfully.")
 			break
 		}
-		time.Sleep(5 * time.Second)
+		if err := sleepCtx(ctx, 5*time.Second); err != nil {
+			return fmt.Errorf("timed out waiting for operation %s: %w", operationName, err)
+		}
 	}
 	return nil
 }
@@ -855,6 +868,8 @@ func deleteTPUInstance(ctx context.Context, tpuService *tpu.Service, projectID, 
 	}
 
 	// Wait for TPU operation to complete using TPU-specific operation handling
+	ctx, cancel := context.WithTimeout(ctx, gcpTPUOperationTimeout)
+	defer cancel()
 	for {
 		result, err := tpuService.Projects.Locations.Operations.Get(op.Name).Context(ctx).Do()
 		if err != nil {
@@ -867,7 +882,9 @@ func deleteTPUInstance(ctx context.Context, tpuService *tpu.Service, projectID, 
 			cblogger.Infof("TPU %s deleted successfully.", tpuName)
 			break
 		}
-		time.Sleep(5 * time.Second)
+		if err := sleepCtx(ctx, 5*time.Second); err != nil {
+			return fmt.Errorf("timed out waiting for TPU deletion: %w", err)
+		}
 	}
 
 	return nil
@@ -875,6 +892,8 @@ func deleteTPUInstance(ctx context.Context, tpuService *tpu.Service, projectID, 
 
 // waitForGlobalOperation waits for a global operation to complete.
 func waitForGlobalOperation(ctx context.Context, computeService *compute.Service, projectID, operationName string) error {
+	ctx, cancel := context.WithTimeout(ctx, gcpGlobalOperationTimeout)
+	defer cancel()
 	for {
 		result, err := computeService.GlobalOperations.Get(projectID, operationName).Context(ctx).Do()
 		if err != nil {
@@ -887,7 +906,9 @@ func waitForGlobalOperation(ctx context.Context, computeService *compute.Service
 			cblogger.Infof("Global operation %s completed successfully.", operationName)
 			break
 		}
-		time.Sleep(5 * time.Second)
+		if err := sleepCtx(ctx, 5*time.Second); err != nil {
+			return fmt.Errorf("timed out waiting for global operation %s: %w", operationName, err)
+		}
 	}
 	return nil
 }
