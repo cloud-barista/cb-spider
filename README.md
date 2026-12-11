@@ -154,6 +154,10 @@ We welcome contributions! Please read [CONTRIBUTING.md](https://github.com/cloud
 
 - **Issues:** [GitHub Issues](https://github.com/cloud-barista/cb-spider/issues)
 - **Pull Requests:** [GitHub Pull Requests](https://github.com/cloud-barista/cb-spider/pulls)
+- **Code of Conduct:** CB-Spider adopts the [CNCF Code of Conduct](./CODE_OF_CONDUCT.md)
+- **Maintainers:** See [MAINTAINERS.md](./MAINTAINERS.md)
+- **Security Policy:** Report vulnerabilities privately via [SECURITY.md](./SECURITY.md)
+- **Project Website (CB-Tumblebug & CB-Spider):** [https://cloud-barista.github.io/cb-tumblebug/](https://cloud-barista.github.io/cb-tumblebug/)
 
 ---
 
