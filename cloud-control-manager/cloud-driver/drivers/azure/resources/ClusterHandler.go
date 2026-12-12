@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v8"
@@ -278,7 +279,14 @@ func (ac *AzureClusterHandler) DeleteCluster(clusterIID irs.IID) (deleteResult b
 	hiscallInfo := GetCallLogScheme(ac.Region, call.CLUSTER, clusterIID.NameId, "DeleteCluster()")
 	start := call.Start()
 
-	if err := ac.CleanCluster(clusterIID.NameId); err != nil {
+	clusterName, err := clusterNameFromIID(clusterIID)
+	if err != nil {
+		delErr := fmt.Errorf("failed to delete cluster: %w", err)
+		cblogger.Error(delErr.Error())
+		LoggingError(hiscallInfo, delErr)
+		return false, delErr
+	}
+	if err := ac.CleanCluster(clusterName); err != nil {
 		delErr := fmt.Errorf("Failed to Delete Cluster. err = %w", err)
 		cblogger.Error(delErr.Error())
 		LoggingError(hiscallInfo, delErr)
@@ -640,34 +648,33 @@ func setterClusterInfo(cluster *armcontainerservice.ManagedCluster,
 	return clusterInfo, nil
 }
 
-func getClusterStatus(cluster *armcontainerservice.ManagedCluster) (resultStatus irs.ClusterStatus) {
-	defer func() {
-		if r := recover(); r != nil {
-			resultStatus = irs.ClusterInactive
+func getClusterStatus(cluster *armcontainerservice.ManagedCluster) irs.ClusterStatus {
+	if cluster == nil || cluster.Properties == nil || cluster.Properties.ProvisioningState == nil {
+		return irs.ClusterInactive
+	}
+	powerState := armcontainerservice.Code("")
+	if cluster.Properties.PowerState != nil && cluster.Properties.PowerState.Code != nil {
+		powerState = *cluster.Properties.PowerState.Code
+	}
+	return clusterStatusFromStates(*cluster.Properties.ProvisioningState, powerState)
+}
+
+// clusterStatusFromStates maps the AKS provisioning state and power state to a cluster status.
+// A stopped cluster also has the provisioning state "Succeeded", so it is Active only when it is running.
+func clusterStatusFromStates(provisioningState string, powerState armcontainerservice.Code) irs.ClusterStatus {
+	switch provisioningState {
+	case "Creating":
+		return irs.ClusterCreating
+	case "Deleting":
+		return irs.ClusterDeleting
+	case "Updating", "Upgrading", "Scaling", "Starting", "Stopping":
+		return irs.ClusterUpdating
+	case "Succeeded":
+		if powerState == armcontainerservice.CodeRunning {
+			return irs.ClusterActive
 		}
-	}()
-	resultStatus = irs.ClusterInactive
-	if cluster.Properties.ProvisioningState == nil || cluster.Properties.PowerState == nil {
-		return resultStatus
 	}
-	provisioningState := *cluster.Properties.ProvisioningState
-	powerState := *cluster.Properties.PowerState.Code
-	if powerState != armcontainerservice.CodeRunning {
-		resultStatus = irs.ClusterInactive
-	}
-	if provisioningState == "Creating" {
-		resultStatus = irs.ClusterCreating
-	}
-	if provisioningState == "Succeeded" {
-		resultStatus = irs.ClusterActive
-	}
-	if provisioningState == "Deleting" {
-		resultStatus = irs.ClusterDeleting
-	}
-	if provisioningState == "Updating" || provisioningState == "Upgrading" {
-		resultStatus = irs.ClusterUpdating
-	}
-	return resultStatus
+	return irs.ClusterInactive
 }
 
 func getAddonInfo(cluster *armcontainerservice.ManagedCluster) (info irs.AddonsInfo, err error) {
@@ -1209,12 +1216,37 @@ func createCluster(clusterReqInfo irs.ClusterInfo, ac *AzureClusterHandler) (err
 	return nil
 }
 
+// clusterNameFromIID returns the AKS cluster name of an IID. The name in the SystemId (the resource ID)
+// is used first, so a request that carries only the SystemId deletes the right cluster.
+func clusterNameFromIID(clusterIID irs.IID) (string, error) {
+	if clusterIID.SystemId != "" {
+		name, err := GetClusterNameById(clusterIID.SystemId)
+		if err != nil {
+			return "", fmt.Errorf("invalid cluster SystemId %q: %w", clusterIID.SystemId, err)
+		}
+		return name, nil
+	}
+	if clusterIID.NameId == "" {
+		return "", errors.New("invalid cluster IID: both NameId and SystemId are empty")
+	}
+	return clusterIID.NameId, nil
+}
+
+// isAzureNotFound reports whether err is an Azure 404 Not Found response.
+func isAzureNotFound(err error) bool {
+	var respErr *azcore.ResponseError
+	return errors.As(err, &respErr) && respErr.StatusCode == http.StatusNotFound
+}
+
+// CleanCluster deletes the cluster and then its <clusterName>.com DNS zone. A cluster or zone that is
+// already gone counts as deleted, so a delete that failed after the cluster was removed can be retried.
 func (ac *AzureClusterHandler) CleanCluster(clusterName string) error {
 	delPoller, err := ac.ManagedClustersClient.BeginDelete(ac.Ctx, ac.Region.Region, clusterName, nil)
 	if err != nil {
-		return fmt.Errorf("failed to begin deleting cluster %q: %w", clusterName, err)
-	}
-	if _, err := delPoller.PollUntilDone(ac.Ctx, nil); err != nil {
+		if !isAzureNotFound(err) {
+			return fmt.Errorf("failed to begin deleting cluster %q: %w", clusterName, err)
+		}
+	} else if _, err := delPoller.PollUntilDone(ac.Ctx, nil); err != nil && !isAzureNotFound(err) {
 		return fmt.Errorf("failed to delete cluster %q: %w", clusterName, err)
 	}
 
@@ -1222,10 +1254,13 @@ func (ac *AzureClusterHandler) CleanCluster(clusterName string) error {
 
 	dnsPoller, err := ac.DnsZonesClient.BeginDelete(ac.Ctx, ac.Region.Region, zoneName, nil)
 	if err != nil {
-		return fmt.Errorf("failed to begin deleting DNS zone %q: %w", zoneName, err)
+		if isAzureNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("the cluster %q was deleted, but deleting its DNS zone %q failed: %w", clusterName, zoneName, err)
 	}
-	if _, err := dnsPoller.PollUntilDone(ac.Ctx, nil); err != nil {
-		return fmt.Errorf("failed to delete DNS zone %q: %w", zoneName, err)
+	if _, err := dnsPoller.PollUntilDone(ac.Ctx, nil); err != nil && !isAzureNotFound(err) {
+		return fmt.Errorf("the cluster %q was deleted, but deleting its DNS zone %q failed: %w", clusterName, zoneName, err)
 	}
 
 	return nil
