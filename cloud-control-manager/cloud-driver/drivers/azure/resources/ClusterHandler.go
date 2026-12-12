@@ -281,7 +281,7 @@ func (ac *AzureClusterHandler) DeleteCluster(clusterIID irs.IID) (deleteResult b
 
 	clusterName, err := clusterNameFromIID(clusterIID)
 	if err != nil {
-		delErr := fmt.Errorf("Failed to Delete Cluster. err = %w", err)
+		delErr := fmt.Errorf("failed to delete cluster: %w", err)
 		cblogger.Error(delErr.Error())
 		LoggingError(hiscallInfo, delErr)
 		return false, delErr
