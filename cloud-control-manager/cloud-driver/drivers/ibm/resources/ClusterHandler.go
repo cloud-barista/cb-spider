@@ -1236,10 +1236,10 @@ func (ic *IbmClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID ir
 
 	// validation
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return false, errors.New("Failed to Set Node Group Auto Scaling. err = Invalid Cluster IID")
+		return false, errors.New("failed to remove node group: invalid cluster IID")
 	}
 	if nodeGroupIID.SystemId == "" && nodeGroupIID.NameId == "" {
-		return false, errors.New("Failed to Set Node Group Auto Scaling. err = Invalid Node Group IID")
+		return false, errors.New("failed to remove node group: invalid node group IID")
 	}
 
 	// get resource group id
@@ -1274,12 +1274,12 @@ func (ic *IbmClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID ir
 		return false, errors.New(fmt.Sprintf("Failed to Remove Node Group. err = %s", getNodeGroupsErr))
 	}
 
-	var targetNodeGroup *kubernetesserviceapiv1.GetWorkerPoolsDetailResponse
-	for _, nodeGroup := range *nodeGroups {
-		if nodeGroup.Id == nodeGroupIID.SystemId || nodeGroup.PoolName == nodeGroupIID.NameId {
-			targetNodeGroup = &nodeGroup
-			break
-		}
+	targetNodeGroup := findIbmWorkerPool(nodeGroups, nodeGroupIID)
+	if targetNodeGroup == nil {
+		notFoundErr := fmt.Errorf("failed to remove node group: node group %s not found in cluster %s", nodeGroupIdentifier(nodeGroupIID), irsCluster.IId.NameId)
+		cblogger.Error(notFoundErr)
+		LoggingError(hiscallInfo, notFoundErr)
+		return false, notFoundErr
 	}
 
 	_, removeErr := ic.ClusterService.RemoveWorkerPoolWithContext(ic.Ctx, &kubernetesserviceapiv1.RemoveWorkerPoolOptions{
@@ -1296,6 +1296,32 @@ func (ic *IbmClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID ir
 	LoggingInfo(hiscallInfo, start)
 
 	return true, nil
+}
+
+// findIbmWorkerPool returns the worker pool of the node group: by its SystemId (the pool ID) when it is
+// set, otherwise by its NameId (the pool name). It returns nil when the pool is not in the list.
+func findIbmWorkerPool(pools *[]kubernetesserviceapiv1.GetWorkerPoolsDetailResponse, nodeGroupIID irs.IID) *kubernetesserviceapiv1.GetWorkerPoolsDetailResponse {
+	if pools == nil {
+		return nil
+	}
+	for i := range *pools {
+		pool := &(*pools)[i]
+		if nodeGroupIID.SystemId != "" {
+			if pool.Id == nodeGroupIID.SystemId {
+				return pool
+			}
+		} else if pool.PoolName == nodeGroupIID.NameId {
+			return pool
+		}
+	}
+	return nil
+}
+
+func nodeGroupIdentifier(nodeGroupIID irs.IID) string {
+	if nodeGroupIID.SystemId != "" {
+		return nodeGroupIID.SystemId
+	}
+	return nodeGroupIID.NameId
 }
 
 func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion string) (irs.ClusterInfo, error) {
