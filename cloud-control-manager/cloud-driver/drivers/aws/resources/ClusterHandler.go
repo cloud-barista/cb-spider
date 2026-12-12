@@ -470,10 +470,14 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 
 	cblogger.Debug(result)
 
+	if result.Cluster == nil {
+		return irs.ClusterInfo{}, fmt.Errorf("cluster %s not found (empty DescribeCluster result)", clusterIID.SystemId)
+	}
+
 	clusterInfo := irs.ClusterInfo{
-		IId:         irs.IID{NameId: "", SystemId: *result.Cluster.Name},
-		Version:     *result.Cluster.Version,
-		CreatedTime: *result.Cluster.CreatedAt,
+		IId:         irs.IID{NameId: "", SystemId: aws.StringValue(result.Cluster.Name)},
+		Version:     aws.StringValue(result.Cluster.Version),
+		CreatedTime: aws.TimeValue(result.Cluster.CreatedAt),
 		Status:      convertClusterStatusToClusterInfoStatus(aws.StringValue(result.Cluster.Status)),
 		//AccessInfo:  irs.AccessInfo{Endpoint: *result.Cluster.Endpoint},
 		AccessInfo: irs.AccessInfo{},
@@ -486,18 +490,19 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 	if !reflect.ValueOf(result.Cluster.Endpoint).IsNil() {
 		clusterInfo.AccessInfo.Endpoint = *result.Cluster.Endpoint
 	}
-	if !reflect.ValueOf(result.Cluster.CertificateAuthority.Data).IsNil() {
+	// The CertificateAuthority and Endpoint are not set while the cluster is being created or deleted.
+	if result.Cluster.Endpoint != nil && result.Cluster.CertificateAuthority != nil && result.Cluster.CertificateAuthority.Data != nil {
 		clusterInfo.AccessInfo.Kubeconfig = ClusterHandler.getKubeConfig(result)
 	}
 
 	if !reflect.ValueOf(result.Cluster.ResourcesVpcConfig).IsNil() {
-		clusterInfo.Network.VpcIID = irs.IID{SystemId: *result.Cluster.ResourcesVpcConfig.VpcId}
+		clusterInfo.Network.VpcIID = irs.IID{SystemId: aws.StringValue(result.Cluster.ResourcesVpcConfig.VpcId)}
 
 		// Subnet handling
 		//SubnetIds: ["subnet-0d30ee6b367974a39","subnet-06d5c04b32019b81f","subnet-05c5d26bd2f014591"],
 		if len(result.Cluster.ResourcesVpcConfig.SubnetIds) > 0 {
 			for _, curSubnetId := range result.Cluster.ResourcesVpcConfig.SubnetIds {
-				clusterInfo.Network.SubnetIIDs = append(clusterInfo.Network.SubnetIIDs, irs.IID{SystemId: *curSubnetId})
+				clusterInfo.Network.SubnetIIDs = append(clusterInfo.Network.SubnetIIDs, irs.IID{SystemId: aws.StringValue(curSubnetId)})
 			}
 		}
 
@@ -516,7 +521,7 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 		// Security group handling: corresponds to "additional security groups"
 		if len(result.Cluster.ResourcesVpcConfig.SecurityGroupIds) > 0 {
 			for _, curSecurityGroupId := range result.Cluster.ResourcesVpcConfig.SecurityGroupIds {
-				clusterInfo.Network.SecurityGroupIIDs = append(clusterInfo.Network.SecurityGroupIIDs, irs.IID{SystemId: *curSecurityGroupId})
+				clusterInfo.Network.SecurityGroupIIDs = append(clusterInfo.Network.SecurityGroupIIDs, irs.IID{SystemId: aws.StringValue(curSecurityGroupId)})
 			}
 		}
 	}
@@ -532,6 +537,13 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 	clusterInfo.Network.KeyValueList = irs.StructToKeyValueList(result.Cluster.ResourcesVpcConfig)
 
 	clusterInfo.TagList, _ = ClusterHandler.TagHandler.ListTag(irs.CLUSTER, clusterInfo.IId)
+
+	// While the cluster is being deleted, its node groups and addons are being deleted too.
+	// Looking them up would only cost API calls on every delete poll, and a lookup error
+	// ("not found") would end the delete wait too early. Return what the cluster record holds.
+	if clusterInfo.Status == irs.ClusterDeleting {
+		return clusterInfo, nil
+	}
 
 	// Node group handling
 	resNodeGroupList, errNodeGroup := ClusterHandler.ListNodeGroup(clusterInfo.IId)
@@ -798,6 +810,13 @@ func (ClusterHandler *AwsClusterHandler) DeleteCluster(clusterIID irs.IID) (bool
 	// (ref: https://github.com/cloud-barista/cb-spider/issues/1208)
 	clusterVpcId := ClusterHandler.getClusterVpcId(clusterIID.SystemId)
 
+	// EKS refuses to delete a cluster that still has node groups (ResourceInUseException).
+	// Delete them first and wait until they are gone.
+	if err := ClusterHandler.deleteNodeGroupsAndWait(clusterIID.SystemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+
 	input := &eks.DeleteClusterInput{
 		Name: aws.String(clusterIID.SystemId),
 	}
@@ -850,7 +869,15 @@ func (ClusterHandler *AwsClusterHandler) DeleteCluster(clusterIID irs.IID) (bool
 
 	cblogger.Debug(result)
 
-	ClusterHandler.cleanupOwnedLoadBalancers(clusterIID.SystemId, clusterVpcId)
+	// Clean up the Load Balancers only after the cluster is gone: until then, the cloud provider
+	// in the control plane recreates a Load Balancer whose Service still exists, and the cluster
+	// security group still references the Load Balancer's security group.
+	if err := ClusterHandler.waitUntilClusterGone(clusterIID.SystemId); err != nil {
+		// The delete was accepted: let the caller keep waiting for the cluster to go away.
+		cblogger.Errorf("Skipped the Load Balancer cleanup of Cluster(%s): %v", clusterIID.SystemId, err)
+	} else {
+		ClusterHandler.cleanupOwnedLoadBalancers(clusterIID.SystemId, clusterVpcId)
+	}
 
 	/*
 		waitInput := &eks.DescribeClusterInput{
@@ -863,6 +890,98 @@ func (ClusterHandler *AwsClusterHandler) DeleteCluster(clusterIID irs.IID) (bool
 	*/
 
 	return true, nil
+}
+
+// Limits for the EKS delete waits (variables for tests).
+var (
+	eksDeleteWaitTimeout  = 20 * time.Minute
+	eksDeleteWaitInterval = 15 * time.Second
+)
+
+// deleteNodeGroupsAndWait deletes every node group of the cluster and waits until they are gone.
+func (ClusterHandler *AwsClusterHandler) deleteNodeGroupsAndWait(clusterName string) error {
+	listResult, err := ClusterHandler.Client.ListNodegroups(&eks.ListNodegroupsInput{ClusterName: aws.String(clusterName)})
+	if err != nil {
+		if isEKSNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to list the node groups of cluster %s: %w", clusterName, err)
+	}
+
+	for _, ngName := range listResult.Nodegroups {
+		_, err := ClusterHandler.Client.DeleteNodegroup(&eks.DeleteNodegroupInput{
+			ClusterName:   aws.String(clusterName),
+			NodegroupName: ngName,
+		})
+		// ResourceInUse: the node group is already being deleted.
+		if err != nil && !isEKSNotFound(err) && !isEKSResourceInUse(err) {
+			return fmt.Errorf("failed to delete node group %s of cluster %s: %w", aws.StringValue(ngName), clusterName, err)
+		}
+		cblogger.Infof("Deleting node group(%s) of Cluster(%s)", aws.StringValue(ngName), clusterName)
+	}
+
+	for _, ngName := range listResult.Nodegroups {
+		name := aws.StringValue(ngName)
+		err := waitUntilEKSResourceGone("node group "+name, eksDeleteWaitTimeout, eksDeleteWaitInterval, func() (string, error) {
+			out, err := ClusterHandler.Client.DescribeNodegroup(&eks.DescribeNodegroupInput{
+				ClusterName:   aws.String(clusterName),
+				NodegroupName: ngName,
+			})
+			if err != nil || out.Nodegroup == nil {
+				return "", err
+			}
+			return aws.StringValue(out.Nodegroup.Status), nil
+		})
+		if err != nil {
+			return fmt.Errorf("failed to delete the node groups of cluster %s: %w", clusterName, err)
+		}
+	}
+	return nil
+}
+
+// waitUntilClusterGone waits until DescribeCluster no longer finds the cluster.
+func (ClusterHandler *AwsClusterHandler) waitUntilClusterGone(clusterName string) error {
+	return waitUntilEKSResourceGone("cluster "+clusterName, eksDeleteWaitTimeout, eksDeleteWaitInterval, func() (string, error) {
+		out, err := ClusterHandler.Client.DescribeCluster(&eks.DescribeClusterInput{Name: aws.String(clusterName)})
+		if err != nil || out.Cluster == nil {
+			return "", err
+		}
+		return aws.StringValue(out.Cluster.Status), nil
+	})
+}
+
+// waitUntilEKSResourceGone polls describe until it reports the resource as not found. It fails
+// when the resource ends in a failed state (DELETE_FAILED, FAILED), when describe returns
+// another error, or after timeout.
+func waitUntilEKSResourceGone(what string, timeout, interval time.Duration, describe func() (string, error)) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		status, err := describe()
+		if err != nil {
+			if isEKSNotFound(err) {
+				return nil
+			}
+			return fmt.Errorf("failed to look up %s: %w", what, err)
+		}
+		switch status {
+		case eks.NodegroupStatusDeleteFailed, eks.ClusterStatusFailed:
+			return fmt.Errorf("%s ended in the %s state", what, status)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s is still %s after %v", what, status, timeout)
+		}
+		time.Sleep(interval)
+	}
+}
+
+func isEKSNotFound(err error) bool {
+	var aerr awserr.Error
+	return errors.As(err, &aerr) && aerr.Code() == eks.ErrCodeResourceNotFoundException
+}
+
+func isEKSResourceInUse(err error) bool {
+	var aerr awserr.Error
+	return errors.As(err, &aerr) && aerr.Code() == eks.ErrCodeResourceInUseException
 }
 
 // getClusterVpcId looks up the VPC that a cluster runs in. Returns "" (not an error) if the
