@@ -122,11 +122,13 @@ func convertNCPNodePoolStatus(ncpStatus string) irs.NodeGroupStatus {
 }
 
 // ------ Cluster Management
-func (nvch *NcpVpcClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.ClusterInfo, error) {
+func (nvch *NcpVpcClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (_ irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like a success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -493,11 +495,13 @@ func (nvch *NcpVpcClusterHandler) addSubnetAndWait(vpcNo, subnetName, subnetRang
 		return nil
 	}
 */
-func (nvch *NcpVpcClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
+func (nvch *NcpVpcClusterHandler) ListCluster() (_ []*irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like a success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -532,11 +536,13 @@ func (nvch *NcpVpcClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	return clusterInfoList, nil
 }
 
-func (nvch *NcpVpcClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {
+func (nvch *NcpVpcClusterHandler) GetCluster(clusterIID irs.IID) (_ irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like a success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -748,11 +754,13 @@ func (nvch *NcpVpcClusterHandler) convertCluster(targetCluster *vnks.Cluster) (i
 // GenerateClusterToken generates a bearer token string for cluster authentication.
 // Returns an NCP IAM HMAC token (k8s-ncp-v1.xxx) — NOT a full kubeconfig YAML.
 // This token is used by the REST API's ExecCredential response (ClusterTokenResponse.Status.Token).
-func (nvch *NcpVpcClusterHandler) GenerateClusterToken(clusterIID irs.IID) (irs.ClusterToken, error) {
+func (nvch *NcpVpcClusterHandler) GenerateClusterToken(clusterIID irs.IID) (_ irs.ClusterToken, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like a success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -1633,44 +1641,10 @@ func (nvch *NcpVpcClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupI
 		return false, removeErr
 	}
 
+	// The deletion is asynchronous. ClusterManager waits until the node pool is gone, without holding
+	// the cluster lock, so the driver does not wait here (it used to wait up to 5 minutes and then
+	// report success even if the node pool was still there).
 	cblogger.Info("NodePool deletion initiated successfully")
-
-	// Wait for node pool to be deleted (verify deletion)
-	maxRetries := 30
-	retryInterval := 10 * time.Second
-	deleted := false
-
-	for i := 0; i < maxRetries; i++ {
-		time.Sleep(retryInterval)
-
-		nodePoolRes, err := nvch.ClusterClient.V2Api.ClustersUuidNodePoolGet(nvch.Ctx, ncloud.String(clusterIID.SystemId))
-		if err != nil {
-			cblogger.Warnf("Failed to get node pool list (retry %d/%d): %v", i+1, maxRetries, err)
-			continue
-		}
-
-		// Check if node pool still exists
-		found := false
-		for _, np := range nodePoolRes.NodePool {
-			if fmt.Sprintf("%d", ncloud.Int32Value(np.InstanceNo)) == nodeGroupIID.SystemId {
-				status := ncloud.StringValue(np.Status)
-				cblogger.Infof("NodePool [%s] status: %s (retry %d/%d)", nodeGroupIID.SystemId, status, i+1, maxRetries)
-				found = true
-				break
-			}
-		}
-
-		if !found {
-			deleted = true
-			cblogger.Info("NodePool successfully deleted")
-			break
-		}
-	}
-
-	if !deleted {
-		cblogger.Warn("NodePool deletion may still be in progress (timeout)")
-		// Don't return error as deletion was initiated successfully
-	}
 
 	LoggingInfo(hiscallInfo, start)
 	return true, nil
@@ -2088,11 +2062,13 @@ func (nvch *NcpVpcClusterHandler) deleteLbSubnetsIfAlone(vpcIID irs.IID) error {
 	return nvch.deleteLbSubnets(vpcIID.SystemId)
 }
 
-func (nvch *NcpVpcClusterHandler) ListIID() ([]*irs.IID, error) {
+func (nvch *NcpVpcClusterHandler) ListIID() (_ []*irs.IID, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like a success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
