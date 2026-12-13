@@ -9,6 +9,7 @@
 package resources
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -57,6 +58,18 @@ const (
 
 	LbTypeSubnetDefaultName string = "ncp-subnet-for-nlb"
 )
+
+const (
+	nlbDeleteTimeout          = 25 * time.Minute
+	nlbDeleteInterval         = 5 * time.Second
+	nlbDeleteMaxErrors        = 3
+	targetGroupDeleteTimeout  = 3 * time.Minute
+	targetGroupDeleteInterval = 10 * time.Second
+)
+
+// errNcpNlbNotExist is returned when NCP has no NLB with the given number.
+// The text keeps "not exist" so that Spider treats it as a not-found error.
+var errNcpNlbNotExist = errors.New("the NLB does not exist on NCP VPC")
 
 func init() {
 	// cblog is a global variable.
@@ -334,6 +347,23 @@ func (nlbHandler *NcpVpcNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 		return false, newErr
 	}
 
+	// Get the NLB first: its VPC and its own target groups are needed after the NLB is gone.
+	ncpNlbInfo, err := nlbHandler.getNcpNlbInfo(nlbIID)
+	if err != nil {
+		LoggingError(callLogInfo, err)
+		return false, err
+	}
+	vpcNo := ncloud.StringValue(ncpNlbInfo.VpcNo)
+	tgList, err := nlbHandler.getNcpTargetGroupListWithVpcId(vpcNo)
+	if err != nil {
+		newErr := fmt.Errorf("failed to get the target groups of the NLB: %w", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+	targetGroupNos := targetGroupNosOfNlb(tgList, nlbIID.SystemId)
+	cblogger.Infof("# Target groups of the NLB [%s] : %v", nlbIID.SystemId, targetGroupNos)
+
 	lbReq := vlb.DeleteLoadBalancerInstancesRequest{
 		RegionCode:                 &nlbHandler.RegionInfo.Region,
 		LoadBalancerInstanceNoList: []*string{ncloud.String(nlbIID.SystemId)},
@@ -342,34 +372,33 @@ func (nlbHandler *NcpVpcNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	callLogStart := call.Start()
 	result, err := nlbHandler.VLBClient.V2Api.DeleteLoadBalancerInstances(&lbReq)
 	if err != nil {
-		newErr := fmt.Errorf("Failed to Delete the NLB : [%v]", err)
+		newErr := fmt.Errorf("failed to delete the NLB: %w", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
 	}
 	LoggingInfo(callLogInfo, callLogStart)
 
-	if !strings.EqualFold(*result.ReturnMessage, "success") {
-		newErr := fmt.Errorf("Failed to Delete the NLB!!")
+	if !strings.EqualFold(ncloud.StringValue(result.ReturnMessage), "success") {
+		newErr := fmt.Errorf("failed to delete the NLB: %s", ncloud.StringValue(result.ReturnMessage))
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
-	} else {
-		cblogger.Info("Succeeded in Deleting the NLB.")
 	}
+	cblogger.Info("The NLB is being deleted.")
 
-	newNlbIID := irs.IID{SystemId: *result.LoadBalancerInstanceList[0].LoadBalancerInstanceNo}
-	_, err = nlbHandler.waitForDelNlb(newNlbIID) // Wait until 'provisioningStatus' is "Terminated"
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Wait For Deleting the NLB. [%v]", err)
-		cblogger.Debug(newErr.Error())
-		// return false, newErr // Catuton!! : Incase the status is 'Terminated', fail to get NLB info.
+	// The target groups and the LB Type subnet cannot be deleted while the NLB still exists.
+	if err := nlbHandler.waitForDelNlb(nlbIID); err != nil {
+		newErr := fmt.Errorf("failed to wait for the NLB deletion: %w", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
 	}
 
 	// Cleanup the rest resources(VMGroup, LB Type subnet) of the NLB
-	_, cleanErr := nlbHandler.CleanUpNLB(result.LoadBalancerInstanceList[0].VpcNo)
+	_, cleanErr := nlbHandler.CleanUpNLB(vpcNo, targetGroupNos)
 	if cleanErr != nil {
-		newErr := fmt.Errorf("Failed to Cleanup the rest resources of the NLB with the VPC ID. [%v]", cleanErr)
+		newErr := fmt.Errorf("failed to clean up the rest resources of the NLB: %w", cleanErr)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
@@ -958,8 +987,9 @@ func (nlbHandler *NcpVpcNLBHandler) GetVMGroupInfo(nlb vlb.LoadBalancerInstance)
 		LoggingError(callLogInfo, newErr)
 		return irs.VMGroupInfo{}, newErr
 	}
-	if len(ncpTargetGroupList) < 1 {
-		newErr := fmt.Errorf("Failed to Get Any NCP TargetGroup. [%v]", err)
+	ncpTargetGroup := targetGroupOfNlb(ncpTargetGroupList, ncloud.StringValue(nlb.LoadBalancerInstanceNo))
+	if ncpTargetGroup == nil {
+		newErr := fmt.Errorf("no target group is applied to the NLB %s", ncloud.StringValue(nlb.LoadBalancerInstanceNo))
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return irs.VMGroupInfo{}, newErr
@@ -971,13 +1001,13 @@ func (nlbHandler *NcpVpcNLBHandler) GetVMGroupInfo(nlb vlb.LoadBalancerInstance)
 	// Initialize empty VM list
 	emptyVMs := []irs.IID{}
 	vmGroupInfo := irs.VMGroupInfo{
-		Protocol: *ncpTargetGroupList[0].TargetGroupProtocolType.Code,
-		Port:     strconv.FormatInt(int64(*ncpTargetGroupList[0].TargetGroupPort), 10),
-		CspID:    *ncpTargetGroupList[0].TargetGroupNo,
+		Protocol: *ncpTargetGroup.TargetGroupProtocolType.Code,
+		Port:     strconv.FormatInt(int64(*ncpTargetGroup.TargetGroupPort), 10),
+		CspID:    *ncpTargetGroup.TargetGroupNo,
 		VMs:      &emptyVMs,
 	}
 
-	targetVmList, err := nlbHandler.getNcpTargetVMList(*ncpTargetGroupList[0].TargetGroupNo)
+	targetVmList, err := nlbHandler.getNcpTargetVMList(*ncpTargetGroup.TargetGroupNo)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get NCP VPC Target Members. [%v]", err)
 		cblogger.Error(newErr.Error())
@@ -1015,8 +1045,8 @@ func (nlbHandler *NcpVpcNLBHandler) GetVMGroupInfo(nlb vlb.LoadBalancerInstance)
 	}
 
 	keyValueList := []irs.KeyValue{
-		{Key: "AlgorithmType", Value: *ncpTargetGroupList[0].AlgorithmType.CodeName},
-		{Key: "TargetType", Value: *ncpTargetGroupList[0].TargetType.CodeName},
+		{Key: "AlgorithmType", Value: *ncpTargetGroup.AlgorithmType.CodeName},
+		{Key: "TargetType", Value: *ncpTargetGroup.TargetType.CodeName},
 	}
 	vmGroupInfo.KeyValueList = keyValueList
 
@@ -1043,8 +1073,9 @@ func (nlbHandler *NcpVpcNLBHandler) GetHealthCheckerInfo(nlb vlb.LoadBalancerIns
 		LoggingError(callLogInfo, newErr)
 		return irs.HealthCheckerInfo{}, newErr
 	}
-	if len(ncpTargetGroupList) < 1 {
-		newErr := fmt.Errorf("Failed to Get Any NCP TargetGroup. [%v]", err)
+	ncpTargetGroup := targetGroupOfNlb(ncpTargetGroupList, ncloud.StringValue(nlb.LoadBalancerInstanceNo))
+	if ncpTargetGroup == nil {
+		newErr := fmt.Errorf("no target group is applied to the NLB %s", ncloud.StringValue(nlb.LoadBalancerInstanceNo))
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return irs.HealthCheckerInfo{}, newErr
@@ -1054,12 +1085,12 @@ func (nlbHandler *NcpVpcNLBHandler) GetHealthCheckerInfo(nlb vlb.LoadBalancerIns
 	// spew.Dump(ncpTargetGroupList)
 
 	healthCheckerInfo := irs.HealthCheckerInfo{
-		Protocol: *ncpTargetGroupList[0].HealthCheckProtocolType.Code,
-		Port:     strconv.FormatInt(int64(*ncpTargetGroupList[0].HealthCheckPort), 10),
-		Interval: int(*ncpTargetGroupList[0].HealthCheckCycle),
+		Protocol: *ncpTargetGroup.HealthCheckProtocolType.Code,
+		Port:     strconv.FormatInt(int64(*ncpTargetGroup.HealthCheckPort), 10),
+		Interval: int(*ncpTargetGroup.HealthCheckCycle),
 		// Timeout: int,
-		Threshold: int(*ncpTargetGroupList[0].HealthCheckUpThreshold),
-		CspID:     *ncpTargetGroupList[0].TargetGroupNo,
+		Threshold: int(*ncpTargetGroup.HealthCheckUpThreshold),
+		CspID:     *ncpTargetGroup.TargetGroupNo,
 	}
 	return healthCheckerInfo, nil
 }
@@ -1268,31 +1299,35 @@ func (nlbHandler *NcpVpcNLBHandler) waitToGetNlbInfo(nlbIID irs.IID) (bool, erro
 	}
 }
 
-func (nlbHandler *NcpVpcNLBHandler) waitForDelNlb(nlbIID irs.IID) (bool, error) {
+// waitForDelNlb waits until the NLB is gone or 'Terminated'.
+// A few transient API errors in a row are tolerated.
+func (nlbHandler *NcpVpcNLBHandler) waitForDelNlb(nlbIID irs.IID) error {
 	cblogger.Info("NCP VPC Cloud Driver: called waitForDelNlb()")
 
-	if strings.EqualFold(nlbIID.SystemId, "") {
-		newErr := fmt.Errorf("Invalid NLB ID!!")
-		cblogger.Error(newErr.Error())
-		return false, newErr
-	}
-
-	curRetryCnt := 0
-	maxRetryCnt := 500
+	deadline := time.Now().Add(nlbDeleteTimeout)
+	errCount := 0
 	for {
-		curRetryCnt++
-		nlbStatus, err := nlbHandler.getNcpNlbStatus(nlbIID)
+		ncpNlbInfo, err := nlbHandler.getNcpNlbInfo(nlbIID)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Get the NLB Provisioning Status : [%v]", err)
-			cblogger.Debug(newErr.Error())
-			return false, newErr
-		} else if !strings.EqualFold(nlbStatus, "Running") && !strings.EqualFold(nlbStatus, "Terminating") {
-			return true, nil
+			if errors.Is(err, errNcpNlbNotExist) {
+				return nil
+			}
+			errCount++
+			if errCount >= nlbDeleteMaxErrors {
+				return err
+			}
+		} else {
+			errCount = 0
+			status := ncloud.StringValue(ncpNlbInfo.LoadBalancerInstanceStatusName)
+			cblogger.Infof("### NLB Status : [%s]", status)
+			if strings.EqualFold(status, "Terminated") {
+				return nil
+			}
 		}
-		time.Sleep(3 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			return false, fmt.Errorf("Failed to Del the NLB. Exceeded maximum retry count %d", maxRetryCnt)
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the NLB %s is not deleted after %v", nlbIID.SystemId, nlbDeleteTimeout)
 		}
+		time.Sleep(nlbDeleteInterval)
 	}
 }
 
@@ -1345,9 +1380,8 @@ func (nlbHandler *NcpVpcNLBHandler) getNcpNlbInfo(nlbIID irs.IID) (*vlb.LoadBala
 	LoggingInfo(callLogInfo, callLogStart)
 
 	if len(result.LoadBalancerInstanceList) < 1 {
-		newErr := fmt.Errorf("The NLB does not exist on NCP VPC!!")
-		cblogger.Debug(newErr.Error())
-		return nil, newErr
+		cblogger.Debug(errNcpNlbNotExist.Error())
+		return nil, errNcpNlbNotExist
 	}
 
 	return result.LoadBalancerInstanceList[0], nil
@@ -1451,18 +1485,26 @@ func (nlbHandler *NcpVpcNLBHandler) creatNcpSubnetForNlbOnly(vpcIID irs.IID, sub
 }
 
 // Clean up the VMGroup and LB Type subnet
-func (nlbHandler *NcpVpcNLBHandler) CleanUpNLB(vpcId *string) (bool, error) {
+// CleanUpNLB deletes the target groups of a deleted NLB and, if no NLB is left in the VPC,
+// the LB Type subnet created by this driver.
+// Only the given target groups are deleted: other NLBs in the VPC have their own.
+func (nlbHandler *NcpVpcNLBHandler) CleanUpNLB(vpcId string, targetGroupNos []string) (bool, error) {
 	cblogger.Info("NCP VPC Cloud Driver: called CleanUpNLB()")
-	callLogInfo := GetCallLogScheme(nlbHandler.RegionInfo.Region, "NETWORKLOADBALANCE", *vpcId, "CleanUpNLB()")
+	callLogInfo := GetCallLogScheme(nlbHandler.RegionInfo.Region, "NETWORKLOADBALANCE", vpcId, "CleanUpNLB()")
 
-	if strings.EqualFold(*vpcId, "") {
-		newErr := fmt.Errorf("Invalid VPC ID!!")
+	if strings.EqualFold(vpcId, "") {
+		newErr := fmt.Errorf("invalid VPC ID")
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
 	}
 
-	ncpNlbList, err := nlbHandler.getNcpNlbListWithVpcId(vpcId)
+	if err := nlbHandler.deleteTargetGroups(vpcId, targetGroupNos); err != nil {
+		LoggingError(callLogInfo, err)
+		return false, err
+	}
+
+	ncpNlbList, err := nlbHandler.getNcpNlbListWithVpcId(&vpcId)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get NCP NLB List with the VPC ID. [%v]", err)
 		cblogger.Error(newErr.Error())
@@ -1472,37 +1514,10 @@ func (nlbHandler *NcpVpcNLBHandler) CleanUpNLB(vpcId *string) (bool, error) {
 	nlbCount := len(ncpNlbList)
 	cblogger.Infof("# NLB Count : [%d]", nlbCount)
 
-	// Note : Cloud-Barista supports only this case => [ LB : Listener : VM Group : Health Checker = 1 : 1 : 1 : 1 ]
-	ncpTargetGroupList, err := nlbHandler.getNcpTargetGroupListWithVpcId(*vpcId)
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Get NCP VMGroup List with the VPC ID. [%v]", err)
-		cblogger.Error(newErr.Error())
-		LoggingError(callLogInfo, newErr)
-		return false, newErr
-	}
-	if len(ncpTargetGroupList) < 1 {
-		cblogger.Info("# VMGroup does Not Exist!!")
-	} else {
-		cblogger.Info("# Start to Delete the VMGroup!!")
-		delResult, err := nlbHandler.DeleteVMGroup(*ncpTargetGroupList[0].TargetGroupNo)
-		if err != nil {
-			newErr := fmt.Errorf("Failed to Get NCP VMGroup List with the VPC ID. [%v]", err)
-			cblogger.Error(newErr.Error())
-			LoggingError(callLogInfo, newErr)
-			return false, newErr
-		}
-		if !delResult {
-			newErr := fmt.Errorf("Failed to Delete the VMGroup!!")
-			cblogger.Error(newErr.Error())
-			LoggingError(callLogInfo, newErr)
-			return false, newErr
-		}
-	}
-
 	// #### Note!!
 	// If the deleted LB was the last one to delete, Need to delete the 'LB Type' Subnet.
 	if nlbCount == 0 {
-		lbTypeSubnetId, err := nlbHandler.getSubnetIdForNlbOnly(*vpcId, "", true) // only the subnet created by this NLB driver
+		lbTypeSubnetId, err := nlbHandler.getSubnetIdForNlbOnly(vpcId, "", true) // only the subnet created by this NLB driver
 		if err != nil {
 			newErr := fmt.Errorf("Failed to Get the SubnetId of LB Type subnet : [%v]", err)
 			cblogger.Error(newErr.Error())
@@ -1520,7 +1535,7 @@ func (nlbHandler *NcpVpcNLBHandler) CleanUpNLB(vpcId *string) (bool, error) {
 			RegionInfo: nlbHandler.RegionInfo,
 			VPCClient:  nlbHandler.VPCClient,
 		}
-		result, removeErr := vpcHandler.RemoveSubnet(irs.IID{SystemId: *vpcId}, irs.IID{SystemId: lbTypeSubnetId})
+		result, removeErr := vpcHandler.RemoveSubnet(irs.IID{SystemId: vpcId}, irs.IID{SystemId: lbTypeSubnetId})
 		if removeErr != nil {
 			newErr := fmt.Errorf("Failed to Delete the LB Type Subnet : [%v]", removeErr)
 			cblogger.Error(newErr.Error())
@@ -1533,6 +1548,80 @@ func (nlbHandler *NcpVpcNLBHandler) CleanUpNLB(vpcId *string) (bool, error) {
 	}
 
 	return true, nil
+}
+
+// deleteTargetGroups deletes the given target groups of the VPC.
+// Right after an NLB is gone, NCP may still refuse to delete its target group for a while,
+// so it retries until targetGroupDeleteTimeout. A target group that is already gone is skipped.
+func (nlbHandler *NcpVpcNLBHandler) deleteTargetGroups(vpcId string, targetGroupNos []string) error {
+	if len(targetGroupNos) == 0 {
+		cblogger.Info("# No target group to delete.")
+		return nil
+	}
+	deadline := time.Now().Add(targetGroupDeleteTimeout)
+	for {
+		tgList, err := nlbHandler.getNcpTargetGroupListWithVpcId(vpcId)
+		if err == nil {
+			remaining := remainingTargetGroupNos(tgList, targetGroupNos)
+			if len(remaining) == 0 {
+				return nil
+			}
+			req := vlb.DeleteTargetGroupsRequest{
+				RegionCode:        &nlbHandler.RegionInfo.Region,
+				TargetGroupNoList: ncloud.StringList(remaining),
+			}
+			var result *vlb.DeleteTargetGroupsResponse
+			result, err = nlbHandler.VLBClient.V2Api.DeleteTargetGroups(&req)
+			if err == nil && strings.EqualFold(ncloud.StringValue(result.ReturnMessage), "success") {
+				cblogger.Infof("Succeeded in deleting the target groups %v.", remaining)
+				return nil
+			}
+			if err == nil {
+				err = fmt.Errorf("unexpected return message: %s", ncloud.StringValue(result.ReturnMessage))
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("failed to delete the target groups %v: %w", targetGroupNos, err)
+		}
+		cblogger.Infof("The target groups %v are not deleted yet, retrying: %v", targetGroupNos, err)
+		time.Sleep(targetGroupDeleteInterval)
+	}
+}
+
+// targetGroupNosOfNlb returns the numbers of the target groups applied to the NLB.
+func targetGroupNosOfNlb(tgList []*vlb.TargetGroup, nlbNo string) []string {
+	var nos []string
+	for _, tg := range tgList {
+		if tg != nil && nlbNo != "" && ncloud.StringValue(tg.LoadBalancerInstanceNo) == nlbNo {
+			nos = append(nos, ncloud.StringValue(tg.TargetGroupNo))
+		}
+	}
+	return nos
+}
+
+// remainingTargetGroupNos returns the given target group numbers that are still in the list.
+func remainingTargetGroupNos(tgList []*vlb.TargetGroup, targetGroupNos []string) []string {
+	var remaining []string
+	for _, no := range targetGroupNos {
+		for _, tg := range tgList {
+			if tg != nil && ncloud.StringValue(tg.TargetGroupNo) == no {
+				remaining = append(remaining, no)
+				break
+			}
+		}
+	}
+	return remaining
+}
+
+// targetGroupOfNlb returns the target group applied to the NLB, or nil.
+// Cloud-Barista supports only this case => [ LB : Listener : VM Group : Health Checker = 1 : 1 : 1 : 1 ]
+func targetGroupOfNlb(tgList []*vlb.TargetGroup, nlbNo string) *vlb.TargetGroup {
+	for _, tg := range tgList {
+		if tg != nil && nlbNo != "" && ncloud.StringValue(tg.LoadBalancerInstanceNo) == nlbNo {
+			return tg
+		}
+	}
+	return nil
 }
 
 // NCP LB resource Def. : https://api.ncloud-docs.com/docs/en/common-vapidatatype-loadbalancerinstance
