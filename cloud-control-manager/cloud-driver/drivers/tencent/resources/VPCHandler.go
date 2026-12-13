@@ -370,7 +370,20 @@ func (VPCHandler *TencentVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	// DeleteSubnet succeeded and the VPC could be deleted shortly after (observed 2026-11-30).
 	// Subnets are deleted only if none of them has a used IP, so that a VPC still in use (e.g. a VM in one
 	// subnet) fails as a whole as before, instead of losing only its empty subnets.
-	subnetIds, err := VPCHandler.getEmptySubnetIds(vpcIID.SystemId)
+	// Right after the last user of an IP is gone (e.g. the nodes of a deleted TKE cluster), Tencent
+	// still counts the IP as used for a while: first in the subnet (AvailableIpAddressCount), then in
+	// the VPC (DeleteVpc fails with "ResourceInUse: UsedIp"). Observed: the node CVM and ENI were gone
+	// 22s after the cluster delete, the subnet count cleared at ~50s and DeleteVpc succeeded at 91s
+	// (~150s in another run). While nothing in the VPC holds an IP, wait for the counts to catch up.
+	deadline := time.Now().Add(vpcIpReleaseWaitTimeout)
+	var subnetIds []string
+	err := retryWhileVpcIpsReleasing(deadline, vpcIpReleaseWaitInterval, func() error {
+		var getErr error
+		subnetIds, getErr = VPCHandler.getEmptySubnetIds(vpcIID.SystemId)
+		return getErr
+	}, func(error) (bool, error) {
+		return VPCHandler.vpcIpsReleasing(vpcIID.SystemId, true)
+	})
 	if err != nil {
 		cblogger.Error(err)
 		return false, err
@@ -401,7 +414,16 @@ func (VPCHandler *TencentVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	request.VpcId = common.StringPtr(vpcIID.SystemId)
 
 	callLogStart := call.Start()
-	_, err = VPCHandler.Client.DeleteVpc(request)
+	err = retryWhileVpcIpsReleasing(deadline, vpcIpReleaseWaitInterval, func() error {
+		_, deleteErr := VPCHandler.Client.DeleteVpc(request)
+		return deleteErr
+	}, func(deleteErr error) (bool, error) {
+		if !isTencentUsedIpInUse(deleteErr) {
+			return false, nil
+		}
+		// The subnets are deleted by now, so only an ENI could still hold an IP.
+		return VPCHandler.vpcIpsReleasing(vpcIID.SystemId, false)
+	})
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
 	if err != nil {
@@ -413,6 +435,122 @@ func (VPCHandler *TencentVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	callogger.Info(call.String(callLogInfo))
 
 	return true, nil
+}
+
+var (
+	vpcIpReleaseWaitTimeout  = 5 * time.Minute
+	vpcIpReleaseWaitInterval = 15 * time.Second
+)
+
+// retryWhileVpcIpsReleasing runs attempt until it succeeds, or until it fails and releasing reports
+// that the failure is not only Tencent's IP count catching up, or until the deadline. It returns the
+// last attempt error.
+func retryWhileVpcIpsReleasing(deadline time.Time, interval time.Duration, attempt func() error, releasing func(error) (bool, error)) error {
+	for {
+		err := attempt()
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		ok, checkErr := releasing(err)
+		if checkErr != nil {
+			cblogger.Warnf("could not check whether the IPs of the VPC are being released: %v", checkErr)
+			return err
+		}
+		if !ok {
+			return err
+		}
+		cblogger.Infof("the VPC still counts released IPs as used; retrying in %v: %v", interval, err)
+		time.Sleep(interval)
+	}
+}
+
+// isTencentUsedIpInUse reports whether err is "ResourceInUse ... UsedIp", the DeleteVpc error for a
+// VPC that Tencent still counts as having a used IP.
+func isTencentUsedIpInUse(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "ResourceInUse") && strings.Contains(err.Error(), "UsedIp")
+}
+
+// vpcIpsReleasing reports whether nothing in the VPC holds an IP: no ENI (a CVM, also a TKE node, has
+// one) and, if checkSubnets, no IP listed by DescribeUsedIpAddress in any subnet. Then a used IP count
+// is only Tencent catching up after a release.
+func (VPCHandler *TencentVPCHandler) vpcIpsReleasing(vpcId string, checkSubnets bool) (bool, error) {
+	eniRequest := vpc.NewDescribeNetworkInterfacesRequest()
+	eniRequest.Filters = []*vpc.Filter{{Name: common.StringPtr("vpc-id"), Values: common.StringPtrs([]string{vpcId})}}
+	eniRequest.Limit = common.Uint64Ptr(1)
+	eniResponse, err := VPCHandler.Client.DescribeNetworkInterfaces(eniRequest)
+	if err != nil {
+		return false, err
+	}
+	if n := countOrLen(eniResponse.Response.TotalCount, len(eniResponse.Response.NetworkInterfaceSet)); n > 0 {
+		cblogger.Infof("VPC %s still has %d ENIs; its used IPs are not only being released", vpcId, n)
+		return false, nil
+	}
+	if !checkSubnets {
+		return true, nil
+	}
+
+	subnetRequest := vpc.NewDescribeSubnetsRequest()
+	subnetRequest.Filters = []*vpc.Filter{{Name: common.StringPtr("vpc-id"), Values: common.StringPtrs([]string{vpcId})}}
+	subnetRequest.Limit = common.StringPtr("100")
+	subnetResponse, err := VPCHandler.Client.DescribeSubnets(subnetRequest)
+	if err != nil {
+		return false, err
+	}
+	for _, subnet := range subnetResponse.Response.SubnetSet {
+		if subnet.SubnetId == nil {
+			continue
+		}
+		ipRequest := vpc.NewDescribeUsedIpAddressRequest()
+		ipRequest.VpcId = common.StringPtr(vpcId)
+		ipRequest.SubnetId = subnet.SubnetId
+		ipRequest.Limit = common.Uint64Ptr(100)
+		ipResponse, err := VPCHandler.Client.DescribeUsedIpAddress(ipRequest)
+		if err != nil {
+			return false, err
+		}
+		if holders := activeIpHolders(ipResponse.Response.IpAddressStates); len(holders) > 0 {
+			cblogger.Infof("subnet %s of VPC %s still has IPs used by %v; they are not only being released", *subnet.SubnetId, vpcId, holders)
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// activeIpHolders returns the resources that hold the used IPs, leaving out CVM instances (ins-) and
+// ENIs (eni-): the VPC has no ENI left when this is called, so those entries are still listed only
+// because Tencent has not caught up yet (seen for ~30s after the CVM was gone).
+func activeIpHolders(states []*vpc.IpAddressStates) []string {
+	var holders []string
+	for _, state := range states {
+		if state == nil {
+			continue
+		}
+		resourceId := ""
+		if state.ResourceId != nil {
+			resourceId = *state.ResourceId
+		}
+		if strings.HasPrefix(resourceId, "ins-") || strings.HasPrefix(resourceId, "eni-") {
+			continue
+		}
+		resourceType := ""
+		if state.ResourceType != nil {
+			resourceType = *state.ResourceType
+		}
+		holders = append(holders, fmt.Sprintf("%s(%s)", resourceId, resourceType))
+	}
+	return holders
+}
+
+// countOrLen returns the total count of a list response, or the length of the returned page when the
+// response has no total count.
+func countOrLen(total *uint64, pageLen int) uint64 {
+	if total != nil {
+		return *total
+	}
+	return uint64(pageLen)
 }
 
 // getEmptySubnetIds returns the IDs of all subnets of the VPC. It returns an error, without deleting
