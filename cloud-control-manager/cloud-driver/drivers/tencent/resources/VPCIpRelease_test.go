@@ -9,7 +9,7 @@ import (
 	vpc "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc/v20170312"
 )
 
-var errUsedIp = errors.New("[TencentCloudSDKError] Code=ResourceInUse, Message=The specified resource `UsedIp` is already in use.")
+var errUsedIp = errors.New("[TencentCloudSDKError] Code=ResourceInUse, Message=The specified resource `UsedIp` is already in use")
 
 func TestRetryWhileVpcIpsReleasing(t *testing.T) {
 	if cblogger == nil {
