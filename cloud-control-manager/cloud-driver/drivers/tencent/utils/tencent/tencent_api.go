@@ -16,6 +16,7 @@ import (
 	as "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/as/v20180419"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common/profile"
+	cvm "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm/v20170312"
 	tke "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tke/v20180525"
 	vpc "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc/v20170312"
 )
@@ -315,6 +316,7 @@ func DescribeSecurityGroups(secret_id string, secret_key string, region_id strin
 	return response, nil
 }
 
+// DescribeClusterInstances returns all instances (nodes) of the cluster, reading every page.
 func DescribeClusterInstances(secret_id string, secret_key string, region_id string, cluster_id string) (*tke.DescribeClusterInstancesResponse, error) {
 
 	credential := common.NewCredential(secret_id, secret_key)
@@ -322,19 +324,62 @@ func DescribeClusterInstances(secret_id string, secret_key string, region_id str
 	cpf.HttpProfile.Endpoint = "tke.tencentcloudapi.com"
 	client, _ := tke.NewClient(credential, region_id, cpf)
 
-	request := tke.NewDescribeClusterInstancesRequest()
-	request.ClusterId = common.StringPtr(cluster_id)
+	var all *tke.DescribeClusterInstancesResponse
+	var offset, limit int64 = 0, 100
+	for {
+		request := tke.NewDescribeClusterInstancesRequest()
+		request.ClusterId = common.StringPtr(cluster_id)
+		request.Offset = common.Int64Ptr(offset)
+		request.Limit = common.Int64Ptr(limit)
 
-	response, err := client.DescribeClusterInstances(request)
-	if err != nil {
-		panic(err)
+		response, err := client.DescribeClusterInstances(request)
+		if err != nil {
+			return nil, err
+		}
+		if all == nil {
+			all = response
+		} else {
+			all.Response.InstanceSet = append(all.Response.InstanceSet, response.Response.InstanceSet...)
+		}
+		if int64(len(response.Response.InstanceSet)) < limit {
+			break
+		}
+		offset += limit
 	}
 
-	if err != nil {
-		return nil, err
-	}
+	return all, nil
+}
 
-	return response, nil
+// CountScalingGroupInstances returns how many CVM instances of the auto scaling groups still exist
+// (a terminated instance is no longer listed). Node pool nodes carry their group in a tag even
+// before they join the cluster.
+func CountScalingGroupInstances(secret_id string, secret_key string, region_id string, scaling_group_ids []string) (int, error) {
+	credential := common.NewCredential(secret_id, secret_key)
+	cpf := profile.NewClientProfile()
+	cpf.HttpProfile.Endpoint = "cvm.tencentcloudapi.com"
+	client, _ := cvm.NewClient(credential, region_id, cpf)
+
+	count := 0
+	for start := 0; start < len(scaling_group_ids); start += 5 { // at most 5 values per filter
+		end := start + 5
+		if end > len(scaling_group_ids) {
+			end = len(scaling_group_ids)
+		}
+		request := cvm.NewDescribeInstancesRequest()
+		request.Filters = []*cvm.Filter{{
+			Name:   common.StringPtr("tag:tencentcloud:autoscaling:auto-scaling-group-id"),
+			Values: common.StringPtrs(scaling_group_ids[start:end]),
+		}}
+		request.Limit = common.Int64Ptr(1)
+		response, err := client.DescribeInstances(request)
+		if err != nil {
+			return 0, err
+		}
+		if response.Response.TotalCount != nil {
+			count += int(*response.Response.TotalCount)
+		}
+	}
+	return count, nil
 }
 
 func CreateClusterEndpoint(secret_id string, secret_key string, region_id string,

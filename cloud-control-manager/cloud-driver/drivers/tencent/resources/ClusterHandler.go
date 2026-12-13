@@ -192,6 +192,14 @@ func (clusterHandler *TencentClusterHandler) DeleteCluster(clusterIID irs.IID) (
 	cblogger.Info("Tencent Cloud Driver: called DeleteCluster()")
 	callLogInfo := GetCallLogScheme(clusterHandler.RegionInfo, call.CLUSTER, clusterIID.NameId, "DeleteCluster()")
 
+	// TKE removes the cluster from its list right away and terminates the nodes afterwards. Remember
+	// the auto scaling groups of the node pools now, so the delete can wait for their nodes below.
+	// (A node that has not joined the cluster yet is not listed by DescribeClusterInstances.)
+	scalingGroupIds, listErr := clusterHandler.listNodePoolScalingGroupIds(clusterIID.SystemId)
+	if listErr != nil {
+		cblogger.Warnf("Could not list the nodes of Cluster %s; the delete will not wait for them: %v", clusterIID.SystemId, listErr)
+	}
+
 	start := call.Start()
 	res, err := tencent.DeleteCluster(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
@@ -206,7 +214,55 @@ func (clusterHandler *TencentClusterHandler) DeleteCluster(clusterIID irs.IID) (
 	calllogger.Info(call.String(callLogInfo))
 	endpointRetries.reset(clusterHandler.RegionInfo.Region, clusterIID.SystemId)
 
+	// Until the nodes are terminated, their IPs keep the subnet and the VPC in use, so a VPC delete
+	// right after the cluster delete would fail. The delete was accepted, so a timeout is only logged.
+	if len(scalingGroupIds) > 0 {
+		if err := waitUntilInstancesGone(scalingGroupIds, tkeNodeTerminateTimeout, tkeNodeTerminateInterval, func(ids []string) (int, error) {
+			return tencent.CountScalingGroupInstances(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, ids)
+		}); err != nil {
+			cblogger.Warnf("Cluster %s was deleted, but its nodes are not yet terminated: %v", clusterIID.SystemId, err)
+		}
+	}
+
 	return true, nil
+}
+
+var (
+	tkeNodeTerminateTimeout  = 5 * time.Minute
+	tkeNodeTerminateInterval = 10 * time.Second
+)
+
+// listNodePoolScalingGroupIds returns the auto scaling group IDs of the cluster's node pools.
+func (clusterHandler *TencentClusterHandler) listNodePoolScalingGroupIds(clusterId string) ([]string, error) {
+	res, err := tencent.ListNodeGroup(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterId)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, nodePool := range res.Response.NodePoolSet {
+		if id := derefString(nodePool.AutoscalingGroupId); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+// waitUntilInstancesGone polls count until no instance of the groups exists or the timeout passes.
+func waitUntilInstancesGone(ids []string, timeout, interval time.Duration, count func([]string) (int, error)) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		remaining, err := count(ids)
+		if err == nil && remaining == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				return fmt.Errorf("failed to look up the nodes of the auto scaling groups %v: %w", ids, err)
+			}
+			return fmt.Errorf("%d nodes of the auto scaling groups %v still exist after %v", remaining, ids, timeout)
+		}
+		time.Sleep(interval)
+	}
 }
 
 func (clusterHandler *TencentClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo irs.NodeGroupInfo) (irs.NodeGroupInfo, error) {
