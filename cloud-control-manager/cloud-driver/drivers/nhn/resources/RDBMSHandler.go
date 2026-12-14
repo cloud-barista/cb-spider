@@ -1046,30 +1046,29 @@ func (handler *NhnCloudRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error)
 		return false, err
 	}
 
-	// Delete auto-created DB SGs (best-effort; log but do not fail the
-	// instance deletion itself). NHN Cloud RDS instance deletion is
-	// asynchronous (deleteResp is a job, not a completed operation), and NHN
-	// rejects deleting a DB Security Group that is still attached to an
-	// instance that hasn't finished deleting yet — so we must wait for the
-	// deletion job to actually reach COMPLETED before attempting SG cleanup,
-	// otherwise the SG delete call fails silently and the SG is orphaned.
+	// NHN Cloud RDS instance deletion is asynchronous (deleteResp is a job, not a completed
+	// operation): wait until the job reaches COMPLETED, so the caller does not drop the metadata of
+	// a live instance and a following subnet or VPC delete is not rejected. NHN also rejects
+	// deleting a DB Security Group that is still attached to an instance that has not finished
+	// deleting, so the cleanup of auto-created DB SGs below must come after this wait.
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer waitCancel()
+	if deleteResp.JobId == "" {
+		cblogger.Warnf("[NHN RDS] delete of instance '%s' returned no job ID; cannot wait for it to complete", dbInstanceId)
+	} else if err := handler.waitForRDSJobCompletion(waitCtx, endpointFn, deleteResp.JobId); err != nil {
+		newErr := fmt.Errorf("NHN Cloud RDS instance '%s' delete was accepted but did not complete: %w", dbInstanceId, err)
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+
+	// Delete auto-created DB SGs (best effort; log but do not fail the instance deletion itself).
 	// autoSGIds is always empty unless the instance was created with
-	// NHNAutoOpenDBSecurityGroup=true, so user-managed DB Security Groups are
-	// never touched — and ordinary deletes (the vast majority) skip this
-	// extra wait entirely since there's nothing to clean up.
-	if len(autoSGIds) > 0 {
-		waitCtx, waitCancel := context.WithTimeout(context.Background(), 15*time.Minute)
-		defer waitCancel()
-		if err := handler.waitForRDSJobCompletion(waitCtx, endpointFn, deleteResp.JobId); err != nil {
-			cblogger.Warnf("[NHN RDS] instance deletion accepted, but failed waiting for it to complete before cleaning up auto-created DB security group(s) (they may need manual cleanup): %v", err)
+	// NHNAutoOpenDBSecurityGroup=true, so user-managed DB Security Groups are never touched.
+	for _, sgId := range autoSGIds {
+		if delErr := handler.deleteRDSWithEndpoint(waitCtx, endpointFn, "/v3.0/db-security-groups/"+sgId, nil); delErr != nil {
+			cblogger.Warnf("[NHN RDS] failed to delete auto-created DB security group '%s': %v", sgId, delErr)
 		} else {
-			for _, sgId := range autoSGIds {
-				if delErr := handler.deleteRDSWithEndpoint(waitCtx, endpointFn, "/v3.0/db-security-groups/"+sgId, nil); delErr != nil {
-					cblogger.Warnf("[NHN RDS] failed to delete auto-created DB security group '%s': %v", sgId, delErr)
-				} else {
-					cblogger.Infof("[NHN RDS] deleted auto-created DB security group '%s'", sgId)
-				}
-			}
+			cblogger.Infof("[NHN RDS] deleted auto-created DB security group '%s'", sgId)
 		}
 	}
 
@@ -1304,14 +1303,18 @@ func (handler *NhnCloudRDBMSHandler) pollRDSJobWithEndpoint(ctx context.Context,
 	}
 }
 
+// maxRDSJobPollErrors is how many job poll errors in a row waitForRDSJobCompletion tolerates.
+const maxRDSJobPollErrors = 3
+
 // waitForRDSJobCompletion polls an NHN Cloud RDS async job until it reaches a
 // terminal state (COMPLETED or FAILED). Unlike pollRDSJobWithEndpoint, it
 // does not require a particular resourceRelations entry — it's for callers
 // (e.g. DeleteRDBMS) that only need to know the job finished, not extract a
-// created resource's ID.
+// created resource's ID. It tolerates maxRDSJobPollErrors poll errors in a row.
 func (handler *NhnCloudRDBMSHandler) waitForRDSJobCompletion(ctx context.Context, endpointFn func() (string, error), jobId string) error {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+	pollErrs := 0
 
 	for {
 		select {
@@ -1320,8 +1323,15 @@ func (handler *NhnCloudRDBMSHandler) waitForRDSJobCompletion(ctx context.Context
 		case <-ticker.C:
 			var jobResp nhnRDSJobResponse
 			if err := handler.getRDSWithEndpoint(ctx, endpointFn, "/v3.0/jobs/"+jobId, &jobResp); err != nil {
-				return fmt.Errorf("failed to poll NHN Cloud RDS job %s: %w", jobId, err)
+				// tolerate a few transient poll errors in a row
+				pollErrs++
+				if pollErrs >= maxRDSJobPollErrors {
+					return fmt.Errorf("failed to poll NHN Cloud RDS job %s %d times in a row: %w", jobId, pollErrs, err)
+				}
+				cblogger.Warnf("[NHN RDS] failed to poll job %s, retrying: %v", jobId, err)
+				continue
 			}
+			pollErrs = 0
 			switch jobResp.JobStatus {
 			case "COMPLETED":
 				return nil

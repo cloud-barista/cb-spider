@@ -24,12 +24,14 @@ import (
 	cdb "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb/v20170320"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 	cvm "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm/v20170312"
+	vpc "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc/v20170312"
 )
 
 type TencentRDBMSHandler struct {
 	Region     idrv.RegionInfo
 	Client     *cdb.Client
 	VMClient   *cvm.Client
+	VPCClient  *vpc.Client // used to wait until a deleted instance's IP is released
 	TagHandler *TencentTagHandler
 }
 
@@ -745,6 +747,79 @@ func (handler *TencentRDBMSHandler) getCDBInstanceStatus(instanceId string) (sta
 	return *response.Response.Items[0].Status, true, nil
 }
 
+// Timeout and interval of the wait until a deleted CDB instance is gone (variables so that tests can shorten them)
+var (
+	rdbmsGoneWaitTimeout      = 15 * time.Minute
+	rdbmsIpReleaseWaitTimeout = 15 * time.Minute
+	rdbmsGoneWaitInterval     = 15 * time.Second
+)
+
+// waitForInstanceGone waits until DescribeDBInstances (with every status, isolated included) no
+// longer finds the instance.
+func (handler *TencentRDBMSHandler) waitForInstanceGone(instanceId string) error {
+	return waitUntil("RDBMS "+instanceId+" is gone", rdbmsGoneWaitTimeout, rdbmsGoneWaitInterval, func() (bool, error) {
+		status, found, err := handler.getCDBInstanceStatus(instanceId)
+		if err != nil {
+			return false, err
+		}
+		if found {
+			cblogger.Infof("[Tencent] RDBMS %s status while waiting for deletion: %d", instanceId, status)
+		}
+		return !found, nil
+	})
+}
+
+// getCDBInstanceNetwork returns the VPC and subnet of a CDB instance (isolated included), or empty
+// strings when the instance is not found.
+func (handler *TencentRDBMSHandler) getCDBInstanceNetwork(instanceId string) (vpcId string, subnetId string, err error) {
+	request := cdb.NewDescribeDBInstancesRequest()
+	request.InstanceIds = []*string{&instanceId}
+	request.Status = allCDBInstanceStatuses()
+	response, err := handler.Client.DescribeDBInstances(request)
+	if err != nil {
+		return "", "", err
+	}
+	if response.Response == nil || len(response.Response.Items) == 0 {
+		return "", "", nil
+	}
+	item := response.Response.Items[0]
+	if item.UniqVpcId != nil {
+		vpcId = *item.UniqVpcId
+	}
+	if item.UniqSubnetId != nil {
+		subnetId = *item.UniqSubnetId
+	}
+	return vpcId, subnetId, nil
+}
+
+// waitForInstanceIpReleased waits until the subnet's used IP list no longer has an entry of the
+// instance. Tencent keeps the IP of a deleted CDB instance listed (and counted as used by the subnet)
+// for minutes after the instance itself is gone (observed ~7 min), and a VPC or subnet delete is
+// refused until then.
+func (handler *TencentRDBMSHandler) waitForInstanceIpReleased(instanceId, vpcId, subnetId string) error {
+	return waitUntil("IP of RDBMS "+instanceId+" is released from subnet "+subnetId, rdbmsIpReleaseWaitTimeout, rdbmsGoneWaitInterval, func() (bool, error) {
+		request := vpc.NewDescribeUsedIpAddressRequest()
+		request.VpcId = common.StringPtr(vpcId)
+		request.SubnetId = common.StringPtr(subnetId)
+		request.Limit = common.Uint64Ptr(100)
+		response, err := handler.VPCClient.DescribeUsedIpAddress(request)
+		if err != nil {
+			return false, err
+		}
+		return !usedIpsHaveResource(response.Response.IpAddressStates, instanceId), nil
+	})
+}
+
+// usedIpsHaveResource reports whether one of the used IP entries belongs to the given resource.
+func usedIpsHaveResource(states []*vpc.IpAddressStates, resourceId string) bool {
+	for _, state := range states {
+		if state != nil && state.ResourceId != nil && *state.ResourceId == resourceId {
+			return true
+		}
+	}
+	return false
+}
+
 func (handler *TencentRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) {
 	const isolatedStatus int64 = 5
 
@@ -760,6 +835,13 @@ func (handler *TencentRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) 
 	if statusErr == nil && !found {
 		cblogger.Infof("[Tencent] DeleteRDBMS: instance %s not found; treating as already deleted", rdbmsIID.SystemId)
 		return true, nil
+	}
+
+	// Remember the instance's subnet now: after the delete the instance can no longer be looked up,
+	// but its IP is released only minutes later (see waitForInstanceIpReleased)
+	netVpcId, netSubnetId, netErr := handler.getCDBInstanceNetwork(rdbmsIID.SystemId)
+	if netErr != nil {
+		cblogger.Warnf("[Tencent] DeleteRDBMS: failed to get the subnet of %s; will not wait for its IP to be released: %v", rdbmsIID.SystemId, netErr)
 	}
 
 	if statusErr != nil || currentStatus != isolatedStatus {
@@ -798,11 +880,21 @@ func (handler *TencentRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) 
 		offlineReq.InstanceIds = []*string{&rdbmsIID.SystemId}
 
 		_, offlineErr = handler.Client.OfflineIsolatedInstances(offlineReq)
-		if offlineErr == nil {
-			return true, nil
-		}
-		if strings.Contains(offlineErr.Error(), "InstanceNotFound") || strings.Contains(offlineErr.Error(), "ResourceNotFound") {
-			// Already gone, e.g. a race with a previous delete attempt.
+		if offlineErr == nil || strings.Contains(offlineErr.Error(), "InstanceNotFound") || strings.Contains(offlineErr.Error(), "ResourceNotFound") {
+			// Not found: already gone, e.g. a race with a previous delete attempt.
+			// OfflineIsolatedInstances is async: wait until the instance is gone, so the caller does
+			// not drop the metadata of a live instance and a following subnet or VPC delete is not
+			// rejected because the instance still holds its IP
+			if err := handler.waitForInstanceGone(rdbmsIID.SystemId); err != nil {
+				cblogger.Error(err)
+				return false, err
+			}
+			if handler.VPCClient != nil && netVpcId != "" && netSubnetId != "" {
+				if err := handler.waitForInstanceIpReleased(rdbmsIID.SystemId, netVpcId, netSubnetId); err != nil {
+					cblogger.Error(err)
+					return false, err
+				}
+			}
 			return true, nil
 		}
 		if attempt >= maxOfflineAttempts {
