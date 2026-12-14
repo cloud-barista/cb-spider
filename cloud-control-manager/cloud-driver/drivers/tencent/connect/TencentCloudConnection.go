@@ -201,6 +201,7 @@ func (cloudConn *TencentCloudConnection) CreateRDBMSHandler() (irs.RDBMSHandler,
 		Region:     cloudConn.Region,
 		Client:     cloudConn.CDBClient,
 		VMClient:   cloudConn.VMClient,
+		VPCClient:  cloudConn.VNetworkClient,
 		TagHandler: &tagHandler,
 	}
 	return &handler, nil

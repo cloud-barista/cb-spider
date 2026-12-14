@@ -676,12 +676,22 @@ func (handler *GCPRDBMSHandler) waitForOperation(projectId, opName string) error
 	maxWait := 30 * time.Minute
 	pollInterval := 15 * time.Second
 	deadline := time.Now().Add(maxWait)
+	// tolerate a few transient lookup errors in a row instead of failing on the first one
+	const maxPollErrors = 3
+	pollErrs := 0
 
 	for time.Now().Before(deadline) {
 		op, err := handler.Client.Operations.Get(projectId, opName).Do()
 		if err != nil {
-			return err
+			pollErrs++
+			if pollErrs >= maxPollErrors {
+				return fmt.Errorf("failed to get operation %s %d times in a row: %w", opName, pollErrs, err)
+			}
+			cblogger.Warnf("[GCP RDBMS] failed to get operation %s, retrying: %v", opName, err)
+			time.Sleep(pollInterval)
+			continue
 		}
+		pollErrs = 0
 		if op.Status == "DONE" {
 			if op.Error != nil && len(op.Error.Errors) > 0 {
 				return fmt.Errorf("operation failed: %s", op.Error.Errors[0].Message)
