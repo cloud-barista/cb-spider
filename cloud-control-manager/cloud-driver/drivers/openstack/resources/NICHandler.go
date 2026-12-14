@@ -262,6 +262,25 @@ func (nicHandler *OpenStackNICHandler) DeleteNIC(nicIID irs.IID) (bool, error) {
 	return true, nil
 }
 
+// Bounds of the wait for a detached port to lose its device binding.
+const (
+	nicDetachTimeout      = 3 * time.Minute
+	nicDetachPollInterval = 2 * time.Second
+)
+
+// nicDetachProbeResult maps the result of a port GET to a pollUntil result for
+// a wait until the port is detached: an empty device_id means detached, and a
+// 404 means the port is gone (Nova deletes ports it created itself on detach).
+func nicDetachProbeResult(deviceID string, err error) (bool, error) {
+	if err != nil {
+		if isNotFoundErr(err) {
+			return true, nil
+		}
+		return false, err
+	}
+	return deviceID == "", nil
+}
+
 // AttachNIC attaches the given NIC (port) to the specified VM (server).
 func (nicHandler *OpenStackNICHandler) AttachNIC(nicIID irs.IID, vmIID irs.IID) (irs.NICInfo, error) {
 	hiscallInfo := GetCallLogScheme(nicHandler.Region.Region, call.NIC, nicIID.NameId, "AttachNIC()")
@@ -361,15 +380,18 @@ func (nicHandler *OpenStackNICHandler) DetachNIC(nicIID irs.IID) (bool, error) {
 	}
 
 	// Poll until port DeviceID is cleared
-	for i := 0; i < 20; i++ {
-		time.Sleep(2 * time.Second)
+	err = pollUntil(nicDetachTimeout, nicDetachPollInterval, pollMaxConsecutiveErrors, func() (bool, error) {
 		p, pErr := ports.Get(context.TODO(), nicHandler.NetworkClient, portID).Extract()
 		if pErr != nil {
-			break
+			return nicDetachProbeResult("", pErr)
 		}
-		if p.DeviceID == "" {
-			break
-		}
+		return nicDetachProbeResult(p.DeviceID, nil)
+	})
+	if err != nil {
+		detachErr := fmt.Errorf("failed to wait for NIC %s to be detached from VM %s: %w", portID, serverID, err)
+		cblogger.Error(detachErr.Error())
+		LoggingError(hiscallInfo, detachErr)
+		return false, detachErr
 	}
 
 	LoggingInfo(hiscallInfo, start)

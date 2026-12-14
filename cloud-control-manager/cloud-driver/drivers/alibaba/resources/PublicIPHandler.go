@@ -199,6 +199,22 @@ func (h *AlibabaPublicIPHandler) DeletePublicIP(publicIPIID irs.IID) (bool, erro
 	}
 	LoggingInfo(hiscallInfo, start)
 
+	// wait until the EIP is no longer listed (it may stay in Releasing for a while)
+	err = waitUntil("PublicIP "+systemId+" is released", eipReleaseWaitTimeout, eipReleaseWaitInterval, func() (bool, error) {
+		describeReq := vpc.CreateDescribeEipAddressesRequest()
+		describeReq.RegionId = h.Region.Region
+		describeReq.AllocationId = systemId
+		resp, err := h.VpcClient.DescribeEipAddresses(describeReq)
+		if err != nil {
+			return false, err
+		}
+		return len(resp.EipAddresses.EipAddress) == 0, nil
+	})
+	if err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+
 	return true, nil
 }
 

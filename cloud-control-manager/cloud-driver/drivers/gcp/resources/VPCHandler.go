@@ -285,10 +285,15 @@ func (vVPCHandler *GCPVPCHandler) WaitForRunSubnet(subnetName string, waitFound 
 // https://www.googleapis.com/compute/v1/projects/mcloud-barista2020/regions/asia-northeast3/operations/operation-1590139586815-5a6393937274c-71aebdca-1574e4d7
 // TODO: the 404 error could be used to pick global or regional automatically; move to a common util if needed
 func (vVPCHandler *GCPVPCHandler) WaitUntilComplete(resourceId string, isGlobalAction bool) error {
+	return vVPCHandler.waitUntilCompleteInRegion(vVPCHandler.Region.Region, resourceId, isGlobalAction)
+}
 
+// waitUntilCompleteInRegion waits for an operation; a regional operation is looked up in the given region.
+// The region must be the one the operation belongs to (e.g. a subnet's own region): a lookup in another
+// region returns 404, which this wait treats as already completed.
+func (vVPCHandler *GCPVPCHandler) waitUntilCompleteInRegion(region string, resourceId string, isGlobalAction bool) error {
 	//project string, operation string
 	project := vVPCHandler.Credential.ProjectID
-	region := vVPCHandler.Region.Region
 
 	before_time := time.Now()
 	max_time := 300 // Check for at most 300 seconds
@@ -305,7 +310,9 @@ func (vVPCHandler *GCPVPCHandler) WaitUntilComplete(resourceId string, isGlobalA
 		}
 		if err != nil {
 			// Check if the operation is not found (404), which means it's already completed
-			if strings.Contains(err.Error(), "404") || strings.Contains(err.Error(), "notFound") {
+			// (only a real GCP 404: a substring match on "404" could also hit another error's text)
+			var gErr *googleapi.Error
+			if errors.As(err, &gErr) && gErr.Code == 404 {
 				cblogger.Infof("Operation %s not found, assuming it has already completed successfully.", resourceId)
 				return nil
 			}
@@ -530,7 +537,13 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 					*/
 
 					cblogger.Infof("[%s] Subnet deletion successful - Resource ID: [%d]", item.IId.NameId, infoSubnet.Id)
-					errWait := vVPCHandler.WaitUntilComplete(strconv.FormatUint(infoSubnet.Id, 10), false)
+					// wait in the subnet's own region: the handler's region returned 404 for a subnet
+					// in another region, and that 404 was taken as "deletion completed"
+					opRegion := region
+					if infoSubnet.Region != "" {
+						opRegion = extractGCPRegionFromSelfLink(infoSubnet.Region)
+					}
+					errWait := vVPCHandler.waitUntilCompleteInRegion(opRegion, strconv.FormatUint(infoSubnet.Id, 10), false)
 					if errWait != nil {
 						cblogger.Errorf("[%s] Subnet deletion completion wait failed", item.IId.NameId)
 						cblogger.Error(errWait)

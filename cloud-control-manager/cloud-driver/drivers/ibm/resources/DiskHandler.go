@@ -219,6 +219,21 @@ func (diskHandler *IbmDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
 		LoggingError(hiscallInfo, delErr)
 		return false, delErr
 	}
+	// The volume is deleted asynchronously ('pending_deletion'); wait until it is gone (404).
+	err = waitUntilIbmResourceGone("disk", targetSystemId, ibmDeleteWaitTimeout, ibmWaitInterval,
+		func() (string, *core.DetailedResponse, error) {
+			vol, res, err := diskHandler.VpcService.GetVolumeWithContext(diskHandler.Ctx, &vpcv1.GetVolumeOptions{ID: core.StringPtr(targetSystemId)})
+			if err != nil {
+				return "", res, err
+			}
+			return core.StringNilMapper(vol.Status), res, nil
+		})
+	if err != nil {
+		delErr := fmt.Errorf("failed to delete disk: %w", err)
+		cblogger.Error(delErr.Error())
+		LoggingError(hiscallInfo, delErr)
+		return false, delErr
+	}
 	LoggingInfo(hiscallInfo, start)
 
 	deleteUnusedTags(diskHandler.TaggingService)

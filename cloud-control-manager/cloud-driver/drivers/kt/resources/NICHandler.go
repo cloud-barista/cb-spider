@@ -269,7 +269,31 @@ func (nicHandler *KTVpcNICHandler) DetachNIC(nicIID irs.IID) (bool, error) {
 		return false, newErr
 	}
 	loggingInfo(callLogInfo, start)
+
+	// The interface detach is asynchronous; wait until the port is released so that a following DeleteNIC does not fail.
+	portID := port.ID
+	waitErr := waitUntilGone(5*time.Minute, 5*time.Second, func() (bool, error) {
+		p, getErr := ports.Get(nicHandler.NetworkClient, portID).Extract()
+		if getErr != nil {
+			if isKTNotFoundErr(getErr) {
+				return true, nil
+			}
+			return false, getErr
+		}
+		return !isPortAttachedToVM(p), nil
+	})
+	if waitErr != nil {
+		newErr := fmt.Errorf("failed to wait for NIC [%s] to be detached from VM [%s]: %w", portID, serverID, waitErr)
+		cblogger.Error(newErr.Error())
+		loggingError(callLogInfo, newErr)
+		return false, newErr
+	}
 	return true, nil
+}
+
+// isPortAttachedToVM reports whether the port is still bound to a VM (same check as DeleteNIC and DetachNIC).
+func isPortAttachedToVM(p *ports.Port) bool {
+	return strings.Contains(p.DeviceOwner, "compute")
 }
 
 // ==================== Internal Helpers ====================

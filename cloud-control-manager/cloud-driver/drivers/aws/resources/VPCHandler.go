@@ -471,8 +471,8 @@ func (VPCHandler *AwsVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 
 	cblogger.Debug(result)
 
-	if reflect.ValueOf(result.Vpcs).IsNil() {
-		return irs.VPCInfo{}, nil
+	if len(result.Vpcs) == 0 {
+		return irs.VPCInfo{}, fmt.Errorf("VPC %s not found", vpcIID.SystemId)
 	}
 
 	var errSubnet error

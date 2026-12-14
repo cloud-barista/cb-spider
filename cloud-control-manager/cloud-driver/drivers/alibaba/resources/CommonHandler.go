@@ -677,6 +677,19 @@ func DescribeImageByImageId(client *ecs.Client, regionInfo idrv.RegionInfo, imag
 // only Available images when no status is given, so an image being created (Creating) or whose creation
 // failed (CreateFailed) was not found, and could not be deleted.
 func describeMyImageAnyStatus(client *ecs.Client, regionInfo idrv.RegionInfo, imageIID irs.IID) (ecs.Image, error) {
+	images, err := listMyImagesAnyStatus(client, regionInfo, imageIID)
+	if err != nil {
+		return ecs.Image{}, err
+	}
+	if len(images) == 0 {
+		return ecs.Image{}, errors.New("no result with request image IID(NameId/SystemId) : " + imageIID.NameId + "/" + imageIID.SystemId)
+	}
+	return images[0], nil
+}
+
+// listMyImagesAnyStatus returns the images of this account with the ID of imageIID, whatever their status.
+// An empty list means the image does not exist.
+func listMyImagesAnyStatus(client *ecs.Client, regionInfo idrv.RegionInfo, imageIID irs.IID) ([]ecs.Image, error) {
 	request := ecs.CreateDescribeImagesRequest()
 	request.Scheme = "https"
 	request.RegionId = regionInfo.Region
@@ -685,12 +698,9 @@ func describeMyImageAnyStatus(client *ecs.Client, regionInfo idrv.RegionInfo, im
 	request.Status = ALIBABA_IMAGE_STATE_CREATING + "," + ALIBABA_IMAGE_STATE_WAITING + "," + ALIBABA_IMAGE_STATE_AVAILABLE + "," + ALIBABA_IMAGE_STATE_UNAVAILABLE + "," + ALIBABA_IMAGE_STATE_CREATEFAILED + "," + ALIBABA_IMAGE_STATE_DEPRECATED
 	result, err := client.DescribeImages(request)
 	if err != nil {
-		return ecs.Image{}, err
+		return nil, err
 	}
-	if len(result.Images.Image) == 0 {
-		return ecs.Image{}, errors.New("no result with request image IID(NameId/SystemId) : " + imageIID.NameId + "/" + imageIID.SystemId)
-	}
-	return result.Images.Image[0], nil
+	return result.Images.Image, nil
 }
 
 /*

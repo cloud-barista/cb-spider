@@ -1810,30 +1810,6 @@ func aliDeleteSnatEntry(vpcClient *vpc2016.Client, regionId, snatTableId, snatEn
 	return nil
 }
 
-func waitUntilSnatTableEntriesWithNatGatewayIsEmpty(vpcClient *vpc2016.Client, regionId, natGatewayId string) error {
-	apiCallCount := 0
-	maxAPICallCount := 20
-
-	var waitingErr error
-	for {
-		snatEntries, err := aliDescribeSnatTableEntriesWithNatGateway(vpcClient, regionId, natGatewayId)
-		if err != nil {
-			maxAPICallCount = maxAPICallCount / 2
-		}
-		if len(snatEntries) == 0 {
-			break
-		}
-		apiCallCount++
-		if apiCallCount >= maxAPICallCount {
-			waitingErr = fmt.Errorf("failed to get SNAT table entries: The maximum number of verification requests has been exceeded while waiting for availability of that resource")
-			break
-		}
-		time.Sleep(5 * time.Second)
-	}
-
-	return waitingErr
-}
-
 func aliReleaseEipAddress(vpcClient *vpc2016.Client, regionId, eipId string) error {
 	releaseEipAddressRequest := &vpc2016.ReleaseEipAddressRequest{
 		RegionId:     tea.String(regionId),
@@ -1874,37 +1850,6 @@ func aliDescribeEipAddressesWithNatGateway(vpcClient *vpc2016.Client, regionId, 
 	}
 
 	return describeEipAddressesResponse.Body.EipAddresses.EipAddress, err
-}
-
-func waitUntilEipAddressesWithNatGatewayIsStatus(vpcClient *vpc2016.Client, regionId, natGatewayId, status string) error {
-	apiCallCount := 0
-	maxAPICallCount := 20
-
-	var waitingErr error
-	for {
-		eipAddrs, err := aliDescribeEipAddressesWithNatGateway(vpcClient, regionId, natGatewayId)
-		if err != nil {
-			maxAPICallCount = maxAPICallCount / 2
-		}
-		equalAll := true
-		for _, eip := range eipAddrs {
-			if !strings.EqualFold(tea.StringValue(eip.Status), status) {
-				equalAll = false
-				break
-			}
-		}
-		if equalAll == true {
-			break
-		}
-		apiCallCount++
-		if apiCallCount >= maxAPICallCount {
-			waitingErr = fmt.Errorf("failed to get eip addresses: The maximum number of verification requests has been exceeded while waiting for availability of that resource")
-			break
-		}
-		time.Sleep(5 * time.Second)
-	}
-
-	return waitingErr
 }
 
 func cleanCluster(csClient *cs2015.Client, clusterId string) error {
@@ -1972,74 +1917,92 @@ func existInstanceInVpc(ecsClient *ecs2014.Client, regionId, vpcId string) (bool
 
 // waitUntilNatGatewaysAreDeleted waits until none of the given NAT Gateways is left in the VPC.
 func waitUntilNatGatewaysAreDeleted(vpcClient *vpc2016.Client, regionId, vpcId string, natGatewayIds []string) error {
-	for i := 0; i < 60; i++ {
+	return waitUntil(fmt.Sprintf("NAT Gateways(IDs=%v) are deleted", natGatewayIds), natDeleteWaitTimeout, natDeleteWaitInterval, func() (bool, error) {
 		ngws, err := aliDescribeInternetNatGatewaysInVpc(vpcClient, regionId, vpcId)
 		if err != nil {
-			return err
+			return false, err
 		}
-		remaining := 0
 		for _, ngw := range ngws {
 			for _, id := range natGatewayIds {
 				if tea.StringValue(ngw.NatGatewayId) == id {
-					remaining++
+					return false, nil
 				}
 			}
 		}
-		if remaining == 0 {
-			return nil
-		}
-		time.Sleep(5 * time.Second)
-	}
-	return fmt.Errorf("NAT Gateways(IDs=%v) are not deleted in 5 minutes", natGatewayIds)
+		return true, nil
+	})
 }
 
+// cleanNatGatewayWithEip removes the SNAT entries, unassociates and releases the EIPs of the NAT Gateway,
+// and deletes the NAT Gateway. It returns the first error, so that DeleteVPC stops instead of failing later
+// on a dependency or leaking the NAT Gateway or its EIPs. The caller waits until the NAT Gateway is gone.
 func cleanNatGatewayWithEip(vpcClient *vpc2016.Client, regionId, natGatewayId string) error {
 	snatEntries, err := aliDescribeSnatTableEntriesWithNatGateway(vpcClient, regionId, natGatewayId)
 	if err != nil {
-		err = fmt.Errorf("failed to get SNAT entries with NAT Gateway(ID=%s): %v", natGatewayId, err)
-		cblogger.Error(err)
-	} else {
-		for _, snat := range snatEntries {
-			aliDeleteSnatEntry(vpcClient, regionId, tea.StringValue(snat.SnatTableId), tea.StringValue(snat.SnatEntryId))
+		return fmt.Errorf("failed to get SNAT entries with NAT Gateway(ID=%s): %w", natGatewayId, err)
+	}
+	for _, snat := range snatEntries {
+		err = aliDeleteSnatEntry(vpcClient, regionId, tea.StringValue(snat.SnatTableId), tea.StringValue(snat.SnatEntryId))
+		if err != nil {
+			return fmt.Errorf("failed to delete SNAT entry(ID=%s) of NAT Gateway(ID=%s): %w", tea.StringValue(snat.SnatEntryId), natGatewayId, err)
 		}
-
-		waitUntilSnatTableEntriesWithNatGatewayIsEmpty(vpcClient, regionId, natGatewayId)
+	}
+	if len(snatEntries) > 0 {
+		err = waitUntil("SNAT entries of NAT Gateway "+natGatewayId+" are deleted", natDeleteWaitTimeout, natDeleteWaitInterval, func() (bool, error) {
+			entries, err := aliDescribeSnatTableEntriesWithNatGateway(vpcClient, regionId, natGatewayId)
+			if err != nil {
+				return false, err
+			}
+			return len(entries) == 0, nil
+		})
+		if err != nil {
+			return err
+		}
 	}
 
 	eipAddrs, err := aliDescribeEipAddressesWithNatGateway(vpcClient, regionId, natGatewayId)
 	if err != nil {
-		err = fmt.Errorf("failed to get eip addresses with NAT Gateway(ID=%s): %v", natGatewayId, err)
-		cblogger.Error(err)
+		return fmt.Errorf("failed to get eip addresses with NAT Gateway(ID=%s): %w", natGatewayId, err)
 	}
 
 	for _, eipAddr := range eipAddrs {
-		err = aliUnassociateEipAddressFromNatGateway(vpcClient, regionId, tea.StringValue(eipAddr.AllocationId), natGatewayId)
+		allocationId := tea.StringValue(eipAddr.AllocationId)
+		err = aliUnassociateEipAddressFromNatGateway(vpcClient, regionId, allocationId, natGatewayId)
 		if err != nil {
-			err = fmt.Errorf("failed to unassociate eip address(ID=%s, IP=%s), it should be manually unassociated: %v", tea.StringValue(eipAddr.AllocationId), tea.StringValue(eipAddr.IpAddress), err)
-			cblogger.Error(err)
-		} else {
-			cblogger.Infof("EIP Address(ID=%s) from NAT Gateway(ID=%s) is Unassociating.", tea.StringValue(eipAddr.AllocationId), natGatewayId)
+			return fmt.Errorf("failed to unassociate eip address(ID=%s, IP=%s) from NAT Gateway(ID=%s): %w", allocationId, tea.StringValue(eipAddr.IpAddress), natGatewayId, err)
 		}
+		cblogger.Infof("EIP Address(ID=%s) from NAT Gateway(ID=%s) is Unassociating.", allocationId, natGatewayId)
 	}
 
-	err = waitUntilEipAddressesWithNatGatewayIsStatus(vpcClient, regionId, natGatewayId, eipStatusAvailable)
+	for _, eipAddr := range eipAddrs {
+		allocationId := tea.StringValue(eipAddr.AllocationId)
+		err = waitUntil("EIP "+allocationId+" is "+eipStatusAvailable, natDeleteWaitTimeout, natDeleteWaitInterval, func() (bool, error) {
+			resp, err := vpcClient.DescribeEipAddresses(&vpc2016.DescribeEipAddressesRequest{
+				RegionId:     tea.String(regionId),
+				AllocationId: tea.String(allocationId),
+			})
+			if err != nil {
+				return false, err
+			}
+			if resp.Body == nil || resp.Body.EipAddresses == nil || len(resp.Body.EipAddresses.EipAddress) == 0 {
+				return false, stopWaiting(fmt.Errorf("eip address(ID=%s) is not found", allocationId))
+			}
+			return strings.EqualFold(tea.StringValue(resp.Body.EipAddresses.EipAddress[0].Status), eipStatusAvailable), nil
+		})
+		if err != nil {
+			return err
+		}
+		err = aliReleaseEipAddress(vpcClient, regionId, allocationId)
+		if err != nil {
+			return fmt.Errorf("failed to release eip address(ID=%s, IP=%s) of NAT Gateway(ID=%s): %w", allocationId, tea.StringValue(eipAddr.IpAddress), natGatewayId, err)
+		}
+		cblogger.Infof("EIP Address(ID=%s) associated with Internet NAT Gateway(ID=%s) will be released.", allocationId, natGatewayId)
+	}
+
+	err = aliDeleteNatGateway(vpcClient, regionId, natGatewayId)
 	if err != nil {
-		err = fmt.Errorf("failed to wait until eip addresses with NAT Gateway(ID=%s) is %s: %v", natGatewayId, eipStatusAvailable, err)
-		cblogger.Error(err)
+		return fmt.Errorf("failed to delete NAT Gateway(ID=%s): %w", natGatewayId, err)
 	}
-
-	for _, eipAddr := range eipAddrs {
-		_ = waitUntilEipAllocationIsStatus(vpcClient, regionId, tea.StringValue(eipAddr.AllocationId), eipStatusAvailable)
-		err = aliReleaseEipAddress(vpcClient, regionId, tea.StringValue(eipAddr.AllocationId))
-		if err != nil {
-			err = fmt.Errorf("failed to release eip address(ID=%s, IP=%s), it should be manually unassociated: %v", tea.StringValue(eipAddr.AllocationId), tea.StringValue(eipAddr.IpAddress), err)
-			cblogger.Error(err)
-		} else {
-			cblogger.Infof("EIP Address(ID=%s) associated with Internet NAT Gateway(ID=%s) will be released.", tea.StringValue(eipAddr.AllocationId), natGatewayId)
-		}
-	}
-
-	aliDeleteNatGateway(vpcClient, regionId, natGatewayId)
 
 	return nil
 }
@@ -2368,23 +2331,6 @@ func waitUntilEipIsStatus(vpcClient *vpc2016.Client, regionId, eipId, natGateway
 		time.Sleep(3 * time.Second)
 	}
 	return waitingErr
-}
-
-func waitUntilEipAllocationIsStatus(vpcClient *vpc2016.Client, regionId, allocationId, status string) error {
-	for i := 0; i < 30; i++ {
-		req := &vpc2016.DescribeEipAddressesRequest{
-			RegionId:     tea.String(regionId),
-			AllocationId: tea.String(allocationId),
-		}
-		resp, err := vpcClient.DescribeEipAddresses(req)
-		if err == nil && resp.Body != nil && resp.Body.EipAddresses != nil && len(resp.Body.EipAddresses.EipAddress) > 0 {
-			if strings.EqualFold(tea.StringValue(resp.Body.EipAddresses.EipAddress[0].Status), status) {
-				return nil
-			}
-		}
-		time.Sleep(2 * time.Second)
-	}
-	return fmt.Errorf("timeout waiting for EIP(%s) to become %s", allocationId, status)
 }
 
 func aliCreateSnatEntryForVpc(vpcClient *vpc2016.Client, regionId, snatTableId, snatIp, srcCidr string) error {

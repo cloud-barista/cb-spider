@@ -22,6 +22,7 @@ type TencentDiskHandler struct {
 const (
 	Disk_Status_Attached   = "ATTACHED"
 	Disk_Status_Unattached = "UNATTACHED"
+	Disk_Status_ToRecycle  = "TORECYCLE" // terminated and moved to the recycle bin
 )
 
 /*
@@ -203,7 +204,32 @@ func (DiskHandler *TencentDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error)
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
+	// TerminateDisks is asynchronous: wait until the disk is gone or in the recycle bin.
+	if err := DiskHandler.waitForDiskTerminated(diskIID.SystemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+
 	return true, nil
+}
+
+// waitForDiskTerminated polls DescribeDisks until the disk is no longer listed or is TORECYCLE.
+func (DiskHandler *TencentDiskHandler) waitForDiskTerminated(diskId string) error {
+	return waitUntil("the deletion of the disk "+diskId, deleteWaitTimeout, deleteWaitInterval, func() (bool, error) {
+		disks, err := DescribeDisks(DiskHandler.Client, []irs.IID{{SystemId: diskId}})
+		if err != nil {
+			if isTencentNotFoundError(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		for _, disk := range disks {
+			if disk != nil && disk.DiskId != nil && *disk.DiskId == diskId {
+				return disk.DiskState != nil && *disk.DiskState == Disk_Status_ToRecycle, nil
+			}
+		}
+		return true, nil
+	})
 }
 
 func (DiskHandler *TencentDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.IID) (irs.DiskInfo, error) {
@@ -284,16 +310,26 @@ func convertDiskInfo(diskResp *cbs.Disk) (irs.DiskInfo, error) {
 	return diskInfo, nil
 }
 
+// convertTenStatusToDiskStatus maps the Tencent DiskState (UNATTACHED, ATTACHING, ATTACHED, DETACHING,
+// EXPANDING, ROLLBACKING, TORECYCLE, DUMPING) to a Spider disk status.
 func convertTenStatusToDiskStatus(diskInfo *cbs.Disk) irs.DiskStatus {
-	var returnStatus irs.DiskStatus
-
-	if *diskInfo.Attached {
-		returnStatus = irs.DiskAttached
-	} else {
-		returnStatus = irs.DiskAvailable
+	if diskInfo.DiskState != nil {
+		switch *diskInfo.DiskState {
+		case Disk_Status_ToRecycle:
+			// Terminated: in the recycle bin, not usable any more.
+			return irs.DiskDeleting
+		case Disk_Status_Attached:
+			return irs.DiskAttached
+		case Disk_Status_Unattached:
+			return irs.DiskAvailable
+		}
 	}
 
-	return returnStatus
+	// Transitional states (ATTACHING, DETACHING, EXPANDING, ...) or no state: use the attachment flag.
+	if diskInfo.Attached != nil && *diskInfo.Attached {
+		return irs.DiskAttached
+	}
+	return irs.DiskAvailable
 }
 
 func validateDisk(diskReqInfo *irs.DiskInfo) error {

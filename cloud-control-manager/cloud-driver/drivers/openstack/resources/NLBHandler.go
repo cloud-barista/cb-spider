@@ -1259,13 +1259,14 @@ func (nlbHandler *OpenStackNLBHandler) getNLBRawPublicIP(nlbIId irs.IID) (floati
 	if err != nil {
 		return floatingips.FloatingIP{}, err
 	}
-	externVPCID, err := GetPublicVPCInfo(nlbHandler.NetworkClient, "ID")
-	if err != nil {
-		return floatingips.FloatingIP{}, err
+	if rawnlb.VipPortID == "" {
+		// An empty PortID filter would list all floating IPs of the project.
+		return floatingips.FloatingIP{}, errNLBFloatingIPNotFound
 	}
+	// Floating IPs always come from an external network, so filtering by the
+	// VIP port is enough; it also works when no external network is visible.
 	listOPt := floatingips.ListOpts{
-		FloatingNetworkID: externVPCID,
-		PortID:            rawnlb.VipPortID,
+		PortID: rawnlb.VipPortID,
 	}
 	pager, err := floatingips.List(nlbHandler.NetworkClient, listOPt).AllPages(context.TODO())
 	if err != nil {
@@ -1280,8 +1281,12 @@ func (nlbHandler *OpenStackNLBHandler) getNLBRawPublicIP(nlbIId irs.IID) (floati
 			return all[0], nil
 		}
 	}
-	return floatingips.FloatingIP{}, errors.New("not found floatingIP")
+	return floatingips.FloatingIP{}, errNLBFloatingIPNotFound
 }
+
+// errNLBFloatingIPNotFound is returned by getNLBRawPublicIP when no floating IP
+// is associated with the load balancer's VIP port.
+var errNLBFloatingIPNotFound = errors.New("not found floatingIP")
 
 func (nlbHandler *OpenStackNLBHandler) AssociatePublicIP(nlbPortId string) (bool, error) {
 	externVPCID, err := GetPublicVPCInfo(nlbHandler.NetworkClient, "ID")
@@ -1383,129 +1388,132 @@ func (nlbHandler *OpenStackNLBHandler) waitingNLBListenerDeleted(listenerId stri
 	}
 }
 
-func (nlbHandler *OpenStackNLBHandler) waitingNLBPoolHealthCheckActive(healthCheckId string) (bool, error) {
-	health, err := nlbHandler.getRawPoolMonitorById(healthCheckId)
+// Bounds of the waits for an Octavia object to become ACTIVE.
+const (
+	nlbActiveTimeout      = 240 * time.Second
+	nlbActivePollInterval = 1 * time.Second
+)
+
+// Bounds of the wait for a deleted load balancer to disappear.
+const (
+	nlbDeleteTimeout      = 10 * time.Minute
+	nlbDeletePollInterval = 5 * time.Second
+)
+
+// nlbActiveProbeResult maps the provisioning status of an Octavia object to a
+// pollUntil result for a wait until ACTIVE: ERROR is a terminal failure.
+func nlbActiveProbeResult(kind string, status string, err error) (bool, error) {
 	if err != nil {
+		if isNotFoundErr(err) {
+			return false, stopPolling(fmt.Errorf("%s not found while waiting for ACTIVE: %w", kind, err))
+		}
 		return false, err
 	}
-	curRetryCnt := 0
-	maxRetryCnt := 240
-	for {
-		curRetryCnt++
-		health, err = nlbHandler.getRawPoolMonitorById(healthCheckId)
-		if err == nil {
-			if health.ProvisioningStatus == "ACTIVE" {
-				return true, nil
-			}
-			if health.ProvisioningStatus == "ERROR" {
-				return false, errors.New(fmt.Sprintf("failed to create NLB Pool, ProvisioningStatus : ERROR"))
-			}
-		}
-		time.Sleep(1 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			return false, errors.New(fmt.Sprintf("failed to create NLB Pool, exceeded maximum retry count %d", maxRetryCnt))
-		}
+	switch strings.ToUpper(status) {
+	case "ACTIVE":
+		return true, nil
+	case "ERROR":
+		return false, stopPolling(fmt.Errorf("%s provisioning status is ERROR", kind))
 	}
+	return false, nil
+}
+
+// nlbDeleteProbeResult maps the result of a load balancer GET to a pollUntil
+// result for a wait until the load balancer is gone: 404 or DELETED means gone,
+// ERROR is a terminal failure.
+func nlbDeleteProbeResult(status string, err error) (bool, error) {
+	if err != nil {
+		if isNotFoundErr(err) {
+			return true, nil
+		}
+		return false, err
+	}
+	switch strings.ToUpper(status) {
+	case "DELETED":
+		return true, nil
+	case "ERROR":
+		return false, stopPolling(errors.New("load balancer provisioning status is ERROR while deleting"))
+	}
+	return false, nil
+}
+
+// waitingNLBObjectActive waits until getStatus reports ACTIVE. It fails fast on
+// ERROR or 404 and gives up after repeated errors or nlbActiveTimeout.
+func waitingNLBObjectActive(kind string, getStatus func() (string, error)) (bool, error) {
+	err := pollUntil(nlbActiveTimeout, nlbActivePollInterval, pollMaxConsecutiveErrors, func() (bool, error) {
+		status, err := getStatus()
+		return nlbActiveProbeResult(kind, status, err)
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to wait for %s to become ACTIVE: %w", kind, err)
+	}
+	return true, nil
+}
+
+func (nlbHandler *OpenStackNLBHandler) waitingNLBPoolHealthCheckActive(healthCheckId string) (bool, error) {
+	return waitingNLBObjectActive("NLB health monitor", func() (string, error) {
+		health, err := nlbHandler.getRawPoolMonitorById(healthCheckId)
+		if err != nil {
+			return "", err
+		}
+		return health.ProvisioningStatus, nil
+	})
 }
 
 func (nlbHandler *OpenStackNLBHandler) waitingNLBPoolMemberActive(poolId string, memberId string) (bool, error) {
-	member, err := nlbHandler.getRawPoolMemberById(poolId, memberId)
-	if err != nil {
-		return false, err
-	}
-	curRetryCnt := 0
-	maxRetryCnt := 240
-	for {
-		curRetryCnt++
-		member, err = nlbHandler.getRawPoolMemberById(poolId, memberId)
-		if err == nil {
-			if member.ProvisioningStatus == "ACTIVE" {
-				return true, nil
-			}
-			if member.ProvisioningStatus == "ERROR" {
-				return false, errors.New(fmt.Sprintf("failed to create NLB Pool, ProvisioningStatus : ERROR"))
-			}
+	return waitingNLBObjectActive("NLB pool member", func() (string, error) {
+		member, err := nlbHandler.getRawPoolMemberById(poolId, memberId)
+		if err != nil {
+			return "", err
 		}
-		time.Sleep(1 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			return false, errors.New(fmt.Sprintf("failed to create NLB Pool, exceeded maximum retry count %d", maxRetryCnt))
-		}
-	}
+		return member.ProvisioningStatus, nil
+	})
 }
 
 func (nlbHandler *OpenStackNLBHandler) waitingNLBPoolActive(poolId string) (bool, error) {
-	pool, err := nlbHandler.getRawPoolById(poolId)
-	if err != nil {
-		return false, err
-	}
-	curRetryCnt := 0
-	maxRetryCnt := 240
-	for {
-		curRetryCnt++
-		pool, err = nlbHandler.getRawPoolById(poolId)
-		if err == nil {
-			if strings.ToUpper(pool.ProvisioningStatus) == "ACTIVE" {
-				return true, nil
-			}
-			if strings.ToUpper(pool.ProvisioningStatus) == "ERROR" {
-				return false, errors.New(fmt.Sprintf("failed to create NLB Pool, ProvisioningStatus : ERROR"))
-			}
+	return waitingNLBObjectActive("NLB pool", func() (string, error) {
+		pool, err := nlbHandler.getRawPoolById(poolId)
+		if err != nil {
+			return "", err
 		}
-		time.Sleep(1 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			return false, errors.New(fmt.Sprintf("failed to create NLB Pool, exceeded maximum retry count %d", maxRetryCnt))
-		}
-	}
+		return pool.ProvisioningStatus, nil
+	})
 }
 
 func (nlbHandler *OpenStackNLBHandler) waitingNLBListenerActive(listenerId string) (bool, error) {
-	listener, err := nlbHandler.getRawListenerById(listenerId)
-	if err != nil {
-		return false, err
-	}
-	curRetryCnt := 0
-	maxRetryCnt := 240
-	for {
-		curRetryCnt++
-		listener, err = nlbHandler.getRawListenerById(listenerId)
-		if err == nil {
-			if listener.ProvisioningStatus == "ACTIVE" {
-				return true, nil
-			}
-			if listener.ProvisioningStatus == "ERROR" {
-				return false, errors.New(fmt.Sprintf("failed to create NLB Listener, ProvisioningStatus : ERROR"))
-			}
+	return waitingNLBObjectActive("NLB listener", func() (string, error) {
+		listener, err := nlbHandler.getRawListenerById(listenerId)
+		if err != nil {
+			return "", err
 		}
-		time.Sleep(1 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			return false, errors.New(fmt.Sprintf("failed to create NLB Listener, exceeded maximum retry count %d", maxRetryCnt))
-		}
-	}
+		return listener.ProvisioningStatus, nil
+	})
 }
 
 func (nlbHandler *OpenStackNLBHandler) waitingNLBActive(nlbIID irs.IID) (bool, error) {
-	rawnlb, err := nlbHandler.getRawNLB(nlbIID)
+	return waitingNLBObjectActive("NLB", func() (string, error) {
+		rawnlb, err := nlbHandler.getRawNLB(nlbIID)
+		if err != nil {
+			return "", err
+		}
+		return rawnlb.ProvisioningStatus, nil
+	})
+}
+
+// waitingNLBDeleted waits until the load balancer is gone (404 or DELETED).
+// It fails fast on ERROR and gives up after repeated errors or nlbDeleteTimeout.
+func (nlbHandler *OpenStackNLBHandler) waitingNLBDeleted(nlbID string) error {
+	err := pollUntil(nlbDeleteTimeout, nlbDeletePollInterval, pollMaxConsecutiveErrors, func() (bool, error) {
+		rawnlb, err := loadbalancers.Get(context.TODO(), nlbHandler.NLBClient, nlbID).Extract()
+		if err != nil {
+			return nlbDeleteProbeResult("", err)
+		}
+		return nlbDeleteProbeResult(rawnlb.ProvisioningStatus, nil)
+	})
 	if err != nil {
-		return false, err
+		return fmt.Errorf("failed to wait for NLB %s to be deleted: %w", nlbID, err)
 	}
-	curRetryCnt := 0
-	maxRetryCnt := 240
-	for {
-		curRetryCnt++
-		rawnlb, err = nlbHandler.getRawNLB(nlbIID)
-		if err == nil {
-			if rawnlb.ProvisioningStatus == "ACTIVE" {
-				return true, nil
-			}
-			if rawnlb.ProvisioningStatus == "ERROR" {
-				return false, errors.New(fmt.Sprintf("failed to create NLB, ProvisioningStatus : ERROR"))
-			}
-		}
-		time.Sleep(1 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			return false, errors.New(fmt.Sprintf("failed to create NLB, exceeded maximum retry count %d", maxRetryCnt))
-		}
-	}
+	return nil
 }
 
 func (nlbHandler *OpenStackNLBHandler) ExistEqualName(name string) (bool, error) {
@@ -1536,11 +1544,25 @@ func (nlbHandler *OpenStackNLBHandler) CleanerNLB(nlbIID irs.IID) (bool, error) 
 	floatingIP, err := nlbHandler.getNLBRawPublicIP(nlbIID)
 	if err == nil {
 		ipDelErr := floatingips.Delete(context.TODO(), nlbHandler.NetworkClient, floatingIP.ID).ExtractErr()
-		if ipDelErr != nil {
+		if ipDelErr != nil && !isNotFoundErr(ipDelErr) {
 			return false, ipDelErr
 		}
+	} else if !errors.Is(err, errNLBFloatingIPNotFound) {
+		// Do not delete the load balancer when its floating IP could not be
+		// checked: the floating IP would be left behind without an owner.
+		return false, fmt.Errorf("failed to get the floating IP of the NLB: %w", err)
 	}
-	err = loadbalancers.Delete(context.TODO(), nlbHandler.NLBClient, rawnlb.ID, loadbalancers.DeleteOpts{Cascade: true}).ExtractErr()
+	// A load balancer already in PENDING_DELETE (e.g. a retried delete) rejects
+	// another delete request with 409; just wait for it to be gone.
+	if !strings.EqualFold(rawnlb.ProvisioningStatus, "PENDING_DELETE") {
+		err = loadbalancers.Delete(context.TODO(), nlbHandler.NLBClient, rawnlb.ID, loadbalancers.DeleteOpts{Cascade: true}).ExtractErr()
+		if err != nil && !isNotFoundErr(err) {
+			return false, err
+		}
+	}
+	// The cascade delete is asynchronous: wait until the load balancer (and its
+	// VIP port) is gone so that a following subnet/VPC delete does not fail.
+	err = nlbHandler.waitingNLBDeleted(rawnlb.ID)
 	if err != nil {
 		return false, err
 	}

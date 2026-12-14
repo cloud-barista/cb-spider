@@ -371,6 +371,22 @@ func (NLBHandler *AlibabaNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 		return false, err
 	}
 	cblogger.Debug(response)
+
+	// wait until the CLB is gone, so that a VSwitch or VPC delete right after this call is not
+	// rejected while the CLB still holds its address in the VSwitch
+	err = waitUntil("NLB "+nlbIID.SystemId+" is deleted", nlbDeleteWaitTimeout, nlbDeleteWaitInterval, func() (bool, error) {
+		describeRequest := slb.CreateDescribeLoadBalancersRequest()
+		describeRequest.LoadBalancerId = nlbIID.SystemId
+		result, err := NLBHandler.Client.DescribeLoadBalancers(describeRequest)
+		if err != nil {
+			return false, err
+		}
+		return len(result.LoadBalancers.LoadBalancer) == 0, nil
+	})
+	if err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
 	return true, nil
 }
 

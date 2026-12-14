@@ -201,18 +201,12 @@ func (ImageHandler *AwsMyImageHandler) DeleteMyImage(myImageIID irs.IID) (bool, 
 
 	// A 'failed' (or still 'pending') AMI has no EBS snapshot: deregister it anyway instead of
 	// failing, otherwise it could never be deleted (verified on AWS).
+	// Collect the snapshot IDs before deregistering: they cannot be looked up from the image afterwards.
+	// Keep the IDs that were found even if some mapping has none, so they are not orphaned.
 	snapshotIds, err := GetSnapshotIdFromEc2Image(resultImage)
 	if err != nil {
-		cblogger.Infof("The MyImage [%s] has no EBS snapshot to delete, so only the image is deregistered : [%v]", myImageIID.SystemId, err)
-		snapshotIds = nil
+		cblogger.Infof("The MyImage [%s] has no (or not all) EBS snapshot IDs, deleting the ones found %v : [%v]", myImageIID.SystemId, snapshotIds, err)
 	}
-
-	diskIIDs, err := GetDisksFromEc2Image(resultImage)
-	if err != nil {
-		cblogger.Error(err)
-		return false, err
-	}
-	cblogger.Debug(diskIIDs)
 
 	input := &ec2.DeregisterImageInput{}
 	input.ImageId = aws.String(myImageIID.SystemId)
@@ -228,16 +222,43 @@ func (ImageHandler *AwsMyImageHandler) DeleteMyImage(myImageIID irs.IID) (bool, 
 
 	cblogger.Debug(result)
 
+	// The image is already deregistered, so a retry of DeleteMyImage could not find these
+	// snapshots again: try every one of them and report all failures.
+	var snapshotErrs []error
 	for _, snapshotId := range snapshotIds {
-		snapShotDeleteResult, err := ImageHandler.DeleteSnapshotById(snapshotId)
-		if err != nil {
-			snapShotDeleteErr := errors.New(fmt.Sprintf("Fail to delete snapshot" + snapshotId + " " + err.Error()))
-			cblogger.Error(snapShotDeleteErr.Error())
-			return snapShotDeleteResult, snapShotDeleteErr
+		if err := ImageHandler.deleteSnapshotWhenFree(snapshotId); err != nil {
+			cblogger.Error(err)
+			snapshotErrs = append(snapshotErrs, err)
 		}
+	}
+	if len(snapshotErrs) > 0 {
+		return false, fmt.Errorf("the image %s was deregistered but some of its snapshots were not deleted: %w", myImageIID.SystemId, errors.Join(snapshotErrs...))
 	}
 
 	return true, nil
+}
+
+const (
+	snapshotInUseTimeout  = 3 * time.Minute
+	snapshotInUseInterval = 5 * time.Second
+)
+
+// deleteSnapshotWhenFree deletes the snapshot, retrying while AWS still reports it in use by the
+// image that was just deregistered (InvalidSnapshot.InUse). A missing snapshot counts as deleted.
+func (ImageHandler *AwsMyImageHandler) deleteSnapshotWhenFree(snapshotId string) error {
+	return waitUntilGone("snapshot "+snapshotId+" to be deleted", snapshotInUseTimeout, snapshotInUseInterval, func() (bool, error) {
+		_, err := ImageHandler.DeleteSnapshotById(snapshotId)
+		if err == nil {
+			return true, nil
+		}
+		switch awsErrCode(err) {
+		case "InvalidSnapshot.InUse":
+			return false, nil
+		case "InvalidSnapshot.NotFound":
+			return true, nil
+		}
+		return false, stopWaiting(err)
+	})
 }
 
 // convertImageStateToMyImageStatus converts an AWS image state to a MyImage status
