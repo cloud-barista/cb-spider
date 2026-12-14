@@ -2,6 +2,7 @@ package pmks
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 
@@ -56,6 +57,20 @@ func getClusterHandler() (irs.ClusterHandler, error) {
 	}
 
 	return clusterHandler, nil
+}
+
+// getNodeGroup reads one node group from GetCluster, since ClusterHandler has no GetNodeGroup.
+func getNodeGroup(clusterHandler irs.ClusterHandler, clusterIID irs.IID, nodeGroupIID irs.IID) (irs.NodeGroupInfo, error) {
+	cluster, err := clusterHandler.GetCluster(clusterIID)
+	if err != nil {
+		return irs.NodeGroupInfo{}, err
+	}
+	for _, nodeGroup := range cluster.NodeGroupList {
+		if nodeGroup.IId.SystemId == nodeGroupIID.SystemId {
+			return nodeGroup, nil
+		}
+	}
+	return irs.NodeGroupInfo{}, fmt.Errorf("node group %s not found in cluster %s", nodeGroupIID.SystemId, clusterIID.SystemId)
 }
 
 func TestCreateCluster(t *testing.T) {
@@ -213,7 +228,7 @@ func TestListNodeGroup(t *testing.T) {
 
 	clusters, _ := clusterHandler.ListCluster()
 	for _, cluster := range clusters {
-		node_groups, _ := clusterHandler.ListNodeGroup(cluster.IId)
+		node_groups := cluster.NodeGroupList
 		for _, node_group := range node_groups {
 			t.Log(node_group.IId.NameId, node_group.IId.SystemId)
 			t.Log(node_group)
@@ -231,9 +246,9 @@ func TestGetNodeGroup(t *testing.T) {
 
 	clusters, _ := clusterHandler.ListCluster()
 	for _, cluster := range clusters {
-		node_groups, _ := clusterHandler.ListNodeGroup(cluster.IId)
+		node_groups := cluster.NodeGroupList
 		for _, node_group := range node_groups {
-			node_group_, err := clusterHandler.GetNodeGroup(cluster.IId, node_group.IId)
+			node_group_, err := getNodeGroup(clusterHandler, cluster.IId, node_group.IId)
 			if err != nil {
 				t.Error(err)
 			}
@@ -252,7 +267,7 @@ func TestSetNodeGroupAutoScaling(t *testing.T) {
 
 	clusters, _ := clusterHandler.ListCluster()
 	for _, cluster := range clusters {
-		node_groups, _ := clusterHandler.ListNodeGroup(cluster.IId)
+		node_groups := cluster.NodeGroupList
 		for _, node_group := range node_groups {
 
 			res, err := clusterHandler.SetNodeGroupAutoScaling(cluster.IId, node_group.IId, false)
@@ -278,7 +293,7 @@ func TestChangeNodeGroupScaling(t *testing.T) {
 
 	clusters, _ := clusterHandler.ListCluster()
 	for _, cluster := range clusters {
-		node_groups, _ := clusterHandler.ListNodeGroup(cluster.IId)
+		node_groups := cluster.NodeGroupList
 		for _, node_group := range node_groups {
 
 			res, err := clusterHandler.ChangeNodeGroupScaling(cluster.IId, node_group.IId, 0, 2, 5)
@@ -306,7 +321,7 @@ func TestRemoveNodeGroup(t *testing.T) {
 
 	clusters, _ := clusterHandler.ListCluster()
 	for _, cluster := range clusters {
-		node_groups, _ := clusterHandler.ListNodeGroup(cluster.IId)
+		node_groups := cluster.NodeGroupList
 		for _, node_group := range node_groups {
 			res, err := clusterHandler.RemoveNodeGroup(cluster.IId, node_group.IId)
 			if err != nil {
