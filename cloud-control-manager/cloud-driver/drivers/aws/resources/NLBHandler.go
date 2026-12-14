@@ -11,8 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/awserr"
 
-	//"github.com/aws/aws-sdk-go/service/elb"
-
 	"github.com/aws/aws-sdk-go/service/ec2"
 	"github.com/aws/aws-sdk-go/service/elbv2"
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
@@ -21,28 +19,15 @@ import (
 )
 
 type AwsNLBHandler struct {
-	Region idrv.RegionInfo
-	//Client *elb.ELB
-	Client     *elbv2.ELBV2 //elbV2
+	Region     idrv.RegionInfo
+	Client     *elbv2.ELBV2
 	VMClient   *ec2.EC2
-	TagHandler *AwsTagHandler // 2024-07-18 TagHandler add
+	TagHandler *AwsTagHandler
 }
 
 type TargetGroupInfo struct {
 	VMGroup       irs.VMGroupInfo
 	HealthChecker irs.HealthCheckerInfo
-	/*
-		IId		IID 	// {NameId, SystemId}
-		VpcIID		IID	// {NameId, SystemId}
-
-		Type		string	// PUBLIC(V) | INTERNAL
-		Scope		string	// REGION(V) | GLOBAL
-
-		//------ Frontend
-		Listener	ListenerInfo
-
-		//------ Backend
-	*/
 }
 
 // Function to convert tag list to ec2 tags array
@@ -93,17 +78,16 @@ func (NLBHandler *AwsNLBHandler) CreateListener(nlbReqInfo irs.NLBInfo) (*elbv2.
 	input := &elbv2.CreateListenerInput{
 		DefaultActions: []*elbv2.Action{
 			{
-				TargetGroupArn: aws.String(nlbReqInfo.VMGroup.CspID), //생성된 VMGroup(타겟그룹)의 ARN
+				TargetGroupArn: aws.String(nlbReqInfo.VMGroup.CspID), // ARN of the created VMGroup (target group)
 				Type:           aws.String("forward"),
 			},
 		},
-		LoadBalancerArn: aws.String(nlbReqInfo.IId.SystemId), //생성된 NLB의 ARN 값
-		//Port:            aws.Int64(80), //숫자 값 검증 후 적용
-		Protocol: aws.String(nlbReqInfo.Listener.Protocol), // AWS NLB : TCP, TLS, UDP, or TCP_UDP
-		Tags:     tags,
+		LoadBalancerArn: aws.String(nlbReqInfo.IId.SystemId),      // ARN of the created NLB
+		Protocol:        aws.String(nlbReqInfo.Listener.Protocol), // AWS NLB : TCP, TLS, UDP, or TCP_UDP
+		Tags:            tags,
 	}
 
-	//리스너 포트 포메팅 검증 및 셋팅
+	// validate and set the listener port
 	if nlbReqInfo.Listener.Port != "" {
 		if n, err := strconv.ParseInt(nlbReqInfo.Listener.Port, 10, 64); err == nil {
 			input.SetPort(n)
@@ -161,8 +145,6 @@ func (NLBHandler *AwsNLBHandler) CreateListener(nlbReqInfo irs.NLBInfo) (*elbv2.
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -184,20 +166,17 @@ func (NLBHandler *AwsNLBHandler) CreateTargetGroup(nlbReqInfo irs.NLBInfo) (*elb
 	input := &elbv2.CreateTargetGroupInput{
 		Name:       aws.String(nlbReqInfo.IId.NameId),
 		TargetType: aws.String("instance"), // instance , ip, lambda
-		//Port:     aws.Int64(80),	//숫자 값 검증 후 적용
 
 		Protocol: aws.String(nlbReqInfo.VMGroup.Protocol),
 		VpcId:    aws.String(nlbReqInfo.VpcIID.SystemId),
 
-		//헬스체크
+		// health check
 		HealthCheckProtocol: aws.String(nlbReqInfo.HealthChecker.Protocol),
 		HealthCheckPort:     aws.String(nlbReqInfo.HealthChecker.Port),
-		//HealthCheckIntervalSeconds: aws.Int64(int64(nlbReqInfo.HealthChecker.Interval)), // 5초이상	// 0 이상의 값이 있을 때만 설정하도록 변경
-		//HealthCheckTimeoutSeconds: aws.Int64(int64(nlbReqInfo.HealthChecker.Timeout)), // 0 이상의 값이 있을 때만 설정하도록 변경
-		Tags: tags,
+		Tags:                tags,
 	}
 
-	//AWS TargetGroup 포트 포메팅 검증 및 셋팅
+	// validate and set the target group port
 	if nlbReqInfo.VMGroup.Port != "" {
 		if n, err := strconv.ParseInt(nlbReqInfo.VMGroup.Port, 10, 64); err == nil {
 			input.SetPort(n)
@@ -209,29 +188,24 @@ func (NLBHandler *AwsNLBHandler) CreateTargetGroup(nlbReqInfo irs.NLBInfo) (*elb
 		return nil, errors.New("InvalidNumberFormat : VMGroup.Port is null")
 	}
 
-	//============
-	//헬스체크
-	//============
-	// 인터벌 설정
+	// interval
 	// Health check interval '60' not supported for target groups with the TCP protocol. Must be one of the following values '[10, 30]'.
 	if nlbReqInfo.HealthChecker.Interval > 0 {
 		input.HealthCheckIntervalSeconds = aws.Int64(int64(nlbReqInfo.HealthChecker.Interval))
 	}
 
-	// 타임아웃 설정 - TCP는 타임아웃 설정 기능 미지원. (HTTP는 설정 가능 하지만 NLB라서 TCP 외에는 셋팅 불가)
+	// timeout: custom timeouts are not supported for TCP (HTTP supports them, but an NLB is limited to TCP)
 	if nlbReqInfo.HealthChecker.Timeout > 0 {
 		input.HealthCheckTimeoutSeconds = aws.Int64(int64(nlbReqInfo.HealthChecker.Timeout))
 	}
 
-	// Threshold 설정
+	// threshold
 	if nlbReqInfo.HealthChecker.Threshold > 0 {
 		input.HealthyThresholdCount = aws.Int64(int64(nlbReqInfo.HealthChecker.Threshold))
 
-		//TCP는 HealthyThresholdCount와 UnhealthyThresholdCount 값을 동일하게 설정해야 함.
-		// nlbReqInfo.HealthChecker.Threshold 에 Threshold 값밖에 없기 때문에 healthy Threshold, unhealthy Threshold 모두 같은 값으로 setting
-		//if strings.EqualFold(nlbReqInfo.HealthChecker.Protocol, "TCP") {
+		// TCP requires HealthyThresholdCount and UnhealthyThresholdCount to be equal.
+		// HealthChecker has a single Threshold, so both counts get the same value.
 		input.UnhealthyThresholdCount = aws.Int64(int64(nlbReqInfo.HealthChecker.Threshold))
-		//}
 	}
 
 	result, err := NLBHandler.Client.CreateTargetGroup(input)
@@ -251,8 +225,6 @@ func (NLBHandler *AwsNLBHandler) CreateTargetGroup(nlbReqInfo irs.NLBInfo) (*elb
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -264,9 +236,9 @@ func (NLBHandler *AwsNLBHandler) CreateTargetGroup(nlbReqInfo irs.NLBInfo) (*elb
 	return result, nil
 }
 
-// NLB에서 사용할 서브넷 정보를 추출함.
+// ExtractNlbSubnets extracts the subnets to use for the NLB (one per AZ).
 func (NLBHandler *AwsNLBHandler) ExtractNlbSubnets(vpcId string) ([]*string, error) {
-	//VPCHandler의 경우 리턴 정보가 부족해서 이 곳에 새로 구현 함.
+	// VPCHandler does not return enough information, so this is implemented here
 	input := &ec2.DescribeSubnetsInput{
 		Filters: []*ec2.Filter{
 			{
@@ -278,7 +250,6 @@ func (NLBHandler *AwsNLBHandler) ExtractNlbSubnets(vpcId string) ([]*string, err
 		},
 	}
 
-	//cblogger.Debug(input)
 	result, err := NLBHandler.VMClient.DescribeSubnets(input)
 	if err != nil {
 		if aerr, ok := err.(awserr.Error); ok {
@@ -287,8 +258,6 @@ func (NLBHandler *AwsNLBHandler) ExtractNlbSubnets(vpcId string) ([]*string, err
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -296,15 +265,14 @@ func (NLBHandler *AwsNLBHandler) ExtractNlbSubnets(vpcId string) ([]*string, err
 
 	cblogger.Debug(result)
 
-	//서브넷 정보 추출
-	mapZone := map[string]string{} //AZ별 1개의 서브넷만 사용 가능하기 때문에 중복을 제거 함. (형식) mapZone["AZ"]="서브넷"
+	mapZone := map[string]string{} // one subnet per AZ only: mapZone[AZ] = subnet
 	cblogger.Debug("Retrieve available Subnet list")
 	for _, curSubnet := range result.Subnets {
 		cblogger.Debugf("[%s] AZ [%s] Subnet", *curSubnet.AvailabilityZone, *curSubnet.SubnetId)
 		mapZone[*curSubnet.AvailabilityZone] = *curSubnet.SubnetId
 	}
 
-	//최종 사용할 서브넷 목록만 추출함.
+	// keep only the final subnet list
 	cblogger.Info("Final selected Subnet list for NLB usage")
 	subnetList := []*string{}
 	for key, val := range mapZone {
@@ -315,15 +283,11 @@ func (NLBHandler *AwsNLBHandler) ExtractNlbSubnets(vpcId string) ([]*string, err
 	return subnetList, nil
 }
 
-// NLB는 AZ별 1개의 서브넷만 선택 가능한데 NLB 생성 요청 정보에는 Subnet 정보가 없어서
-// 성능을 위해 가급적 등록할 VM이 속한 AZ별 Subnet을 추출하려 했으나...
-// NLB에 VM을 추가하는 AddVMS 처리시에 등록되지 않은 AZ를 추가로 처리해야 하기 때문에 현재는 이 함수의 로직을 잠시 보류하고...
-// NLB 생성시 전달 받은 VPC에 존재하는 AZ별 서브넷 1개를 랜덤으로 선택하는 방안으로 대체함.(ExtractNlbSubnets)
-//
-// 성능 등을 감안할 때 ExtractVmSubnets 방식이 좋을 수 있기에 현재 로직은 보관해 놓지만...
-// AZ 정보를 조회하는 로직은 아직 구현하지 않은 상태라서 선택된 전체 VM중 1개의 Subnet만 선택되기에 바로 사용하면 안 됨.
-//
-// TODO : 서브넷의 AZ 이름을 조회해서 "az" KEY대신 실제 AZ 이름으로 처리해야 함. / 필요한 경우 VM정보 조회 시 페이징 로직도 구현해야 함.
+// ExtractVmSubnets extracts the subnets of the given VMs (currently unused).
+// An NLB takes one subnet per AZ and AddVMs may have to handle AZs that are not registered yet,
+// so ExtractNlbSubnets (one subnet per AZ of the VPC) is used when creating an NLB instead.
+// Do not use this as is: the AZ lookup is not implemented, so only one subnet of all selected VMs is returned.
+// TODO: look up the AZ name of each subnet instead of the fixed "az" key, and add paging to the VM lookup if needed.
 func (NLBHandler *AwsNLBHandler) ExtractVmSubnets(VMs *[]irs.IID) ([]*string, error) {
 	cblogger.Debug(VMs)
 	if len(*VMs) == 0 {
@@ -355,48 +319,28 @@ func (NLBHandler *AwsNLBHandler) ExtractVmSubnets(VMs *[]irs.IID) ([]*string, er
 		return nil, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, fmt.Sprintf("Requested number of VMs [%d] and queried number of VMs [%d] do not match.", len(*VMs), len(result.Reservations)), nil)
 	}
 
-	//VM의 서브넷 정보 추출
-	mapZone := map[string]string{} //AZ별 1개의 서브넷만 사용 가능하기 때문에 중복을 제거 함. mapZone["AZ"]="서브넷"
+	mapZone := map[string]string{} // one subnet per AZ only: mapZone[AZ] = subnet
 	for _, i := range result.Reservations {
 		for _, vm := range i.Instances {
 			cblogger.Debugf("[%s] EC2 Subnet : [%s]", *vm.InstanceId, *vm.SubnetId)
-			mapZone["az"] = *vm.SubnetId // @TODO 서브넷의 AZ 이름을 조회해서 "az" KEY대신 실제 AZ 이름으로 처리해야 함.
+			mapZone["az"] = *vm.SubnetId // TODO: use the real AZ name instead of the "az" key
 		}
 	}
 
-	//최종 사용할 서브넷 목록만 추출함.
+	// keep only the final subnet list
 	subnetList := []*string{}
 	for key, val := range mapZone {
 		cblogger.Debugf("AZ[%s] Subnet[%s]", key, val)
 		subnetList = append(subnetList, aws.String(val))
 	}
 
-	/*
-		VmHandler := AwsVMHandler{Client: NLBHandler.VMClient}
-		for _, cur := range *VMs {
-			cblogger.Debugf("======>VM ID : [%s]", cur.SystemId)
-			vmInfo, errGetVM := VmHandler.GetVM(cur)
-			if errGetVM != nil {
-				return nil, errGetVM
-			}
-			cblogger.Debugf("=====> 서브넷 정보 : [%s]", vmInfo.SubnetIID.SystemId)
-			subnetList = append(subnetList, aws.String(vmInfo.SubnetIID.SystemId))
-		}
-	*/
-
 	return subnetList, nil
 }
 
 func (NLBHandler *AwsNLBHandler) CheckHealthCheckerValidation(reqHealthCheckerInfo irs.HealthCheckerInfo) error {
 	if reqHealthCheckerInfo.Interval > 0 {
-		//TCP, TLS, UDP, or TCP_UDP의 경우 Health check interval은 10이나 30만 가능함.
-		// The approximate amount of time, in seconds, between health checks of an individual target.
-		// If the target group protocol is TCP, TLS, UDP, or TCP_UDP, the supported values are 10 and 30 seconds.
-		// If the target group protocol is HTTP or HTTPS, the default is 30 seconds.
-		// If the target group protocol is GENEVE, the default is 10 seconds.
-		// If the target type is lambda, the default is 35 seconds
+		// TCP, TLS, UDP and TCP_UDP only support a health check interval of 10 or 30.
 		if strings.EqualFold(reqHealthCheckerInfo.Protocol, "TCP") || strings.EqualFold(reqHealthCheckerInfo.Protocol, "TLS") || strings.EqualFold(reqHealthCheckerInfo.Protocol, "UDP") || strings.EqualFold(reqHealthCheckerInfo.Protocol, "TCP_UDP") {
-			//헬스 체크 인터벌 값 검증
 			if reqHealthCheckerInfo.Interval == 10 || reqHealthCheckerInfo.Interval == 30 {
 				cblogger.Debugf("===================> Health check interval value validation: Passed: [%d]", reqHealthCheckerInfo.Interval)
 			} else {
@@ -408,12 +352,8 @@ func (NLBHandler *AwsNLBHandler) CheckHealthCheckerValidation(reqHealthCheckerIn
 		}
 	}
 
-	//타임 아웃 값 검증
+	// timeout validation
 	//InvalidConfigurationRequest: Custom health check timeouts are not supported for health checks for target groups with the TCP protocol
-	// The amount of time, in seconds, during which no response from a target means a failed health check.
-	// For target groups with a protocol of HTTP, HTTPS, or GENEVE, the default is 5 seconds.
-	// For target groups with a protocol of TCP or TLS, this value must be 6 seconds for HTTP health checks and 10 seconds for TCP and HTTPS health checks.
-	// If the target type is lambda, the default is 30 seconds.
 	if reqHealthCheckerInfo.Timeout > 0 {
 		if strings.EqualFold(reqHealthCheckerInfo.Protocol, "TCP") {
 			cblogger.Errorf("===================> TCP protocol does not support health check timeout value setting")
@@ -426,54 +366,45 @@ func (NLBHandler *AwsNLBHandler) CheckHealthCheckerValidation(reqHealthCheckerIn
 	return nil
 }
 
-// &elbv2.CreateTargetGroupInput
 func (NLBHandler *AwsNLBHandler) CheckCreateValidation(nlbReqInfo irs.NLBInfo) error {
-	//&elbv2.CreateTargetGroupInput
 
-	// NLB 단독으로 대표 IP를 지정할 수 없으며 VPC의 AZ별 1개의 서브넷마다 EIP를 지정해야 하는데 현재의 CB는 AZ별 Subnet 정보를 전달 받지 않기 때문에 IP를 할당할 수 없음.
+	// An NLB alone cannot take a representative IP: an EIP must be set per subnet (one per AZ of the VPC) and CB does not receive per-AZ subnets, so an IP cannot be assigned.
 	if nlbReqInfo.Listener.IP != "" {
 		return awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "The current version of cb-spider does not support the function to set IP to the AWS listener.", nil)
 	}
 
-	//DNS 설정을 위해서는 Route53을 이용해야 함.
+	// DNS names must be set up through Route53
 	if nlbReqInfo.Listener.DNSName != "" {
 		return awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "The current version of cb-spider does not support the function to set DNSName to the AWS listener.", nil)
 	}
 
 	return NLBHandler.CheckHealthCheckerValidation(nlbReqInfo.HealthChecker)
-	//return nil
 }
 
-// ------ NLB Management
 func (NLBHandler *AwsNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo, error) {
 	cblogger.Debug(nlbReqInfo)
 
-	//================================
-	// 동일 네임 NLB가 이미 존재하는지 체크
-	//================================
+	// check whether an NLB with the same name already exists
 	isExist, errNLBInfo := NLBHandler.IsExistNLB(nlbReqInfo.IId.NameId)
 	if errNLBInfo != nil {
 		cblogger.Error(errNLBInfo.Error())
 		return irs.NLBInfo{}, errNLBInfo
 	}
 
-	//신규 생성이 아닌 경우
+	// the name is already in use
 	if isExist {
 		return irs.NLBInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "An NLB with the same name already exists.", nil)
 	}
 
-	//최대한 삭제 로직을 태우지 않기 위해 NLB 생성에 문제가 없는지 사전에 검증한다.
+	// validate the request beforehand so that the delete path is rarely needed
 	errValidation := NLBHandler.CheckCreateValidation(nlbReqInfo)
 	if errValidation != nil {
 		cblogger.Error(errValidation)
 		return irs.NLBInfo{}, errValidation
 	}
 
-	//==================
-	//서브넷 정보 추출
-	//==================
+	// extract the subnets
 
-	//vmSubnets, errVmInfo := NLBHandler.ExtractVmSubnets(nlbReqInfo.VMGroup.VMs)
 	vmSubnets, errVmInfo := NLBHandler.ExtractNlbSubnets(nlbReqInfo.VpcIID.SystemId)
 	if errVmInfo != nil {
 		cblogger.Error(errVmInfo)
@@ -488,36 +419,20 @@ func (NLBHandler *AwsNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 
 	input := &elbv2.CreateLoadBalancerInput{
 		Name: aws.String(nlbReqInfo.IId.NameId),
-		Type: aws.String("network"), //NLB 생성
-		//Subnets: vmSubnets,             // E-IP 할당 없이 AWS자체 IP 할당 기능 사용 시
-		//SubnetMappings: []*elbv2.SubnetMapping{},	// 사용자가 요청한 EIP를 할당 하고 싶은 경우 Subnets 대신 EIP의 할당ID와 함께 SubnetMappings을 이용하면 됨.
+		Type: aws.String("network"),
+		// Subnets lets AWS assign the IPs. To assign requested EIPs, use SubnetMappings with the EIP allocation IDs instead of Subnets.
 
-		//Scheme: aws.String("internal"),	// private IP 이용
-		//Scheme: aws.String("Internet-facing"),	//Default - 퍼블릭 서브넷 필요(public subnet)
-		/*
-			Subnets: []*string{
-				//aws.String(vmInfo.SubnetIID.SystemId),
-				//aws.String("subnet-0d30ee6b367974a39"), //New-CB-Subnet-NLB-1a1
-				//aws.String("subnet-07a53d994a52abfe1"), //New-CB-Subnet-NLB-1c2
-				//aws.String("subnet-0cf7417f83fd0fd47"), //New-CB-Subnet-NLB-1d1
-			},
-		*/
+		// Scheme: "internal" uses private IPs; the default "internet-facing" needs public subnets.
 		Tags: tags,
 	}
 
 	if nlbReqInfo.Listener.IP == "" {
 		input.Subnets = vmSubnets
 	} else {
-		// NLB 단독으로 대표 IP를 지정할 수 없으며 VPC의 AZ별 1개의 서브넷마다 EIP를 지정해야 하는데
-		// 현재의 CB는 AZ별 Subnet 정보를 전달 받지 않기 때문에 고정 IP를 할당할 수 없음.
+		// An NLB alone cannot take a representative IP: an EIP must be set per subnet (one per AZ) and CB does not receive per-AZ subnets, so a fixed IP cannot be assigned.
 		return irs.NLBInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "The current version of cb-spider does not support the function to set IP to the AWS listener.", nil)
 
-		/*
-			1. EIP를 지정하고 싶은 서브넷 1개 (또는 EIP당 서브넷 1개씩)을 선정 함.
-			2. 셋팅할 EIP의 할당ID를 조회 함.
-			3. SubnetMappings 정보를 채움.
-		*/
-		//input.SubnetMappings = []*elbv2.SubnetMapping{{AllocationId: aws.String(""), SubnetId: aws.String("")}}
+		// TODO: pick one subnet per EIP, look up the EIP allocation IDs and fill SubnetMappings
 	}
 
 	// logger for HisCall
@@ -572,8 +487,6 @@ func (NLBHandler *AwsNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 
@@ -584,22 +497,20 @@ func (NLBHandler *AwsNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 	cblogger.Infof("[%s] NLB creation completed - LoadBalancerArn: [%s]", nlbReqInfo.IId.NameId, *result.LoadBalancers[0].LoadBalancerArn)
 	cblogger.Debug(result)
 
-	nlbReqInfo.IId.SystemId = *result.LoadBalancers[0].LoadBalancerArn //리스너 생성및 장애시 삭제 처리를 위해 Req에 LoadBalancerArn 정보를 셋팅함.
+	nlbReqInfo.IId.SystemId = *result.LoadBalancers[0].LoadBalancerArn // keep the ARN in the request for listener creation and cleanup on failure
 
-	//================
-	// 타겟그룹 생성
-	//================
+	// create the target group
 	targetGroup, errTargetGroup := NLBHandler.CreateTargetGroup(nlbReqInfo)
 	if errTargetGroup != nil {
 		cblogger.Error(errTargetGroup.Error())
 
-		//생성된 NLB 포함 리소스들 삭제
+		// delete the NLB and related resources created so far
 		cblogger.Infof("Starting NLB [%s] and related resources deletion due to VM group creation failure!!", nlbReqInfo.IId.NameId)
 		_, errNlbInfo := NLBHandler.DeleteNLB(nlbReqInfo.IId)
 		if errNlbInfo != nil {
 			cblogger.Errorf("Failed to delete NLB [%s] and related resources due to VM group creation failure!!", nlbReqInfo.IId.NameId)
 			cblogger.Error(errNlbInfo.Error())
-			//만약 NLB 포함 관련 리소스 정보 제거에 실패해도 생성 에러 메시지 유지를 위해 다른 작업은 진행하지 않음.
+			// if the cleanup fails, still return the original creation error
 		} else {
 			cblogger.Infof("NLB [%s] and related resources deletion completed due to VM group creation failure!!", nlbReqInfo.IId.NameId)
 		}
@@ -609,20 +520,18 @@ func (NLBHandler *AwsNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 
 	cblogger.Debug(targetGroup)
 
-	//===================
-	// 타겟그룹에 VM 추가
-	//===================
+	// add the VMs to the target group
 	_, errAddVms := NLBHandler.AddVMs(nlbReqInfo.IId, nlbReqInfo.VMGroup.VMs)
 	if errAddVms != nil {
 		cblogger.Error(errAddVms.Error())
 
-		//생성된 NLB 포함 리소스들 삭제
+		// delete the NLB and related resources created so far
 		cblogger.Infof("Starting NLB [%s] and related resources deletion due to failed addition of instances to the created VM group!!", nlbReqInfo.IId.NameId)
 		_, errNlbInfo := NLBHandler.DeleteNLB(nlbReqInfo.IId)
 		if errNlbInfo != nil {
 			cblogger.Errorf("Failed to delete NLB [%s] and related resources due to failed addition of instances to the created VM group!!", nlbReqInfo.IId.NameId)
 			cblogger.Error(errNlbInfo.Error())
-			//만약 NLB 포함 관련 리소스 정보 제거에 실패해도 생성 에러 메시지 유지를 위해 다른 작업은 진행하지 않음.
+			// if the cleanup fails, still return the original creation error
 		} else {
 			cblogger.Infof("NLB [%s] and related resources deletion completed due to failed addition of instances to the created VM group!!", nlbReqInfo.IId.NameId)
 		}
@@ -630,21 +539,19 @@ func (NLBHandler *AwsNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 		return irs.NLBInfo{}, errAddVms
 	}
 
-	//================
-	// 리스너 생성
-	//================
-	nlbReqInfo.VMGroup.CspID = *targetGroup.TargetGroups[0].TargetGroupArn //리스너 생성을 위해 Req에 TargetGroupArn 정보를 셋팅함.
+	// create the listener
+	nlbReqInfo.VMGroup.CspID = *targetGroup.TargetGroups[0].TargetGroupArn // keep the ARN in the request for listener creation
 	listener, errListener := NLBHandler.CreateListener(nlbReqInfo)
 	if errListener != nil {
 		cblogger.Error(errListener.Error())
 
-		//생성된 NLB 포함 리소스들 삭제
+		// delete the NLB and related resources created so far
 		cblogger.Infof("Starting NLB [%s] and related resources deletion due to listener creation failure!!", nlbReqInfo.IId.NameId)
 		_, errNlbInfo := NLBHandler.DeleteNLB(nlbReqInfo.IId)
 		if errNlbInfo != nil {
 			cblogger.Errorf("Failed to delete NLB [%s] and related resources due to listener creation failure!!", nlbReqInfo.IId.NameId)
 			cblogger.Error(errNlbInfo.Error())
-			//만약 NLB 포함 관련 리소스 정보 제거에 실패해도 생성 에러 메시지 유지를 위해 다른 작업은 진행하지 않음.
+			// if the cleanup fails, still return the original creation error
 		} else {
 			cblogger.Infof("NLB [%s] and related resources deletion completed due to listener creation failure!!", nlbReqInfo.IId.NameId)
 		}
@@ -654,27 +561,20 @@ func (NLBHandler *AwsNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 
 	cblogger.Debug(listener)
 
-	//================================
-	// 가장 최신 정보로 정보를 갱신 함.
-	//================================
+	// refresh with the latest info
 	nlbInfo, errNLBInfo := NLBHandler.GetNLB(nlbReqInfo.IId)
 	if errNLBInfo != nil {
 		cblogger.Error(errNLBInfo.Error())
 		return irs.NLBInfo{}, errNLBInfo
 	}
 
-	//Name이 필수라서 GetNLB에서 NameId 값을 채워서 리턴하기 때문에 강제로 설정할 필요 없음.
-	//nlbInfo.IId.NameId = nlbReqInfo.IId.NameId // cb-spider를 위해 NameId 설정
+	// GetNLB fills in the NameId, so it need not be set here
 
 	return nlbInfo, nil
 }
 
 func (NLBHandler *AwsNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
-	input := &elbv2.DescribeLoadBalancersInput{
-		//LoadBalancerArns: []*string{
-		//	aws.String("arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/app/my-load-balancer/50dc6c495c0c9188"),
-		//},
-	}
+	input := &elbv2.DescribeLoadBalancersInput{}
 
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -708,8 +608,6 @@ func (NLBHandler *AwsNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -734,7 +632,7 @@ func (NLBHandler *AwsNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	return results, nil
 }
 
-// NLB 생성전에 NLB가 이미 존재하는지 체크 함.
+// IsExistNLB checks whether an NLB with the given name already exists.
 func (NLBHandler *AwsNLBHandler) IsExistNLB(nlbName string) (bool, error) {
 
 	input := &elbv2.DescribeLoadBalancersInput{
@@ -802,8 +700,6 @@ func (NLBHandler *AwsNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return irs.NLBInfo{}, err
@@ -825,7 +721,7 @@ func (NLBHandler *AwsNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 }
 
 func (NLBHandler *AwsNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.ListenerInfo, error) {
-	//리스너는 NLB와 연결되어야만 생성 가능하기에 Arn으로 조회 함.
+	// a listener exists only for an NLB, so look it up by the NLB ARN
 	inputListener := &elbv2.DescribeListenersInput{
 		LoadBalancerArn: aws.String(nlbIID.SystemId),
 	}
@@ -837,8 +733,7 @@ func (NLBHandler *AwsNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Listen
 			switch aerr.Code() {
 			case elbv2.ErrCodeListenerNotFoundException:
 				cblogger.Error(elbv2.ErrCodeListenerNotFoundException, aerr.Error())
-				//Test 결과 NLB에 리스너가 할당되지 않아도 지금은 ErrCodeListenerNotFoundException 예외는 발생하지 않고 정상 결과로 처리되지만
-				//만약을 위해서 TargetGroup처럼 NotFound의 경우 정상 처리 함.
+				// No ErrCodeListenerNotFoundException has been seen for an NLB without listeners, but treat NotFound as normal like the target group, just in case.
 				cblogger.Info("Listener Not Found is not treated as an error for retrieval and deletion logic.")
 				return irs.ListenerInfo{}, nil
 			case elbv2.ErrCodeLoadBalancerNotFoundException:
@@ -849,8 +744,6 @@ func (NLBHandler *AwsNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Listen
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return irs.ListenerInfo{}, err
@@ -862,14 +755,8 @@ func (NLBHandler *AwsNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Listen
 		retListenerInfo := irs.ListenerInfo{
 			CspID:    *resListener.Listeners[0].ListenerArn,
 			Protocol: *resListener.Listeners[0].Protocol, // TCP|UDP
-			//IP       string // Auto Generated and attached
-			//DNSName  string // Optional, Auto Generated and attached
 		}
 		retListenerInfo.Port = strconv.FormatInt(*resListener.Listeners[0].Port, 10)
-
-		//Key Value 처리
-		// keyValueList, _ := ConvertKeyValueList(resListener.Listeners[0])
-		// retListenerInfo.KeyValueList = keyValueList
 
 		// Use irs.StructToKeyValueList to populate KeyValueList
 		retListenerInfo.KeyValueList = irs.StructToKeyValueList(resListener.Listeners[0])
@@ -883,8 +770,7 @@ func (NLBHandler *AwsNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Listen
 func (NLBHandler *AwsNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (TargetGroupInfo, error) {
 	targetGroupInfo := TargetGroupInfo{}
 	input := &elbv2.DescribeTargetGroupsInput{
-		//LoadBalancerArn: aws.String(nlbIID.SystemId),
-		Names: []*string{aws.String(nlbIID.NameId)}, //TargetGroup과 연결이 끊기는 경우가 있어서 NLB 이름으로 검색함.
+		Names: []*string{aws.String(nlbIID.NameId)}, // search by NLB name because the link to the target group can be lost
 	}
 
 	result, err := NLBHandler.Client.DescribeTargetGroups(input)
@@ -896,15 +782,13 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (TargetGroup
 			case elbv2.ErrCodeTargetGroupNotFoundException:
 				cblogger.Error(elbv2.ErrCodeTargetGroupNotFoundException, aerr.Error())
 
-				//TargetGroup 정보가 없는 경우 생성 도중 실패나 AWS 콘솔 등에서 삭제된 경우를 감안해서 List및 삭제 작업 시 발생할 에러를 방지하기 위해 아무런 처리도 하지 않음.
+				// Do nothing: the target group may be missing after a failed creation or a deletion in the AWS console, and List/Delete must not fail on it.
 				cblogger.Info("For retrieval and deletion logic, Target Group Not Found is not treated as an error.")
 				return TargetGroupInfo{}, nil
 			default:
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return TargetGroupInfo{}, err
@@ -915,14 +799,11 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (TargetGroup
 		retVMGroupInfo := irs.VMGroupInfo{
 			CspID:    *result.TargetGroups[0].TargetGroupArn,
 			Protocol: *result.TargetGroups[0].Protocol, // TCP|UDP
-			//VMs[]
 		}
 		retVMGroupInfo.Port = strconv.FormatInt(*result.TargetGroups[0].Port, 10)
 		targetGroupInfo.VMGroup = retVMGroupInfo
 
-		//=================================
-		//HealthCheckerInfo 정보도 함께 처리
-		//=================================
+		// also fill the health checker info
 		targetGroupInfo.HealthChecker = irs.HealthCheckerInfo{
 			CspID:     *result.TargetGroups[0].TargetGroupArn,
 			Protocol:  *result.TargetGroups[0].HealthCheckProtocol,
@@ -932,19 +813,11 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (TargetGroup
 			Threshold: int(*result.TargetGroups[0].HealthyThresholdCount),
 		}
 
-		//================
-		//Key Value 처리
-		//================
-		// keyValueList, _ := ConvertKeyValueList(result.TargetGroups[0])
-		// targetGroupInfo.VMGroup.KeyValueList = keyValueList
-
 		// Use irs.StructToKeyValueList to populate KeyValueList
 		targetGroupInfo.VMGroup.KeyValueList = irs.StructToKeyValueList(result.TargetGroups[0])
 		targetGroupInfo.HealthChecker.KeyValueList = irs.StructToKeyValueList(result.TargetGroups[0])
 
-		//=========================
-		// 헬스 상태별 VM 목록 처리
-		//=========================
+		// VM lists by health state
 		targetHealthInfo, errHealthInfo := NLBHandler.ExtractVMGroupHealthInfo(*result.TargetGroups[0].TargetGroupArn)
 		if errHealthInfo != nil {
 			return TargetGroupInfo{}, errHealthInfo
@@ -957,11 +830,9 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (TargetGroup
 	}
 }
 
-// 타겟 그룹에 있는 인스턴스들의 헬스 상태 목록 조회 - 현재 바리스타에서 미사용
-// "인스턴스 / 포트 / 헬스 상태"의 배열
+// ExtractHealthCheckerInfo lists the health state (instance / port / state) of the targets of a target group. Not used by Spider.
 func (NLBHandler *AwsNLBHandler) ExtractHealthCheckerInfo(targetGroupArn string) ([]*elbv2.TargetHealthDescription, error) {
 	input := &elbv2.DescribeTargetHealthInput{
-		//TargetGroupArn : aws.String(nlbIID.SystemId),
 		TargetGroupArn: aws.String(targetGroupArn),
 	}
 
@@ -979,8 +850,6 @@ func (NLBHandler *AwsNLBHandler) ExtractHealthCheckerInfo(targetGroupArn string)
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -1000,32 +869,13 @@ func (NLBHandler *AwsNLBHandler) ExtractNLBInfo(nlbResInfo *elbv2.LoadBalancer) 
 		CreatedTime: *nlbResInfo.CreatedTime,
 	}
 
-	/*
-		//AZ 정보 등 누락되는 정보가 많아서 KeyValueList는 일일이 직접 대입 대신에 ConvertKeyValueList() 유틸 함수를 사용함.
-		keyValueList := []irs.KeyValue{
-			//{Key: "LoadBalancerArn", Value: *nlbResInfo.LoadBalancerArn},
-		}
-		if !reflect.ValueOf(nlbResInfo.State).IsNil() {
-			keyValueList = append(keyValueList, irs.KeyValue{Key: "State", Value: *nlbResInfo.State.Code}) //Code: "provisioning"
-		}
-
-		if !reflect.ValueOf(nlbResInfo.LoadBalancerArn).IsNil() {
-			keyValueList = append(keyValueList, irs.KeyValue{Key: "LoadBalancerArn", Value: *nlbResInfo.LoadBalancerArn})
-		}
-	*/
-
-	// keyValueList, _ := ConvertKeyValueList(nlbResInfo)
-	// retNLBInfo.KeyValueList = keyValueList
-
 	// Use irs.StructToKeyValueList to populate KeyValueList
 	retNLBInfo.KeyValueList = irs.StructToKeyValueList(nlbResInfo)
 
-	//==================
-	// VM Group 처리
-	//==================
+	// VM group
 	cblogger.Info("VM Group information retrieval started")
-	retTargetGroupInfo, errVMGroupInfo := NLBHandler.ExtractVMGroupInfo(retNLBInfo.IId) //NLB Name으로 검색함.
-	//NLB에 연결되지 않았거나 아직 생성되지 않은 TargetGroup을 감안해서 404 Notfound는 에러처리 하지 않음
+	retTargetGroupInfo, errVMGroupInfo := NLBHandler.ExtractVMGroupInfo(retNLBInfo.IId) // search by NLB name
+	// a 404 NotFound is not an error: the target group may be unlinked or not created yet
 	if errVMGroupInfo != nil {
 		cblogger.Error(errVMGroupInfo.Error())
 		return irs.NLBInfo{}, errVMGroupInfo
@@ -1033,26 +883,21 @@ func (NLBHandler *AwsNLBHandler) ExtractNLBInfo(nlbResInfo *elbv2.LoadBalancer) 
 	retNLBInfo.VMGroup = retTargetGroupInfo.VMGroup
 	retNLBInfo.HealthChecker = retTargetGroupInfo.HealthChecker
 
-	//==================
-	// 리스너 처리
-	//==================
+	// listener
 	cblogger.Info("Listener information retrieval started")
-	retListenerInfo, errListener := NLBHandler.ExtractListenerInfo(retNLBInfo.IId) //NLB Arn으로 검색 함.
+	retListenerInfo, errListener := NLBHandler.ExtractListenerInfo(retNLBInfo.IId) // search by NLB ARN
 	if errListener != nil {
 		cblogger.Error(errListener.Error())
 		return irs.NLBInfo{}, errListener
 	}
 
-	// 리스너 정보가 존재하면 NLB의 DNS 정보를 리스너에 셋팅해줌.
+	// set the NLB DNS name on the listener when a listener exists
 	if retListenerInfo.Port != "" {
 		retListenerInfo.DNSName = *nlbResInfo.DNSName
 	}
 	retNLBInfo.Listener = retListenerInfo
 
-	//=================
-	// IP 정보 추출
-	//=================
-	// NLB의 AZ별 고정IP 주소가 할당된 경우 추출해서 리스너의 IP에 세팅 함.
+	// IP: when fixed IPs are assigned per AZ, set them as the listener IP
 	eips := ""
 	for _, curSubnet := range nlbResInfo.AvailabilityZones {
 		cblogger.Debug(curSubnet)
@@ -1087,8 +932,6 @@ func (NLBHandler *AwsNLBHandler) DeleteListener(listenerArn *string) (bool, erro
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return false, err
@@ -1116,8 +959,6 @@ func (NLBHandler *AwsNLBHandler) DeleteTargetGroup(targetGroupArn *string) (bool
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return false, err
@@ -1129,9 +970,9 @@ func (NLBHandler *AwsNLBHandler) DeleteTargetGroup(targetGroupArn *string) (bool
 	return true, nil
 }
 
-// @TODO : 상황봐서 TargetGroup과 Listener 삭제 시 발생하는 오류는 무시하고 NLB 삭제까지 진행할 것
+// TODO: consider ignoring TargetGroup and Listener deletion errors and still deleting the NLB
 func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
-	//타겟 그룹과 리스너가 존재할 경우 함께 삭제하기 위해 삭제할 NLB의 정보를 조회 함.
+	// look up the NLB so that its target group and listener are deleted together
 	nlbInfo, errNlbInfo := NLBHandler.GetNLB(nlbIID)
 	if errNlbInfo != nil {
 		cblogger.Error(errNlbInfo.Error())
@@ -1141,11 +982,7 @@ func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	cblogger.Debug("NLB information to be deleted")
 	cblogger.Debug(nlbInfo)
 
-	//=========================
-	// Listener 삭제
-	//=========================
-	// Listener 정보가 있는 경우에만 진행
-	//nlbInfo.Listener = irs.ListenerInfo{}
+	// delete the listener, if any
 	if nlbInfo.Listener.CspID != "" {
 		cblogger.Infof("[%s] Listener deletion started", nlbInfo.Listener.CspID)
 
@@ -1156,14 +993,7 @@ func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 		}
 	}
 
-	//=========================
-	// TargetGroup 삭제
-	//=========================
-	// TargetGroup 정보가 있는 경우에만 진행
-	// TargetGroup 삭제 전에 연결된 Listener부터 삭제 해야 함.
-	// 	ResourceInUse: Target group 'arn:aws:elasticloadbalancing:ap-northeast-1:050864702683:targetgroup/cb-nlb-test01/013fca42c7472109' is currently in use by a listener or a rule
-	//if !reflect.ValueOf(nlbInfo.VMGroup).IsNil() && nlbInfo.VMGroup.CspID != "" {
-	//nlbInfo.VMGroup = irs.VMGroupInfo{}
+	// delete the target group, if any (the listener must be deleted first, otherwise ResourceInUse: the target group is in use by a listener or a rule)
 	if nlbInfo.VMGroup.CspID != "" {
 		cblogger.Infof("[%s] TargetGroup deletion started", nlbInfo.VMGroup.CspID)
 		_, errDeleteTargetGroup := NLBHandler.DeleteTargetGroup(&nlbInfo.VMGroup.CspID)
@@ -1173,9 +1003,7 @@ func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 		}
 	}
 
-	//=========================
-	// NLB 삭제
-	//=========================
+	// delete the NLB
 	input := &elbv2.DeleteLoadBalancerInput{
 		LoadBalancerArn: aws.String(nlbInfo.IId.SystemId),
 	}
@@ -1212,8 +1040,6 @@ func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return false, err
@@ -1226,15 +1052,14 @@ func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	return true, nil
 }
 
-// ------ Frontend Control
-// Protocol 하고 Port 정보만 변경 가능
+// ChangeListener changes only the protocol and port of the listener.
 func (NLBHandler *AwsNLBHandler) ChangeListener(nlbIID irs.IID, listener irs.ListenerInfo) (irs.ListenerInfo, error) {
 	if nlbIID.SystemId == "" {
 		cblogger.Error("IID value is Null.")
 		return irs.ListenerInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "nlbIID.systemId value of the input parameter is empty.", nil)
 	}
 
-	//리스너의 ARN 값을 조회함.
+	// look up the listener ARN
 	listenerInfo, errListener := NLBHandler.ExtractListenerInfo(nlbIID)
 	if errListener != nil {
 		cblogger.Error(errListener.Error())
@@ -1247,24 +1072,15 @@ func (NLBHandler *AwsNLBHandler) ChangeListener(nlbIID irs.IID, listener irs.Lis
 	}
 
 	input := &elbv2.ModifyListenerInput{
-		/*
-			DefaultActions: []*elbv2.Action{
-				{
-					TargetGroupArn: aws.String(""),	//cb-spider는 타겟그룹 변경 기능이 없음.
-					Type:           aws.String("forward"),
-				},
-			},
-		*/
 		ListenerArn: aws.String(listenerInfo.CspID),
-		//Protocol: aws.String(nlbReqInfo.Listener.Protocol), // AWS NLB : TCP, TLS, UDP, or TCP_UDP
 	}
 
-	//리스너 프로토콜 변경
+	// change the protocol
 	if listener.Protocol != "" {
 		input.Protocol = aws.String(listener.Protocol)
 	}
 
-	//리스너 포트 변경
+	// change the port
 	if listener.Port != "" {
 		if n, err := strconv.ParseInt(listener.Port, 10, 64); err == nil {
 			input.SetPort(n)
@@ -1335,8 +1151,6 @@ func (NLBHandler *AwsNLBHandler) ChangeListener(nlbIID irs.IID, listener irs.Lis
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		callogger.Info(call.String(callLogInfo))
@@ -1347,17 +1161,7 @@ func (NLBHandler *AwsNLBHandler) ChangeListener(nlbIID irs.IID, listener irs.Lis
 	cblogger.Infof("Listener information modification completed")
 	cblogger.Debug(result)
 
-	//변경된 최종 리스너 정보를 리턴 함.
-	/*
-		listenerInfo, errListener = NLBHandler.ExtractListenerInfo(nlbIID)
-		if errListener != nil {
-			cblogger.Error(errListener.Error())
-			return irs.ListenerInfo{}, errListener
-		}
-		return listenerInfo, nil
-	*/
-
-	//ListenerInfo의 DNS 등의 정보 때문에 NLB 정보 조회후 리턴 함.
+	// return the NLB listener info, which also needs the NLB DNS name
 	nlbInfo, errNLBInfo := NLBHandler.GetNLB(nlbIID)
 	if errNLBInfo != nil {
 		cblogger.Error(errNLBInfo.Error())
@@ -1367,7 +1171,6 @@ func (NLBHandler *AwsNLBHandler) ChangeListener(nlbIID irs.IID, listener irs.Lis
 
 }
 
-// ------ Backend Control
 func (NLBHandler *AwsNLBHandler) ChangeVMGroupInfo(nlbIID irs.IID, vmGroup irs.VMGroupInfo) (irs.VMGroupInfo, error) {
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -1387,48 +1190,37 @@ func (NLBHandler *AwsNLBHandler) ChangeVMGroupInfo(nlbIID irs.IID, vmGroup irs.V
 	return irs.VMGroupInfo{}, awserr.New(CUSTOM_ERR_CODE_METHOD_NOT_ALLOWED, "Changing VMGroup information is not supported.", nil)
 }
 
-// @TODO : VM 추가 시 NLB에 등록되지 않은 서브넷의 경우 추가 및 검증 로직 필요
-// @TODO : 이미 등록된 AZ의 다른 서브넷을 사용하는 Instance 처리 필요
+// TODO: when adding VMs, handle subnets not yet registered with the NLB (add and validate)
+// TODO: handle instances that use another subnet of an AZ that is already registered
 func (NLBHandler *AwsNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (irs.VMGroupInfo, error) {
 	if nlbIID.NameId == "" || nlbIID.SystemId == "" {
 		cblogger.Error("IID value is null.")
 		return irs.VMGroupInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "nlbIID value of the input parameter is empty.", nil)
 	}
 
-	//TargetGroup ARN및 사용할 Port 정보를 조회하기 위해 VM그룹 정보를 조회 함.
+	// look up the VM group for the target group ARN and port
 	retTargetGroupInfo, errVMGroupInfo := NLBHandler.ExtractVMGroupInfo(nlbIID)
 	if errVMGroupInfo != nil {
 		cblogger.Error(errVMGroupInfo.Error())
 		return irs.VMGroupInfo{}, errVMGroupInfo
 	}
 
-	//NLB과 관련된 Target 그룹이 존재하지 않을 경우
+	// there is no target group for the NLB
 	if retTargetGroupInfo.VMGroup.Port == "" {
 		cblogger.Errorf("Cannot add the requested instances because there is no VM Group associated with the NLB [%s]", nlbIID.NameId)
 		return irs.VMGroupInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "VM Group does not exist to add the instance.", nil)
 	}
 
-	// Port 정보 추출
+	// extract the port
 	targetPort, _ := strconv.ParseInt(retTargetGroupInfo.VMGroup.Port, 10, 64)
 	iTagetPort := aws.Int64(targetPort)
 
 	input := &elbv2.RegisterTargetsInput{
 		TargetGroupArn: aws.String(retTargetGroupInfo.VMGroup.CspID),
-		/*
-			Targets: []*elbv2.TargetDescription{
-				{
-					//Id: aws.String("i-008778f60fd7ae3fa"),
-					//Port: aws.Int64(1234),
-					//Port: iTagetPort,
-				},
-			},
-		*/
 	}
 
-	// 추가할 VM 인스턴스 처리
-	//targetList := []elbv2.TargetDescription{}
+	// register the VMs
 	for _, curVM := range *vmIIDs {
-		//targetList = append(targetList, elbv2.TargetDescription{Id: aws.String(curVM.SystemId), Port: iTagetPort})
 		input.Targets = append(input.Targets, &elbv2.TargetDescription{Id: aws.String(curVM.SystemId), Port: iTagetPort})
 	}
 
@@ -1454,7 +1246,6 @@ func (NLBHandler *AwsNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (irs.
 	}
 	callLogStart := call.Start()
 
-	//input.Targets = &targetList
 	result, err := NLBHandler.Client.RegisterTargets(input)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	if err != nil {
@@ -1474,8 +1265,6 @@ func (NLBHandler *AwsNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (irs.
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return irs.VMGroupInfo{}, err
@@ -1485,7 +1274,7 @@ func (NLBHandler *AwsNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (irs.
 	cblogger.Infof("Instances added to VM group (%s) successfully", retTargetGroupInfo.VMGroup.CspID)
 	cblogger.Debug(result)
 
-	//최신 정보 전달을 위해 다시 호출함.
+	// reload to return the latest info
 	retTargetGroupInfo, errVMGroupInfo = NLBHandler.ExtractVMGroupInfo(nlbIID)
 	if errVMGroupInfo != nil {
 		cblogger.Error(errVMGroupInfo.Error())
@@ -1501,14 +1290,14 @@ func (NLBHandler *AwsNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (b
 		return false, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "nlbIID value of the input parameter is empty.", nil)
 	}
 
-	//TargetGroup ARN을 조회하기 위해 VM그룹 정보를 조회 함.
+	// look up the VM group for the target group ARN
 	retTargetGroupInfo, errVMGroupInfo := NLBHandler.ExtractVMGroupInfo(nlbIID)
 	if errVMGroupInfo != nil {
 		cblogger.Error(errVMGroupInfo.Error())
 		return false, errVMGroupInfo
 	}
 
-	//NLB과 관련된 Target 그룹이 존재하지 않을 경우
+	// there is no target group for the NLB
 	if retTargetGroupInfo.VMGroup.Port == "" {
 		cblogger.Errorf("Cannot remove the requested instances because there is no VM Group associated with the NLB [%s]", nlbIID.NameId)
 		return false, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "VM Group does not exist to remove the instance.", nil)
@@ -1516,16 +1305,9 @@ func (NLBHandler *AwsNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (b
 
 	input := &elbv2.DeregisterTargetsInput{
 		TargetGroupArn: aws.String(retTargetGroupInfo.VMGroup.CspID),
-		/*
-			Targets: []*elbv2.TargetDescription{
-				{
-					//Id: aws.String("i-008778f60fd7ae3fa"),
-				},
-			},
-		*/
 	}
 
-	// 삭제할 VM 인스턴스 처리
+	// deregister the VMs
 	for _, curVM := range *vmIIDs {
 		input.Targets = append(input.Targets, &elbv2.TargetDescription{Id: aws.String(curVM.SystemId)})
 	}
@@ -1561,7 +1343,6 @@ func (NLBHandler *AwsNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (b
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return false, err
@@ -1574,7 +1355,7 @@ func (NLBHandler *AwsNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (b
 	return true, nil
 }
 
-// ExtractVMGroupInfo에서 GetVMGroupHealthInfo를 호출하는 형태로 사용되면 발생할 무한 루프 방지를 위해 별도의 함수로 분리 함.
+// ExtractVMGroupHealthInfo is separate from GetVMGroupHealthInfo to avoid an infinite loop when ExtractVMGroupInfo calls it.
 // https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_TargetHealth.html
 func (NLBHandler *AwsNLBHandler) ExtractVMGroupHealthInfo(targetGroupArn string) (irs.HealthInfo, error) {
 	input := &elbv2.DescribeTargetHealthInput{
@@ -1595,8 +1376,6 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupHealthInfo(targetGroupArn string)
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return irs.HealthInfo{}, err
@@ -1619,19 +1398,10 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupHealthInfo(targetGroupArn string)
 		}
 		allVMs = append(allVMs, irs.IID{SystemId: *cur.Target.Id})
 
-		//상태별 결과 처리
-		//initial | healthy | unhealthy | unused | draining | unavailable
+		// handle by state: initial | healthy | unhealthy | unused | draining | unavailable
 		if strings.EqualFold(*cur.TargetHealth.State, "healthy") {
 			healthyVMs = append(healthyVMs, irs.IID{SystemId: *cur.Target.Id})
-			/*
-				} else if strings.EqualFold(*cur.TargetHealth.State, "unhealthy") {
-					unHealthyVMs = append(unHealthyVMs, irs.IID{SystemId: *cur.Target.Id})
-				} else if strings.EqualFold(*cur.TargetHealth.State, "initial") || strings.EqualFold(*cur.TargetHealth.State, "unused") || strings.EqualFold(*cur.TargetHealth.State, "draining") || strings.EqualFold(*cur.TargetHealth.State, "unavailable") {
-					cblogger.Infof("[%s] Instance는 [%s] 상태라서 Skip함.", *cur.Target.Id, *cur.TargetHealth.State)
-					continue
-			*/
-		} else { //다른 CSP에 맞추기 위해 healthy 외의 상태를 모두 unhealthy로 처리 함.
-			//cblogger.Errorf("미정의 VM Health 상태[%s]", cur.TargetHealth.State)
+		} else { // like other CSPs, every state other than healthy counts as unhealthy
 			unHealthyVMs = append(unHealthyVMs, irs.IID{SystemId: *cur.Target.Id})
 		}
 	}
@@ -1642,14 +1412,14 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupHealthInfo(targetGroupArn string)
 	return retHealthInfo, nil
 }
 
-// @TODO : 5가지의 상태(Healthy / Unhealthy / Unused / Initial / Draining)가 존재 하기 때문에 리턴 객체에 담을 Unhealthy의 범위 확정이 필요 함.
+// TODO: AWS has five states (healthy, unhealthy, unused, initial, draining); decide which of them count as unhealthy in the result
 func (NLBHandler *AwsNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.HealthInfo, error) {
 	if nlbIID.SystemId == "" {
 		cblogger.Error("IID value is Null.")
 		return irs.HealthInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "nlbIID.systemId value of the input parameter is empty.", nil)
 	}
 
-	//TargetGroup ARN을 조회하기 위해 VM그룹 정보를 조회 함.
+	// look up the VM group for the target group ARN
 	retTargetGroupInfo, errVMGroupInfo := NLBHandler.ExtractVMGroupInfo(nlbIID)
 	if errVMGroupInfo != nil {
 		cblogger.Error(errVMGroupInfo.Error())
@@ -1687,13 +1457,13 @@ func (NLBHandler *AwsNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthC
 		return irs.HealthCheckerInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "nlbIID.systemId value of the input parameter is empty.", nil)
 	}
 
-	//입력 파라메터 값을 검증 함.
+	// validate the input
 	errCheckValidaton := NLBHandler.CheckHealthCheckerValidation(healthChecker)
 	if errCheckValidaton != nil {
 		return irs.HealthCheckerInfo{}, errCheckValidaton
 	}
 
-	//TCP의 경우 인터벌은 생성 후 변경 불가
+	// the interval of a TCP target group cannot be changed after creation
 	if healthChecker.Interval > 0 {
 		if strings.EqualFold(healthChecker.Protocol, "TCP") {
 			cblogger.Errorf("===================> TCP protocol does not support interval value change")
@@ -1701,7 +1471,7 @@ func (NLBHandler *AwsNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthC
 		}
 	}
 
-	//TargetGroup ARN을 조회하기 위해 VM그룹 정보를 조회 함.
+	// look up the VM group for the target group ARN
 	retTargetGroupInfo, errVMGroupInfo := NLBHandler.ExtractVMGroupInfo(nlbIID)
 	if errVMGroupInfo != nil {
 		cblogger.Error(errVMGroupInfo.Error())
@@ -1709,12 +1479,10 @@ func (NLBHandler *AwsNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthC
 	}
 
 	input := &elbv2.ModifyTargetGroupInput{
-		//HealthCheckPort:     aws.String("443"),
-		//HealthCheckProtocol: aws.String("HTTPS"),
 		TargetGroupArn: aws.String(retTargetGroupInfo.VMGroup.CspID),
 	}
 
-	// NLB의 경우 프로토콜 변경 불가
+	// the protocol of an NLB cannot be changed
 	if healthChecker.Protocol != "" {
 		input.HealthCheckProtocol = aws.String(healthChecker.Protocol)
 	}
@@ -1723,25 +1491,22 @@ func (NLBHandler *AwsNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthC
 		input.HealthCheckPort = aws.String(healthChecker.Port)
 	}
 
-	//============
-	//헬스체크
-	//============
-	// 인터벌 설정
+	// health check interval
 	// Health check interval '60' not supported for target groups with the TCP protocol. Must be one of the following values '[10, 30]'.
 	if healthChecker.Interval > 0 {
 		input.HealthCheckIntervalSeconds = aws.Int64(int64(healthChecker.Interval))
 	}
 
-	// 타임아웃 설정 - TCP는 타임아웃 설정 기능 미지원. (HTTP는 설정 가능 하지만 NLB라서 TCP 외에는 셋팅 불가)
+	// timeout: custom timeouts are not supported for TCP (HTTP supports them, but an NLB is limited to TCP)
 	if healthChecker.Timeout > 0 {
 		input.HealthCheckTimeoutSeconds = aws.Int64(int64(healthChecker.Timeout))
 	}
 
-	// Threshold 설정
+	// threshold
 	if healthChecker.Threshold > 0 {
 		input.HealthyThresholdCount = aws.Int64(int64(healthChecker.Threshold))
 
-		//TCP는 HealthyThresholdCount와 UnhealthyThresholdCount 값을 동일하게 설정해야 함.
+		// TCP requires HealthyThresholdCount and UnhealthyThresholdCount to be equal
 		if strings.EqualFold(healthChecker.Protocol, "TCP") {
 			input.UnhealthyThresholdCount = aws.Int64(int64(healthChecker.Threshold))
 		}
@@ -1775,8 +1540,6 @@ func (NLBHandler *AwsNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthC
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return irs.HealthCheckerInfo{}, err
@@ -1786,13 +1549,11 @@ func (NLBHandler *AwsNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthC
 	cblogger.Info("Health information modification completed")
 	cblogger.Debug(result)
 
-	//최신 정보 조회
-	//최종 반영까지 시간이 걸리기 때문에 이전 정보를 수신할 확률이 높음.
+	// reload the latest info; it may still be stale because the change takes time to apply
 	retTargetGroupInfo, errVMGroupInfo = NLBHandler.ExtractVMGroupInfo(nlbIID)
 	if errVMGroupInfo != nil {
 		cblogger.Error(errVMGroupInfo.Error())
-		//return irs.HealthCheckerInfo{}, errVMGroupInfo
-		//정보 변경은 성공했기 때문에 굳이 정보 조회 실패의 경우 굳이 에러를 리턴하지 않음.
+		// the change succeeded, so a failed reload is not returned as an error
 	}
 
 	return retTargetGroupInfo.HealthChecker, nil
@@ -1807,10 +1568,6 @@ func (NLBHandler *AwsNLBHandler) ListIID() ([]*irs.IID, error) {
 
 	err := NLBHandler.Client.DescribeLoadBalancersPages(input, func(page *elbv2.DescribeLoadBalancersOutput, lastPage bool) bool {
 		for _, curNLB := range page.LoadBalancers {
-			// if !strings.EqualFold(*curNLB.Type, "network") {
-			// 	cblogger.Infof("%s Load balancer is not under management, so it is skipped - [%s]", *curNLB.Type, *curNLB.LoadBalancerName)
-			// 	continue
-			// }
 
 			iid := irs.IID{SystemId: *curNLB.LoadBalancerArn}
 			iidList = append(iidList, &iid)

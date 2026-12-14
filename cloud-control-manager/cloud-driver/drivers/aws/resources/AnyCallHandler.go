@@ -112,7 +112,6 @@ func createTags(anyCallHandler *AwsAnyCallHandler, callInfo irs.AnyCallInfo) (ir
 		} else if kv.Key == CreateTagsTag {
 			var kvTag irs.KeyValue
 			if err := json.Unmarshal([]byte(kv.Value), &kvTag); err != nil {
-				//return irs.AnyCallInfo{}, errors.New("AWS Driver: "+callInfo.FID+"'s argument(key=%s, value=%s) is invalid", kv.Key, kv.Value)
 				callInfo.OKeyValueList = append(callInfo.OKeyValueList, irs.KeyValue{"Result", "false"})
 				callInfo.OKeyValueList = append(callInfo.OKeyValueList, irs.KeyValue{"Reason", fmt.Sprintf("Input Argument(key=%s,value=%s) is invalid!(err=%v)", kv.Key, kv.Value, err)})
 				return callInfo, nil
@@ -218,7 +217,7 @@ func getRegionInfo(anyCallHandler *AwsAnyCallHandler, callInfo irs.AnyCallInfo) 
 	return callInfo, nil
 }
 
-// exmaples
+// examples
 func tmpEncryptAndEncode(i string) string {
 	// Implement to encrypt secure info
 	// ref) encryptKeyValueList() and decryptKeyValueList() in cloud-info-manager/credential-info-manager/CredentialInfoManager.go

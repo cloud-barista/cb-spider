@@ -20,7 +20,7 @@ type AwsFileSystemHandler struct {
 	Region     idrv.RegionInfo
 	Client     *efs.EFS
 	EC2Client  *ec2.EC2
-	TagHandler *AwsTagHandler // TagHandler add
+	TagHandler *AwsTagHandler
 }
 
 // GetMetaInfo returns metadata about the file system capabilities
@@ -1387,9 +1387,7 @@ func (fileSystemHandler *AwsFileSystemHandler) setDefaultLifecyclePolicy(fileSys
 		{
 			TransitionToIA: aws.String("AFTER_30_DAYS"), // 30 days after last access
 		},
-		// {
-		// 	TransitionToArchive: aws.String("AFTER_90_DAYS"), // 90 days after last access (Archive) - Support in aws v2 version
-		// },
+		// TODO: add TransitionToArchive (AFTER_90_DAYS) once this driver uses aws-sdk-go v2
 	}
 
 	input := &efs.PutLifecycleConfigurationInput{

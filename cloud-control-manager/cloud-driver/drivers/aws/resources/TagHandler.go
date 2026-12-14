@@ -12,16 +12,11 @@
 package resources
 
 import (
-	//"errors"
-	//"reflect"
-	//"strconv"
-
 	"errors"
 	"fmt"
 
 	"github.com/aws/aws-sdk-go/aws"
 
-	//"github.com/aws/aws-sdk-go/aws/awserr"
 	"github.com/aws/aws-sdk-go/service/ec2"
 	"github.com/aws/aws-sdk-go/service/efs"
 	"github.com/aws/aws-sdk-go/service/eks"
@@ -68,10 +63,9 @@ var awsResourceTypeToRSTypeMap = map[string]irs.RSType{
 	"instance":              irs.VM,
 	"network-load-balancer": irs.NLB,
 	"volume":                irs.DISK,
-	//"image":                 irs.MYIMAGE,
-	"cluster":     irs.CLUSTER,
-	"nodegroup":   irs.NODEGROUP,
-	"file-system": irs.FILESYSTEM,
+	"cluster":               irs.CLUSTER,
+	"nodegroup":             irs.NODEGROUP,
+	"file-system":           irs.FILESYSTEM,
 }
 
 func (tagHandler *AwsTagHandler) AddTag(resType irs.RSType, resIID irs.IID, tag irs.KeyValue) (irs.KeyValue, error) {
@@ -738,7 +732,6 @@ func (tagHandler *AwsTagHandler) GetRealResourceId(resType irs.RSType, resIID ir
 	}
 
 	result, err := tagHandler.Client.DescribeKeyPairs(input)
-	// spew.Dump(result)
 	if err != nil {
 		cblogger.Error(err)
 		return resIID
@@ -845,18 +838,6 @@ func (tagHandler *AwsTagHandler) ExtractTagKeyValue(tagInfos []*irs.TagInfo, key
 	var matchingTagInfos []*irs.TagInfo
 	cblogger.Debugf("tagInfos count : [%d] / keyword : [%s]", len(tagInfos), keyword)
 
-	/*
-		// All tags
-		for _, tagInfo := range tagInfos {
-			for _, kv := range tagInfo.TagList {
-				if kv.Key == keyword || kv.Value == keyword {
-					matchingTagInfos = append(matchingTagInfos, tagInfo)
-					break //  If any match, add that tagInfo and move on to the next tagInfo
-				}
-			}
-		}
-	*/
-
 	// The DescribeTags() API used by FindTag() only includes matching Keys, so we modified it with the same logic.
 	for _, tagInfo := range tagInfos {
 		var filteredTagList []irs.KeyValue
@@ -898,7 +879,6 @@ func (tagHandler *AwsTagHandler) FindTag(resType irs.RSType, keyword string) ([]
 				return tagHandler.GetAllNLBTags()
 			} else {
 				nlbTaginfos, _ := tagHandler.GetAllNLBTags()
-				//spew.Dump(nlbTaginfos)
 				return tagHandler.ExtractTagKeyValue(nlbTaginfos, keyword), nil
 			}
 		} else if resType == irs.CLUSTER {
@@ -907,7 +887,6 @@ func (tagHandler *AwsTagHandler) FindTag(resType irs.RSType, keyword string) ([]
 				return tagHandler.GetAllClusterTags()
 			} else {
 				k8sTaginfos, _ := tagHandler.GetAllClusterTags()
-				//spew.Dump(k8sTaginfos)
 				return tagHandler.ExtractTagKeyValue(k8sTaginfos, keyword), nil
 			}
 		} else if resType == irs.FILESYSTEM {
@@ -916,7 +895,6 @@ func (tagHandler *AwsTagHandler) FindTag(resType irs.RSType, keyword string) ([]
 				return tagHandler.GetAllEFSTags()
 			} else {
 				efsTaginfos, _ := tagHandler.GetAllEFSTags()
-				//spew.Dump(efsTaginfos)
 				return tagHandler.ExtractTagKeyValue(efsTaginfos, keyword), nil
 			}
 		} else if resType == irs.RDBMS {
@@ -1034,7 +1012,6 @@ func (tagHandler *AwsTagHandler) FindTag(resType irs.RSType, keyword string) ([]
 		processTags(result)
 	}
 
-	//var tagInfos []*irs.TagInfo
 	for _, tagInfo := range tagInfoMap {
 		tagInfos = append(tagInfos, tagInfo)
 	}
