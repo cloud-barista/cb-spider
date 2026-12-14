@@ -9,7 +9,7 @@
 // by zephy@mz.co.kr, 2019.09.
 // by devunet@mz.co.kr, 2020.04.
 
-// VPC & Subnet 처리 (AlibabaCloud's Subnet --> VSwitch 임)
+// VPC & Subnet handling (an Alibaba Subnet is a VSwitch)
 package resources
 
 import (
@@ -55,7 +55,7 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	request.VpcName = vpcReqInfo.IId.NameId
 	request.CidrBlock = vpcReqInfo.IPv4_CIDR
 
-	// tag 받아서 배열로 추가
+	// add the tags as an array
 
 	if vpcReqInfo.TagList != nil && len(vpcReqInfo.TagList) > 0 {
 
@@ -86,7 +86,6 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	response, err := VPCHandler.Client.CreateVpc(request)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	cblogger.Info(response)
-	//cblogger.Debug(response)
 	if err != nil {
 		callLogInfo.ErrorMSG = err.Error()
 		callogger.Info(call.String(callLogInfo))
@@ -95,7 +94,7 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	//VPC를 생성하면 Pending 상태라서 Subnet을 추가할 수 없기 때문에 Available로 바뀔 때까지 대기함.
+	// A new VPC is Pending and no Subnet can be added, so wait until it is Available
 	err = VPCHandler.WaitForRun(response.VpcId)
 	if err != nil {
 		cblogger.Error(err)
@@ -103,7 +102,7 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	}
 
 	//==========================
-	// Subnet 생성
+	// Create the Subnets
 	//==========================
 	cblogger.Info("Subnet creation started")
 	//var resSubnetList []irs.SubnetInfo
@@ -117,52 +116,32 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 		}
 	}
 
-	//생성된 Subnet을 포함한 VPC의 최신 정보를 조회함.
+	// Get the latest VPC info including the created Subnets
 	retVpcInfo, errVpc := VPCHandler.GetVPC(irs.IID{SystemId: response.VpcId})
 	if errVpc != nil {
 		cblogger.Error(errVpc)
 		return irs.VPCInfo{}, errVpc
 	}
-	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // NameId는 요청 받은 값으로 리턴해야 함.
+	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // NameId must be returned as requested
 
-	// if vpcReqInfo.TagList != nil && len(vpcReqInfo.TagList) > 0 {
-	// 	//tagHandler.Client, tagHandler.Region, resType, resIID, key
-	// 	for _, vpcTag := range vpcReqInfo.TagList {
-	// 		response, err := AddVpcTags(VPCHandler.Client, VPCHandler.Region, irs.RSType("VPC"), retVpcInfo.IId, vpcTag)
-	// 		cblogger.Info("AddVpcTage", response)
-	// 		if err != nil {
-	// 			cblogger.Error(errVpc)
-	// 		}
-	// 		cblogger.Debug("vpc add tag response ", response)
-	// 	}
-	// }
 	return retVpcInfo, nil
 }
 
 func (VPCHandler *AlibabaVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.SubnetInfo) (irs.SubnetInfo, error) {
 	cblogger.Debug(reqSubnetInfo)
 
-	/*
-		vpcInfo, errVpcInfo := VPCHandler.GetSubnet(reqSubnetInfo.IId.SystemId)
-		if errVpcInfo == nil {
-			cblogger.Errorf("이미 [%S] Subnet이 존재하기 때문에 생성하지 않고 기존 정보와 함께 에러를 리턴함.", reqSubnetInfo.IId.SystemId)
-			cblogger.Info(vpcInfo)
-			return vpcInfo, errors.New("InvalidVNetwork.Duplicate: The Subnet '" + reqSubnetInfo.IId.SystemId + "' already exists.")
-		}
-	*/
-
 	zoneId := VPCHandler.Region.Zone
 	if reqSubnetInfo.Zone != "" {
 		zoneId = reqSubnetInfo.Zone
 	}
-	//서브넷 생성
+	// Create the subnet
 	request := vpc.CreateCreateVSwitchRequest()
 	request.Scheme = "https"
 	request.VpcId = vpcId
 	request.CidrBlock = reqSubnetInfo.IPv4_CIDR
 	request.VSwitchName = reqSubnetInfo.IId.NameId
 	request.ZoneId = zoneId
-	// 0717 tag 추가
+	// add tags
 
 	if reqSubnetInfo.TagList != nil && len(reqSubnetInfo.TagList) > 0 {
 
@@ -213,7 +192,6 @@ func (VPCHandler *AlibabaVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo ir
 	}
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	callogger.Info(call.String(callLogInfo))
-	//cblogger.Debug(response)
 
 	//subnetInfo, errSunetInfo := VPCHandler.GetSubnet(response.VSwitchId)
 	subnetInfo, errSunetInfo := GetSubnet(VPCHandler.Client, response.VSwitchId, zoneId)
@@ -283,7 +261,7 @@ func (VPCHandler *AlibabaVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	return vpcInfoList, nil
 }
 
-// VPC 정보를 추출함
+// Extract the VPC info
 func ExtractVpcDescribeInfo(vpcInfo *vpc.Vpc) irs.VPCInfo {
 	aliVpcInfo := irs.VPCInfo{
 		IId:       irs.IID{NameId: vpcInfo.VpcName, SystemId: vpcInfo.VpcId},
@@ -300,15 +278,7 @@ func ExtractVpcDescribeInfo(vpcInfo *vpc.Vpc) irs.VPCInfo {
 	}
 	aliVpcInfo.TagList = tagList
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	aliVpcInfo.KeyValueList = irs.StructToKeyValueList(vpcInfo)
-	// keyValueList := []irs.KeyValue{
-	// 	{Key: "IsDefault", Value: strconv.FormatBool(vpcInfo.IsDefault)},
-	// 	{Key: "Status", Value: vpcInfo.Status},
-	// 	{Key: "VRouterId", Value: vpcInfo.VRouterId},
-	// 	{Key: "RegionId", Value: vpcInfo.RegionId},
-	// }
-	// aliVpcInfo.KeyValueList = keyValueList
 
 	return aliVpcInfo
 }
@@ -494,15 +464,12 @@ func (VPCHandler *AlibabaVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 	}
 
 	vpcInfo := ExtractVpcDescribeInfo(&result.Vpcs.Vpc[0])
-	//cblogger.Debug(vpcInfo)
 
 	//==========================
-	// VPC의 서브넷들 처리
+	// Handle the Subnets of the VPC
 	//==========================
 	var subnetInfoList []irs.SubnetInfo
 	for _, curSubnet := range result.Vpcs.Vpc[0].VSwitchIds.VSwitchId {
-		//cblogger.Infof("\n\n\n\n")
-		//cblogger.Infof("---------------------------------------------------------------------")
 		cblogger.Infof("[%s] VSwitch Information retrieval", curSubnet)
 		// subnetInfo, errSubnet := VPCHandler.GetSubnet(curSubnet)
 		subnetInfo, errSubnet := GetSubnet(VPCHandler.Client, curSubnet, VPCHandler.Region.Zone)
@@ -517,22 +484,18 @@ func (VPCHandler *AlibabaVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 			cblogger.Error(errSubnet)
 			return irs.VPCInfo{}, errSubnet
 		}
-		//cblogger.Infof("    =====> [%s] 조회 결과", curSubnet)
-		//cblogger.Debug(subnetInfo)
 		subnetInfoList = append(subnetInfoList, subnetInfo)
 	}
-	//cblogger.Info("===========> 서브넷 목록")
-	//cblogger.Debug(subnetInfoList)
 
 	vpcInfo.SubnetInfoList = subnetInfoList
 	return vpcInfo, nil
 }
 
-//@TODO : 라우트 삭제 로직이 없어서 VPC가 삭제 안되는 현상이 있어서 라우트 정보를 조회해서 삭제하려다 서브넷 삭제 후 특정 시간 이후에 Route가 자동으로 삭제되기 때문에 임시로 4초 대기 후 VPC를 삭제하도록 로직을 변경함.
-//@TODO : VPCHandler로 생성하지 않은 VPC의 경우 다른 서비스가 있을 수 있기 때문에 관련 서비스들을 조회후 삭제하는 로직이 필요할 수 있음.
+//@TODO : there is no route deletion logic and the VPC cannot be deleted; Routes are removed automatically some time after the Subnets, so the logic waits a few seconds before deleting the VPC
+//@TODO : a VPC not created by VPCHandler may have other services, so they may need to be looked up and deleted first
 /*
-  - 삭제 오류
-	자동 할당된 Route가 남아있어서 삭제가 안되는 듯.
+  - Delete error
+	The automatically assigned Route seems to remain, so the VPC cannot be deleted.
 	ErrorCode: Forbbiden
 	Recommend:
 	RequestId: 8871BF19-330B-4F00-93ED-D886F2CE066F
@@ -541,7 +504,7 @@ func (VPCHandler *AlibabaVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 func (VPCHandler *AlibabaVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	cblogger.Infof("Delete VPC : [%s]", vpcIID.SystemId)
 
-	//Subnet 등으 연계된 인프라 제거를 위해 VPC 정보를 조회함.
+	// Get the VPC info to remove linked infra such as Subnets
 	vpcInfo, errVpcInfo := VPCHandler.GetVPC(vpcIID)
 	if errVpcInfo != nil {
 		return false, errVpcInfo
@@ -554,7 +517,7 @@ func (VPCHandler *AlibabaVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	}
 
 	//=================
-	// Subnet삭제
+	// Delete the Subnets
 	//=================
 	for _, curSubnet := range vpcInfo.SubnetInfoList {
 		cblogger.Infof("[%s] VSwitch deletion processing", curSubnet.IId.SystemId)
@@ -564,14 +527,11 @@ func (VPCHandler *AlibabaVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		}
 	}
 
-	//=====================
-	// 라우트를 제거해야 삭제 가능 함.
-	//=================
-	//특정 시간 이후 자동 삭제되니 라우트 삭제 대신 3초 대기후 시도해 봄.
+	// Routes must be removed before deletion
+	// Routes are removed automatically after a while, so wait 3 seconds instead of deleting them
 	time.Sleep(time.Second * 3)
 
 	cblogger.Infof("[%s] Deleting VPC.", vpcInfo.IId.SystemId)
-	//cblogger.Info("VPC 제거를 위해 생성된 IGW / Route들 제거 시작")
 
 	request := vpc.CreateDeleteVpcRequest()
 	request.Scheme = "https"
@@ -655,7 +615,7 @@ func (VPCHandler *AlibabaVPCHandler) DeleteSubnet(subnetIID irs.IID) (bool, erro
 	return true, nil
 }
 
-// Subnet(VSwitch) 정보를 추출함
+// Extract the Subnet (VSwitch) info
 func ExtractSubnetDescribeInfo(subnetInfo vpc.VSwitch) irs.SubnetInfo {
 	vNetworkInfo := irs.SubnetInfo{
 		IId:       irs.IID{NameId: subnetInfo.VSwitchName, SystemId: subnetInfo.VSwitchId},
@@ -663,7 +623,7 @@ func ExtractSubnetDescribeInfo(subnetInfo vpc.VSwitch) irs.SubnetInfo {
 		Zone:      subnetInfo.ZoneId,
 	}
 	/////
-	// 0717 tag 추출
+	// extract tags
 
 	tagList := []irs.KeyValue{}
 	for _, aliTag := range subnetInfo.Tags.Tag {
@@ -676,14 +636,7 @@ func ExtractSubnetDescribeInfo(subnetInfo vpc.VSwitch) irs.SubnetInfo {
 	vNetworkInfo.TagList = tagList
 
 	/////
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	vNetworkInfo.KeyValueList = irs.StructToKeyValueList(subnetInfo)
-	// keyValueList := []irs.KeyValue{
-	// 	{Key: "Status", Value: subnetInfo.Status},
-	// 	{Key: "IsDefault", Value: strconv.FormatBool(subnetInfo.IsDefault)},
-	// 	{Key: "ZoneId", Value: subnetInfo.ZoneId},
-	// }
-	// vNetworkInfo.KeyValueList = keyValueList
 
 	return vNetworkInfo
 }
@@ -714,7 +667,7 @@ func (VPCHandler *AlibabaVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.Su
 	callogger.Info(call.String(callLogInfo))
 	cblogger.Info(resSubnet)
 
-	//#330이슈 처리
+	// Handle issue #330
 	vpcInfo, errVpcInfo := VPCHandler.GetVPC(vpcIID)
 	if errVpcInfo != nil {
 		cblogger.Error(errVpcInfo)
@@ -727,9 +680,8 @@ func (VPCHandler *AlibabaVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.Su
 		cblogger.Debugf("%d - [%s] Subnet processing started", posSubnet, curSubnetInfo.IId.SystemId)
 		if resSubnet.IId.SystemId == curSubnetInfo.IId.SystemId {
 			cblogger.Infof("Discovered additional requested [%s] Subnet. - SystemID:[%s]", subnetInfo.IId.NameId, curSubnetInfo.IId.SystemId)
-			//for ~ range는 포인터가 아니라서 값 수정이 안됨. for loop으로 직접 서브넷을 체크하거나 vpcInfo의 배열의 값을 수정해야 함.
+			// range yields copies, so values cannot be changed through it; check with an index loop or modify the vpcInfo array
 			cblogger.Infof("Index position: %d", posSubnet)
-			//vpcInfo.SubnetInfoList[posSubnet].IId.NameId = "테스트~"
 			vpcInfo.SubnetInfoList[posSubnet].IId.NameId = subnetInfo.IId.NameId
 			findSubnet = true
 			break
@@ -782,7 +734,6 @@ func (VPCHandler *AlibabaVPCHandler) ListIID() ([]*irs.IID, error) {
 		result, err := VPCHandler.Client.DescribeVpcs(request)
 		callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 		cblogger.Debug(result)
-		//cblogger.Debug(result)
 		if err != nil {
 			callLogInfo.ErrorMSG = err.Error()
 			callogger.Info(call.String(callLogInfo))

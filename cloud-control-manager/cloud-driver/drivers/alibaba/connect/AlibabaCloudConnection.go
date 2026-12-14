@@ -77,7 +77,6 @@ func (cloudConn *AlibabaCloudConnection) CreateFileSystemHandler() (irs.FileSyst
 }
 
 func (cloudConn *AlibabaCloudConnection) CreateRegionZoneHandler() (irs.RegionZoneHandler, error) {
-	//regionZoneHandler := alirs.AlibabaRegionZoneHandler{Region: cloudConn.Region, Client: cloudConn.RegionZoneClient}
 	regionZoneHandler := alirs.AlibabaRegionZoneHandler{Region: cloudConn.Region, Client: cloudConn.RegionZoneClient}
 	return &regionZoneHandler, nil
 }
@@ -116,7 +115,6 @@ func (cloudConn *AlibabaCloudConnection) CreateKeyPairHandler() (irs.KeyPairHand
 /*
 func (cloudConn *AlibabaCloudConnection) CreateVNicHandler() (irs.VNicHandler, error) {
 	cblogger.Info("Alibaba Cloud Driver: called CreateVNicHandler()!")
-	//vNicHandler := alirs.AlibabaVNicHandler{cloudConn.Region, cloudConn.VNicClient, cloudConn.SubnetClient}
 	vNicHandler := alirs.AlibabaVNicHandler{cloudConn.Region, cloudConn.VNicClient}
 	return &vNicHandler, nil
 }
@@ -189,7 +187,6 @@ func (cloudConn *AlibabaCloudConnection) CreateAnyCallHandler() (irs.AnyCallHand
 }
 
 func (cloudConn *AlibabaCloudConnection) CreatePriceInfoHandler() (irs.PriceInfoHandler, error) {
-	// priceInfoHandler := alirs.AlibabaPriceInfoHandler{Region: cloudConn.Region, Client: cloudConn.VMClient, BssClient: cloudConn.BssClient}
 	priceInfoHandler := alirs.AlibabaPriceInfoHandler{BssClient: cloudConn.BssClient, EcsClient: cloudConn.VmSpecClient}
 	return &priceInfoHandler, nil
 }

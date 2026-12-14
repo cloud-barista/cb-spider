@@ -36,10 +36,9 @@ const (
 
 func (securityHandler *AlibabaSecurityHandler) CreateSecurity(securityReqInfo irs.SecurityReqInfo) (irs.SecurityInfo, error) {
 	cblogger.Infof("securityReqInfo : ", securityReqInfo)
-	//cblogger.Debug(securityReqInfo)
 
 	//=======================================
-	// 보안 그룹 생성
+	// Create the security group
 	//=======================================
 	request := ecs.CreateCreateSecurityGroupRequest()
 	request.Scheme = "https"
@@ -95,10 +94,9 @@ func (securityHandler *AlibabaSecurityHandler) CreateSecurity(securityReqInfo ir
 	}
 	callogger.Info(call.String(callLogInfo))
 	cblogger.Infof("[%s] Security group creation complete: SecurityGroupId:[%s]", securityReqInfo.IId.NameId, createRes.SecurityGroupId)
-	//cblogger.Debug(createRes)
 
 	//=======================================
-	// 보안 정책 추가
+	// Add the security rules
 	//=======================================
 	defaultRuleRequest := ecs.CreateAuthorizeSecurityGroupEgressRequest()
 	defaultRuleRequest.Scheme = "https"
@@ -121,37 +119,16 @@ func (securityHandler *AlibabaSecurityHandler) CreateSecurity(securityReqInfo ir
 	cblogger.Infof("Processing inbound/outbound security policies for security group [%s]", defaultRuleRequest.SecurityGroupId)
 	return securityHandler.AddRules(irs.IID{SystemId: createRes.SecurityGroupId}, securityReqInfo.SecurityRules)
 
-	//createRuleRes, errRule := securityHandler.AuthorizeSecurityRules(createRes.SecurityGroupId, securityReqInfo.VpcIID.SystemId, securityReqInfo.SecurityRules)
-	//createRuleRes, errRule := securityHandler.AuthorizeSecurityRules(createRes.SecurityGroupId, securityReqInfo.SecurityRules)
-	//if errRule != nil {
-	//	cblogger.Errorf("Unable to create security group rule %q, %v", securityReqInfo.IId.NameId, err)
-	//	return irs.SecurityInfo{}, errRule
-	//} else {
-	//	cblogger.Info("Successfully set security group AuthorizeSecurityRules")
-	//}
-	//
-	//cblogger.Debug("AuthorizeSecurityRules Result")
-	//// cblogger.Debug(createRuleRes)
-	//cblogger.Debug(createRuleRes)
-	//
-	//securityInfo, _ := securityHandler.GetSecurity(irs.IID{SystemId: createRes.SecurityGroupId})
-	////securityInfo.IId.NameId = securityReqInfo.IId.NameId
-	//return securityInfo, nil
 }
 
-// SecurityGroup에 Rule 추가
-// 공통 함수명은 AddRules 이나 실제 Alibaba는 AuthorizeSecurityRules
-// SecurityGroup 생성시에도 호출
-// 저장 후 rule 목록 조회하여 return
-//   - vpcId deprecated
-//   - function name 변경 : AuthorizeSecurityRules to AddRules
-//
-// func (securityHandler *AlibabaSecurityHandler) AuthorizeSecurityRules(securityGroupId string, vpcId string, securityRuleInfos *[]irs.SecurityRuleInfo) (*[]irs.SecurityRuleInfo, error) {
+// AddRules adds rules to the SecurityGroup
+// The common name is AddRules; Alibaba actually calls AuthorizeSecurityRules
+// Also called when creating a SecurityGroup
+// Returns the rule list queried after saving
 // func (securityHandler *AlibabaSecurityHandler) AuthorizeSecurityRules(securityGroupId string, securityRuleInfos *[]irs.SecurityRuleInfo) (*[]irs.SecurityRuleInfo, error) {
 func (securityHandler *AlibabaSecurityHandler) AddRules(securityIID irs.IID, reqSecurityRules *[]irs.SecurityRuleInfo) (irs.SecurityInfo, error) {
 	securityGroupId := securityIID.SystemId
 	cblogger.Infof("securityGroupId : [%s]  / securityRuleInfos : [%v]", securityGroupId, reqSecurityRules)
-	//cblogger.Info("AuthorizeSecurityRules ", securityRuleInfos)
 	cblogger.Debug(reqSecurityRules)
 
 	if len(*reqSecurityRules) < 1 {
@@ -222,8 +199,8 @@ func (securityHandler *AlibabaSecurityHandler) AddRules(securityIID irs.IID, req
 	return securityInfo, nil
 }
 
-// SecurityGroup의 Rule 제거
-// 공통 함수명은 RemoveRules 이나 실제 Alibaba는 RevokeSecurityRules
+// RemoveRules removes rules from the SecurityGroup
+// The common name is RemoveRules; Alibaba actually calls RevokeSecurityRules
 
 // If the security group rule to be deleted does not exist, the RevokeSecurityGroup operation succeeds but no rule is deleted.
 // func (securityHandler *AlibabaSecurityHandler) RevokeSecurityRules(securityGroupId string, securityRuleInfos *[]irs.SecurityRuleInfo) (*[]irs.SecurityRuleInfo, error) {
@@ -258,36 +235,20 @@ func (securityHandler *AlibabaSecurityHandler) RemoveRules(securityIID irs.IID, 
 	// "toPort": "string"
 	for _, curRule := range *reqSecurityRules {
 		if strings.EqualFold(curRule.Direction, "inbound") {
-			// 3가지 case중 1번 사용.
+			// Use case 1 of the 3 cases.
 			// SourceGroupId : The ID of the source security group
 			// - At least one of SourceGroupId and SourceCidrIp must be specified.
 			//   .If SourceGroupId is specified but SourceCidrIp is not, the NicType parameter can be set only to intranet.
-			//     -> securityRuleInfo 에는 nicType, policy 가 들어있지 않음.
+			//     -> securityRuleInfo has no nicType or policy
 			//   .If both SourceGroupId and SourceCidrIp are specified, SourceCidrIp takes precedence.
 			//nicType := "intranet"
 
 			request := ecs.CreateRevokeSecurityGroupRequest()
-			// case 1. 특정 CIDR block 의 인바운드 Rule 삭제 : IpProtocol, PortRange, SourcePortRange (optional), NicType, Policy, DestCidrIp (optional), and SourceCidrIp
+			// case 1. Delete the inbound Rule of a CIDR block: IpProtocol, PortRange, SourcePortRange (optional), NicType, Policy, DestCidrIp (optional), and SourceCidrIp
 			request.IpProtocol = curRule.IPProtocol
 			request.PortRange = curRule.FromPort + "/" + curRule.ToPort
 			request.SecurityGroupId = securityGroupId
 			request.SourceCidrIp = curRule.CIDR
-
-			//// case 2. 특정 securityGroup의 인바운드 Rule 삭제 : IpProtocol, PortRange, SourcePortRange (optional), NicType, Policy, DestCidrIp (optional), and SourceCidrIp
-			//request.SecurityGroupId = securityGroupId
-			////request.SourceGroupId = SourceGroupId
-			//request.IpProtocol = curRule.IPProtocol
-			//request.PortRange = curRule.FromPort + "/" + curRule.ToPort
-			////request.NicType = nicType
-			////request.Policy =
-			//
-			//// case 3. 접두사(prefix)목록과 연결 된 인바운드 Rule 삭제 : IpProtocol, PortRange, SourcePortRange (optional), NicType, Policy, DestCidrIp (optional), and SourceCidrIp
-			//request.SecurityGroupId = securityGroupId
-			////request.SourcePrefixListId =
-			//request.IpProtocol = curRule.IPProtocol
-			//request.PortRange = curRule.FromPort + "/" + curRule.ToPort
-			////request.NicType = nicType
-			////request.Policy =
 
 			cblogger.Infof("[%s] [%s] inbound rule Request", request.IpProtocol, request.PortRange)
 			cblogger.Debug(request)
@@ -435,7 +396,6 @@ func (securityHandler *AlibabaSecurityHandler) GetSecurity(securityIID irs.IID) 
 }
 
 func (securityHandler *AlibabaSecurityHandler) ExtractSecurityInfo(securityGroupResult *ecs.SecurityGroup) (irs.SecurityInfo, error) {
-	//securityRules := ExtractIpPermissions(securityGroupResult.SecurityGroups.SecurityGroup)
 	var securityRuleInfos []irs.SecurityRuleInfo
 
 	securityRuleInfos, errRuleInfos := securityHandler.ExtractSecurityRuleInfo(securityGroupResult.SecurityGroupId)
@@ -450,11 +410,6 @@ func (securityHandler *AlibabaSecurityHandler) ExtractSecurityInfo(securityGroup
 		//SecurityRules: &securityRules,
 		VpcIID:        irs.IID{SystemId: securityGroupResult.VpcId},
 		SecurityRules: &securityRuleInfos,
-
-		// KeyValueList: []irs.KeyValue{
-		// 	{Key: "SecurityGroupName", Value: securityGroupResult.SecurityGroupName},
-		// 	{Key: "CreationTime", Value: securityGroupResult.CreationTime},
-		// },
 	}
 	if securityGroupResult.Tags.Tag != nil {
 		var tagList []irs.KeyValue
@@ -470,7 +425,7 @@ func (securityHandler *AlibabaSecurityHandler) ExtractSecurityInfo(securityGroup
 	return securityInfo, nil
 }
 
-// 보안 그룹의 InBound / OutBound 정보를 조회함.
+// Get the InBound / OutBound info of the security group
 func (securityHandler *AlibabaSecurityHandler) ExtractSecurityRuleInfo(securityGroupId string) ([]irs.SecurityRuleInfo, error) {
 	var securityRuleInfos []irs.SecurityRuleInfo
 
@@ -552,8 +507,8 @@ func (securityHandler *AlibabaSecurityHandler) DeleteSecurity(securityIID irs.II
 	return true, nil
 }
 
-// 동일한 rule이 있는지 체크
-// RuleAction이 Add면 중복인 rule 리턴, Remove면 없는 rule 리턴
+// Check whether the same rule exists
+// With RuleAction Add, returns the duplicate rule; with Remove, returns the missing rule
 func sameRulesCheck(presentSecurityRules *[]irs.SecurityRuleInfo, reqSecurityRules *[]irs.SecurityRuleInfo, action RuleAction) *[]irs.SecurityRuleInfo {
 	var checkResult []irs.SecurityRuleInfo
 	cblogger.Infof("presentSecurityRules: [%v] / reqSecurityRules: [%v]", presentSecurityRules, reqSecurityRules)
@@ -602,7 +557,7 @@ func sameRulesCheck(presentSecurityRules *[]irs.SecurityRuleInfo, reqSecurityRul
 			break
 		}
 
-		// Remove일때는 못 찾아야 append
+		// On Remove, append only when the rule is not found
 		if action == Remove && !hasFound {
 			checkResult = append(checkResult, reqRule)
 		}

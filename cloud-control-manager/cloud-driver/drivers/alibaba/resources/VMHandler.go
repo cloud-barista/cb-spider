@@ -33,8 +33,8 @@ type AlibabaVMHandler struct {
 	VpcClient *vpc.Client
 }
 
-// 주어진 이미지 id에 대한 이미지 사이즈 조회
-// -1 : 정보 조회 실패
+// Get the size of the given image
+// -1 if the lookup fails
 // deprecated
 func (vmHandler *AlibabaVMHandler) GetImageSize(ImageSystemId string) (int64, error) {
 	cblogger.Debugf("ImageID : [%s]", ImageSystemId)
@@ -43,7 +43,7 @@ func (vmHandler *AlibabaVMHandler) GetImageSize(ImageSystemId string) (int64, er
 	imageRequest.Scheme = "https"
 
 	imageRequest.ImageId = ImageSystemId
-	imageRequest.ShowExpired = requests.NewBoolean(true) //default는 false, false일 때는 최신 이미지 정보만 조회됨, true일 때는 오래된 이미지도 조회
+	imageRequest.ShowExpired = requests.NewBoolean(true) // default false returns only the latest images; true includes expired ones
 
 	response, err := vmHandler.Client.DescribeImages(imageRequest)
 	if err != nil {
@@ -62,12 +62,12 @@ func (vmHandler *AlibabaVMHandler) GetImageSize(ImageSystemId string) (int64, er
 	}
 }
 
-// 참고 : VM 생성 시 인증 방식은 KeyPair 또는 ID&PWD 방식이 가능하지만 계정은 모두 root  - 비번 조회 기능은 없음
+// Note: VM creation supports KeyPair or ID&PWD authentication, always with the root account; the password cannot be retrieved
 //
-//	비밀번호는 8-30자로서 대문자, 소문자, 숫자 및/또는 특수 문자가 포함되어야 합니다.
+//	The password must be 8-30 characters and include upper case, lower case, digits and/or special characters.
 //
-// @TODO : root 계정의 비번만 설정 가능한 데 다른 계정이 요청되었을 경우 예외 처리할 것인지.. 아니면 비번을 설정할 것인지 확인 필요.
-// @TODO : PublicIp 요금제 방식과 대역폭 설정 방법 논의 필요
+// @TODO : only the root password can be set; decide whether to reject other accounts or set the password anyway
+// @TODO : decide the PublicIp charging method and bandwidth setting
 func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, error) {
 	cblogger.Debug(vmReqInfo)
 	zoneId := vmHandler.Region.Zone
@@ -93,55 +93,7 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		cblogger.Error("Connection information does not contain Zone information.")
 		return irs.VMInfo{}, errors.New("Connection Connection information does not contain Zone information.")
 	}
-	//cblogger.Debug(vmReqInfo)
 
-	/* 2021-10-26 이슈 #480에 의해 제거
-	// 2021-04-28 cbuser 추가에 따른 Local KeyPair만 VM 생성 가능하도록 강제
-	//=============================
-	// KeyPair의 PublicKey 정보 처리
-	//=============================
-	cblogger.Infof("[%s] KeyPair 조회 시작", vmReqInfo.KeyPair
-	keypairHandler := AlibabaKeyPairHandler{
-		//CredentialInfo:
-		Region: vmHandler.Region,
-		Client: vmHandler.Client,
-	}
-	cblogger.Info(keypairHandler)
-	keyPairInfo, errKeyPair := keypairHandler.GetKey(vmReqInfo.KeyPairIID)
-	if errKeyPair != nil {
-		cblogger.Error(errKeyPair)
-		return irs.VMInfo{}, errKeyPair
-	}
-	*/
-
-	//=============================
-	// UserData생성 처리
-	//=============================
-	/*
-		package_update: true
-		packages:
-		 - sudo
-		users:
-		  - default
-		  - name: cb-user
-			groups: sudo
-			shell: /bin/bash
-			sudo: ['ALL=(ALL) NOPASSWD:ALL']
-			ssh-authorized-keys:
-			  - ssh-rsa AAAAB3NzaC1y
-	*/
-	/*
-		//sudo 패키지 설치
-		//userData := "#cloud-config\npackage_update: true\npackages:\n  - sudo\nusers:\n  - default\n  - name: " + CBDefaultVmUserName + "\n    groups: sudo\n    shell: /bin/bash\n    sudo: ['ALL=(ALL) NOPASSWD:ALL']\n    ssh-authorized-keys:\n      - "
-		//sudo 그룹 사용
-		//userData := "#cloud-config\nusers:\n  - default\n  - name: " + CBDefaultVmUserName + "\n    groups: sudo\n    shell: /bin/bash\n    sudo: ['ALL=(ALL) NOPASSWD:ALL']\n    ssh-authorized-keys:\n      - "
-		//그룹 제거
-		userData := "#cloud-config\nusers:\n  - default\n  - name: " + CBDefaultVmUserName + "\n    shell: /bin/bash\n    sudo: ['ALL=(ALL) NOPASSWD:ALL']\n    ssh-authorized-keys:\n      - "
-		userData = userData + keyPairInfo.PublicKey
-		userDataBase64 := base64.StdEncoding.EncodeToString([]byte(userData))
-		cblogger.Infof("===== userData ===")
-		cblogger.Debug(userDataBase64)
-	*/
 
 	isWindows := vmReqInfo.WindowsType
 	if isWindows {
@@ -151,10 +103,8 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		}
 	}
 
-	//=============================
-	// UserData생성 처리(File기반)
-	//=============================
-	// 향후 공통 파일이나 외부에서 수정 가능하도록 cloud-init 스크립트 파일로 설정
+	// UserData from a cloud-init script file
+	// A script file lets common or external changes apply without code changes
 	var userData string
 	if vmReqInfo.SkipDefaultUserSetup {
 		// No CB-Spider script: the VM keeps the image's native account; the KeyPair (and the
@@ -179,7 +129,7 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	cblogger.Debugf("cloud-init data : [%s]", userDataBase64)
 
 	//=============================
-	// 보안그룹 처리 - SystemId 기반
+	// Security groups by SystemId
 	//=============================
 	cblogger.Debug("To process based on SystemId, the security group array based on IID is retrieved and converted into a security group array based on SystemId.")
 	var newSecurityGroupIds []string
@@ -195,47 +145,42 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	cblogger.Debug("Security group transformation complete.")
 	cblogger.Debug(newSecurityGroupIds)
 
-	//request := ecs.CreateCreateInstanceRequest()	// CreateInstance는 PublicIp가 자동으로 할당되지 않음.
-	request := ecs.CreateRunInstancesRequest() // RunInstances는 PublicIp가 자동으로 할당됨.
+	// RunInstances is used because CreateInstance does not assign a PublicIp automatically
+	request := ecs.CreateRunInstancesRequest()
 	request.Scheme = "https"
 
-	request.InstanceChargeType = "PostPaid" //저렴한 실시간 요금으로 설정 //PrePaid: subscription.  / PostPaid: pay-as-you-go. Default value: PostPaid.
+	request.InstanceChargeType = "PostPaid" // PrePaid: subscription; PostPaid: pay-as-you-go (default)
 	request.ImageId = vmReqInfo.ImageIID.SystemId
 	//request.SecurityGroupIds *[]string
 	request.SecurityGroupIds = &newSecurityGroupIds
-	//request.SecurityGroupId = firstSecurityGroupId // string 타입이라 첫번째 보안 그룹만 적용
-	//request.SecurityGroupId =  "[\"" + newSecurityGroupIds + "\"]" // string 타입이라 첫번째 보안 그룹만 적용
 
 	request.InstanceName = vmReqInfo.IId.NameId
-	//request.HostName = vmReqInfo.IId.NameId	// OS 호스트 명
 	request.InstanceType = vmReqInfo.VMSpecName
 
-	// request.ZoneId = vmHandler.Region.Zone // Disk의 경우 zone dependency가 있어 Zone 명시해야 함.(disk가 없으면 무시해도 됨.)
+	// The zone must be set because disks are zone-dependent (ignorable without disks)
 	request.ZoneId = zoneId
 
-	// windows 일 떄는 password 만 set, keypairName은 비움.
-	// 다른 os일 때 password는 cb-user의 password 로 사용
+	// Windows: set only the password and leave keypairName empty
+	// Other OS: the password is used as the cb-user password
 	if isWindows {
 		request.Password = vmReqInfo.VMUserPasswd
 	} else {
 		request.KeyPairName = vmReqInfo.KeyPairIID.SystemId
 
-		// cb user 추가
-		request.Password = vmReqInfo.VMUserPasswd //값에는 8-30자가 포함되고 대문자, 소문자, 숫자 및/또는 특수 문자가 포함되어야 합니다.
-		request.UserData = userDataBase64         // cbuser 추가
+		// add cb-user
+		request.Password = vmReqInfo.VMUserPasswd // 8-30 characters with upper case, lower case, digits and/or special characters
+		request.UserData = userDataBase64         // adds cb-user
 	}
 
 	request.VSwitchId = vmReqInfo.SubnetIID.SystemId
 
-	//==============
-	//PublicIp 설정
-	//==============
-	//Public Ip를 생성하기 위해서는 과금형태와 대역폭(1 Mbit/s이상)을 지정해야 함.
-	//PayByTraffic(기본값) : 트래픽 기준 결제(GB 단위) - 트래픽 기준 결제(GB 단위)를 사용하면 대역폭 사용료가 시간별로 청구
-	//PayByBandwidth : 대역폭 사용료는 구독 기반이고 ECS 인스턴스 사용료에 포함 됨.
+	// PublicIp settings
+	// A public IP needs a charge type and bandwidth (1 Mbit/s or more)
+	// PayByTraffic (default): billed hourly by traffic (per GB)
+	// PayByBandwidth: the bandwidth fee is subscription-based and included in the ECS instance fee
 	if vmReqInfo.AssignPublicIP == nil || *vmReqInfo.AssignPublicIP {
-		request.InternetChargeType = "PayByBandwidth"           //Public Ip요금 방식을 1시간 단위(PayByBandwidth) 요금으로 설정 / PayByTraffic(기본값) : 1GB단위 시간당 트래픽 요금 청구
-		request.InternetMaxBandwidthOut = requests.Integer("5") // 0보다 크면 Public IP가 할당 됨 - 최대 아웃 바운드 공용 대역폭 단위 : Mbit / s 유효한 값 : 0 ~ 100
+		request.InternetChargeType = "PayByBandwidth"           // hourly PayByBandwidth billing
+		request.InternetMaxBandwidthOut = requests.Integer("5") // > 0 assigns a public IP; max outbound public bandwidth in Mbit/s (0-100)
 	}
 
 	/// 0717 ///
@@ -253,18 +198,11 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		request.Tag = &vmTags
 	}
 
-	/// 0717 ///
-	//=============================
-	// instance 사용 가능 검사
-	//=============================
-
 	// InstanceType availability is validated by RunInstances itself (no pre-check call).
 
-	//=============================
-	// Root Disk Type 설정
-	//=============================
+	// Set the root disk type
 
-	// 인스턴스 타입 별로 가능한 목록 불러오기
+	// Get the list available for the instance type
 	if vmReqInfo.RootDiskType == "" || strings.EqualFold(vmReqInfo.RootDiskType, "default") {
 		availableSystemDisksResp, err := DescribeAvailableSystemDisksByInstanceType(vmHandler.Client, vmHandler.Region.Region, zoneId, "PostPaid", "SystemDisk", vmReqInfo.VMSpecName)
 		if err != nil {
@@ -294,7 +232,7 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		found := false
 		useDiskType := ""
 
-		// 가져온 목록과 Meta목록의 순서에 맞는 DiskType 찾기
+		// Find the DiskType in the meta list order that is also in the fetched list
 		for _, metaDisk := range cloudOSMetaInfo.RootDiskType {
 			if found {
 				break
@@ -311,7 +249,7 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		if found {
 			request.SystemDiskCategory = useDiskType
 		} else {
-			// TODO : 만약, alibaba에서 availableDisk의 우선순위가 있으면 적용한다. 없어서 0번째로 set
+			// TODO: apply the availableDisk priority if Alibaba provides one; until then use the first
 			request.SystemDiskCategory = supportedDiskTypes[0]
 		}
 	} else {
@@ -320,20 +258,17 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		request.SystemDiskCategory = useDiskType
 	}
 	//=============================
-	// Root Disk Size 변경
+	// Change the root disk size
 	//=============================
 	if vmReqInfo.RootDiskSize == "" || strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
-		//디스크 정보가 없으면 건드리지 않음.
+		// leave untouched when no disk info is given
 	} else {
 
 		request.SystemDiskSize = vmReqInfo.RootDiskSize
 
 	}
 
-	// Windows OS 처리
-	//"Platform": "Windows Server 2012",
-	//"OSName": "Windows Server  2012 R2 数据中心版 64位英文版",
-	//"OSType": "windows",
+	// Windows OS
 	if isWindows {
 		//The password must be 8 to 30 characters in length
 		//and contain at least three of the following character types: uppercase letters, lowercase letters, digits, and special characters.
@@ -341,9 +276,7 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 
 	}
 
-	//=============================
-	// VM생성 처리
-	//=============================
+	// Create the VM
 	cblogger.Debug("Create EC2 Instance")
 	cblogger.Debug(request)
 
@@ -370,21 +303,19 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		return irs.VMInfo{}, err
 	}
 	callogger.Info(call.String(callLogInfo))
-	//cblogger.Debug(response)
 
 	if len(response.InstanceIdSets.InstanceIdSet) < 1 {
 		return irs.VMInfo{}, errors.New("No errors have occurred, but no VMs have been created.")
 	}
 
 	//=========================================
-	// VM 정보를 조회할 수 있을 때까지 대기
+	// Wait until the VM can be queried
 	//=========================================
 	newVmIID := irs.IID{SystemId: response.InstanceIdSets.InstanceIdSet[0]}
 
-	//VM 생성 요청 후에는 곧바로 VM 정보를 조회할 수 없기 때문에 VM 상태를 조회할 수 있는 NotExist 상태가 아닐 때까지만 대기 함.
-	//2021-05-11 WaitForRun을 호출하지 않아도 GetVM() 호출 시 에러가 발생하지 않는 것은 확인했음. (우선은 정책이 최종 확정이 아니라서 WaitForRun을 사용하도록 원복함.)
-	//curStatus, errStatus := vmHandler.WaitForExist(newVmIID) // 20210511 - NotExist 상태가 아닐 때 까지만 대기
-	curStatus, errStatus := vmHandler.WaitForRun(newVmIID) // 20210511 아직 정책이 최종 확정이 아니라서 WaitForRun을 사용하도록 원복함
+	// The VM cannot be queried right after the create request, so wait until it is Running
+	// (waiting only until the status leaves NotExist with WaitForExist also worked; WaitForRun is kept until the policy is final)
+	curStatus, errStatus := vmHandler.WaitForRun(newVmIID)
         if errStatus != nil {
                 cblogger.Error(errStatus.Error())
 
@@ -413,7 +344,7 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		return irs.VMInfo{}, errVmInfo
 	}
 
-	// VM을 삭제해도 DataDisk는 삭제되지 않도록 Attribute 설정
+	// Keep DataDisks when the VM is deleted
 	if len(vmInfo.DataDiskIIDs) > 0 {
 		diskRequest := ecs.CreateModifyDiskAttributeRequest()
 		diskRequest.Scheme = "https"
@@ -433,7 +364,7 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 
 	vmInfo.IId.NameId = vmReqInfo.IId.NameId
 
-	//VM 생성 시 요청한 계정 정보가 있을 경우 사용된 계정 정보를 함께 전달 함.
+	// Return the account info used when the request carried it
 	if vmReqInfo.VMUserPasswd != "" {
 		vmInfo.VMUserPasswd = vmReqInfo.VMUserPasswd
 		vmInfo.VMUserId = "root"
@@ -441,17 +372,13 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	return vmInfo, nil
 }
 
-// VM 상태가 정보를 조회할 수 있는 상태가 될때까지 기다림(최대 30초간 대기)
+// WaitForExist waits until the VM can be queried (up to 30 seconds)
 func (vmHandler *AlibabaVMHandler) WaitForExist(vmIID irs.IID) (irs.VMStatus, error) {
 	cblogger.Debug("======> After creating a VM, it's not possible to retrieve VM information immediately, so it waits until the status is not \"NotExist\" before proceeding.")
 
-	waitStatus := "NotExist" //VM정보 조회가 안됨.
-	//waitStatus := "Running"
-	//waitStatus := "Creating" //너무 일찍 종료 시 리턴할 VM의 세부 항목의 정보 조회가 안됨.
+	waitStatus := "NotExist" // VM info cannot be retrieved yet
 
-	//===================================
-	// Suspending 되도록 3초 정도 대기 함.
-	//===================================
+	// Poll until the VM status changes
 	curRetryCnt := 0
 	maxRetryCnt := 30
 	for {
@@ -475,25 +402,18 @@ func (vmHandler *AlibabaVMHandler) WaitForExist(vmIID irs.IID) (irs.VMStatus, er
 			cblogger.Errorf("Forcing termination as the VM status remains [%s] even after a long wait (%d seconds).", maxRetryCnt, waitStatus)
 			return irs.VMStatus("Failed"), errors.New("After waiting for a long time, the status of the created VM did not change to [" + waitStatus + "], so the process is being terminated.")
 		}
-		//} else {
-		//break
-		//}
 	}
 
 	return irs.VMStatus(waitStatus), nil
 }
 
-// VM 정보를 조회할 수 있을 때까지 최대 30초간 대기
+// WaitForRun waits until the VM is Running (up to 120 seconds)
 func (vmHandler *AlibabaVMHandler) WaitForRun(vmIID irs.IID) (irs.VMStatus, error) {
 	cblogger.Debug("======> Waiting until information retrieval is not possible immediately after VM creation because it is not running yet.")
 
-	//waitStatus := "NotExist"	//VM정보 조회가 안됨.
 	waitStatus := "Running"
-	//waitStatus := "Creating" //너무 일찍 종료 시 리턴할 VM의 세부 항목의 정보 조회가 안됨.
 
-	//===================================
-	// Suspending 되도록 3초 정도 대기 함.
-	//===================================
+	// Poll until the VM status changes
 	curRetryCnt := 0
 	maxRetryCnt := 120
 	for {
@@ -517,9 +437,6 @@ func (vmHandler *AlibabaVMHandler) WaitForRun(vmIID irs.IID) (irs.VMStatus, erro
 			cblogger.Errorf("Forcing termination as the VM status remains unchanged as [%s] even after waiting for a long time (%d seconds).", maxRetryCnt, waitStatus)
 			return irs.VMStatus("Failed"), errors.New("After waiting for a long time, the status of the created VM did not change to [" + waitStatus + "], so the process is being terminated.")
 		}
-		//} else {
-		//break
-		//}
 	}
 
 	return irs.VMStatus(waitStatus), nil
@@ -570,7 +487,7 @@ func (vmHandler *AlibabaVMHandler) ResumeVM(vmIID irs.IID) (irs.VMStatus, error)
 
 }
 
-// @TODO - 이슈 : 인스턴스 일시정지 시에 과금 정책을 결정해야 함 - StopCharging / KeepCharging
+// @TODO : decide the billing policy when an instance is suspended (StopCharging / KeepCharging)
 func (vmHandler *AlibabaVMHandler) SuspendVM(vmIID irs.IID) (irs.VMStatus, error) {
 	cblogger.Infof("vmID : [%s]", vmIID.SystemId)
 
@@ -642,41 +559,6 @@ func (vmHandler *AlibabaVMHandler) RebootVM(vmIID irs.IID) (irs.VMStatus, error)
 
 func (vmHandler *AlibabaVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, error) {
 	cblogger.Infof("vmID : [%s]", vmIID.SystemId)
-	/*
-		cblogger.Infof("VM을 종료하기 위해 Suspend 모드로 실행합니다.")
-		//Terminate하려면 VM이 Running 상태면 안됨.
-		sus, errSus := vmHandler.SuspendVM(vmIID)
-		if errSus != nil {
-			cblogger.Error(errSus.Error())
-			return irs.VMStatus("Failed"), errSus
-		}
-		if sus != "Suspending" {
-			cblogger.Errorf("[%s] VM의 Suspend 모드 실행 결과[%s]가 Suspending이 아닙니다.", vmIID.SystemId, sus)
-			return irs.VMStatus("Failed"), errors.New(vmIID.SystemId + " VM의 Suspend 모드 실행 결과 가 Suspending이 아닙니다.")
-		}
-		//===================================
-		// Suspending 되도록 3초 정도 대기 함.
-		//===================================
-		curRetryCnt := 0
-		maxRetryCnt := 60
-		for {
-			curStatus, errStatus := vmHandler.GetVMStatus(vmIID)
-			if errStatus != nil {
-				cblogger.Error(errStatus.Error())
-			}
-			cblogger.Info("===>VM Status : ", curStatus)
-			if curStatus != irs.VMStatus("Suspended") {
-				curRetryCnt++
-				cblogger.Error("VM 상태가 Suspended가 아니라서 1초간 대기후 조회합니다.")
-				time.Sleep(time.Second * 1)
-				if curRetryCnt > maxRetryCnt {
-					cblogger.Error("장시간 대기해도 VM의 Status 값이 Suspended로 변경되지 않아서 강제로 중단합니다.")
-				}
-			} else {
-				break
-			}
-		}
-	*/
 	request := ecs.CreateDeleteInstanceRequest()
 	request.Scheme = "https"
 	request.InstanceId = vmIID.SystemId
@@ -739,41 +621,8 @@ func retryWhileIncorrectInstanceStatus(maxAttempts int, interval time.Duration, 
 func (vmHandler *AlibabaVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	cblogger.Infof("vmID : [%s]", vmIID.SystemId)
 
-	//request := ecs.CreateDescribeInstancesRequest()
-	//request.Scheme = "https"
-	//request.InstanceIds = "[\"" + vmIID.SystemId + "\"]"
-	//
-	//// logger for HisCall
-	//callogger := call.GetLogger("HISCALL")
-	//callLogInfo := call.CLOUDLOGSCHEMA{
-	//	CloudOS:      call.ALIBABA,
-	//	RegionZone:   vmHandler.Region.Zone,
-	//	ResourceType: call.VM,
-	//	ResourceName: vmIID.SystemId,
-	//	CloudOSAPI:   "DescribeInstances()",
-	//	ElapsedTime:  "",
-	//	ErrorMSG:     "",
-	//}
-	//
-	//callLogStart := call.Start()
-	//response, err := vmHandler.Client.DescribeInstances(request)
-	//callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	//
-	//if err != nil {
-	//	callLogInfo.ErrorMSG = err.Error()
-	//	callogger.Error(call.String(callLogInfo))
-	//	cblogger.Error(err.Error())
-	//	return irs.VMInfo{}, err
-	//}
-	//callogger.Info(call.String(callLogInfo))
-	//cblogger.Info(response)
 
-	//if response.TotalCount < 1 {
-	//	return irs.VMInfo{}, errors.New("Notfound: '" + vmIID.SystemId + "' VM Not found")
-	//}
 
-	//	vmInfo := vmHandler.ExtractDescribeInstances(response.Instances.Instance[0])
-	//vmInfo, err := vmHandler.ExtractDescribeInstances(&response.Instances.Instance[0])
 
 	instanceInfo, err := DescribeInstanceById(vmHandler.Client, vmHandler.Region, vmIID)
 	if err != nil {
@@ -786,17 +635,13 @@ func (vmHandler *AlibabaVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	return vmInfo, err
 }
 
-// @TODO : 2020-03-26 Ali클라우드 API 구조가 바뀐 것 같아서 임시로 변경해 놓음.
-// func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances() irs.VMInfo {
 func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.Instance) (irs.VMInfo, error) {
 	cblogger.Debug(instanceInfo)
-	//diskInfo := vmHandler.getDiskInfo(instanceInfo.InstanceId)
 	diskInfoList, err := DescribeDisksByInstanceId(vmHandler.Client, vmHandler.Region, irs.IID{SystemId: instanceInfo.InstanceId})
 	if err != nil {
 		//return irs.VMInfo{}, err
 	}
 
-	//time.Parse(layout, str)
 	vmInfo := irs.VMInfo{
 		IId:        irs.IID{NameId: instanceInfo.InstanceName, SystemId: instanceInfo.InstanceId},
 		ImageIId:   irs.IID{SystemId: instanceInfo.ImageId},
@@ -830,7 +675,7 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 	}
 	vmInfo.TagList = tagList
 
-	// Platform 정보 추가
+	// Add platform info
 	if instanceInfo.OSType == "windows" {
 		vmInfo.Platform = irs.WINDOWS
 	} else {
@@ -957,11 +802,9 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 		vmInfo.NICs = vmNICs
 	}
 
-	//vmInfo.VMUserId = "root"
-	vmInfo.VMUserId = CBDefaultVmUserName //2021-05-11 VMUserId 정보를 cb-user로 리턴.
+	vmInfo.VMUserId = CBDefaultVmUserName // always return cb-user as VMUserId
 
-	//2021-05-11 VM생성 후 WaitForRun()을 사용하지 않기 위해 추가
-	//VM을 생성하자 마자 조회하면 PrivateIpAddress 정보가 없음.
+	// PrivateIpAddress is missing when the VM is queried right after creation
 	// Fallback: if no NICs returned yet, use VpcAttributes
 	if vmInfo.PrivateIP == "" {
 		if len(instanceInfo.VpcAttributes.PrivateIpAddress.IpAddress) > 0 {
@@ -998,7 +841,6 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 		cblogger.Infof("======> Last character of creation time [%s]", instanceInfo.CreationTime[timeLen-1:])
 		var NewStartTime string
 		if instanceInfo.CreationTime[timeLen-1:] == "Z" && timeLen == 17 {
-			//cblogger.Infof("======> 문자열 변환 : [%s]", StartTime[:timeLen-1])
 			NewStartTime = instanceInfo.CreationTime[:timeLen-1] + ":00Z"
 			cblogger.Infof("======> Final string conversion: [%s]", NewStartTime)
 		} else {
@@ -1007,7 +849,6 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 
 		cblogger.Infof("Convert StartTime string [%s] to time.time", NewStartTime)
 
-		//layout := "2020-05-07T01:36Z"
 		t, err := time.Parse(time.RFC3339, NewStartTime)
 		if err != nil {
 			cblogger.Error(err)
@@ -1066,7 +907,6 @@ func (vmHandler *AlibabaVMHandler) ListVM() ([]*irs.VMInfo, error) {
 			cblogger.Error(errVmInfo.Error())
 			return nil, errVmInfo
 		}
-		//cblogger.Info("=======>VM 조회 결과")
 		cblogger.Debug(vmInfo)
 
 		vmInfoList = append(vmInfoList, &vmInfo)
@@ -1117,7 +957,6 @@ func (vmHandler *AlibabaVMHandler) GetVMStatus(vmIID irs.IID) (irs.VMStatus, err
 	}
 
 	for _, vm := range response.InstanceStatuses.InstanceStatus {
-		//vmStatus := strings.ToUpper(vm.Status)
 		cblogger.Infof("Req VM:[%s] / Cur VM:[%s] / ECS Status : [%s]", vmID, vm.InstanceId, vm.Status)
 		vmStatus, errStatus := vmHandler.ConvertVMStatusString(vm.Status)
 		if errStatus != nil {
@@ -1130,7 +969,7 @@ func (vmHandler *AlibabaVMHandler) GetVMStatus(vmIID irs.IID) (irs.VMStatus, err
 	return irs.VMStatus("Failed"), errors.New("No status information found.")
 }
 
-//알리 클라우드 라이프 사이클 : https://www.alibabacloud.com/help/doc-detail/25380.htm
+// Alibaba VM life cycle: https://www.alibabacloud.com/help/doc-detail/25380.htm
 /*
 const (
         Creating VMStatus = “Creating" // from launch to running
@@ -1144,17 +983,17 @@ const (
         NotExist  VMStatus = “NotExist“  // VM does not exist
         Failed  VMStatus = “Failed“
 )
-<최종 상태>
-Running(동작 상태): MCIS가 동작 상태
-Suspended(중지 상태): MCIS가 중지된 상태
-Failed(실패 상태): MCIS가 오류로 인해 중단된 상태
-Terminated(종료 상태): MCIS가 종료된 상태
-<전이 상태>
-Creating(생성 진행 상태): MCIS가 생성되는 중간 상태
-Suspending(중지 진행 상태): MCIS를 일시 중지하기 위한 중간 상태
-Resuming(재개 진행 상태): MCIS를 다시 실행하기 위한 중간 상태
-Rebooting(재시작 진행 상태): MCIS를 재부팅하는 상태
-Terminating(종료 진행 상태): MCIS의 종료를 실행하고 있는 중간 상태
+<Final states>
+Running: the VM is running
+Suspended: the VM is suspended
+Failed: the VM stopped because of an error
+Terminated: the VM is terminated
+<Transition states>
+Creating: the VM is being created
+Suspending: the VM is being suspended
+Resuming: the VM is being resumed
+Rebooting: the VM is being rebooted
+Terminating: the VM is being terminated
 */
 func (vmHandler *AlibabaVMHandler) ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 	var resultStatus string
@@ -1163,7 +1002,7 @@ func (vmHandler *AlibabaVMHandler) ConvertVMStatusString(vmStatus string) (irs.V
 	if strings.EqualFold(vmStatus, "Pending") {
 		resultStatus = "Creating"
 	} else if strings.EqualFold(vmStatus, "Starting") {
-		resultStatus = "Resuming" // Resume 요청을 받아서 재기동되는 단계는 Resuming으로 맵핑함.
+		resultStatus = "Resuming" // restarting after a Resume request is mapped to Resuming
 	} else if strings.EqualFold(vmStatus, "Running") {
 		resultStatus = "Running"
 	} else if strings.EqualFold(vmStatus, "Stopping") {
@@ -1171,7 +1010,6 @@ func (vmHandler *AlibabaVMHandler) ConvertVMStatusString(vmStatus string) (irs.V
 	} else if strings.EqualFold(vmStatus, "Stopped") {
 		resultStatus = "Suspended"
 	} else {
-		//resultStatus = "Failed"
 		cblogger.Errorf("Cannot find mapping information matching vmStatus [%s].", vmStatus)
 		return irs.VMStatus("Failed"), errors.New("Cannot find CB VM status information matching " + vmStatus)
 	}

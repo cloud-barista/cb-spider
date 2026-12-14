@@ -289,24 +289,6 @@ func (fileSystemHandler *AlibabaFileSystemHandler) CreateFileSystem(reqInfo irs.
 			return irs.FileSystemInfo{}, errors.New("StorageType is mandatory for this action. Please specify StorageType in PerformanceInfo options. Valid options vary by FileSystemType: standard supports Performance/Capacity/Premium, extreme supports standard/advance. For detailed information, refer to GetMetaInfo()")
 		}
 
-		// // Validate protocol type if provided
-		// if pt, exists := reqInfo.PerformanceInfo["ProtocolType"]; exists {
-		// 	validProtocolTypes := validOptions["ProtocolType"]
-		// 	protocolTypeValid := false
-		// 	for _, validType := range validProtocolTypes {
-		// 		if validType == pt {
-		// 			protocolTypeValid = true
-		// 			protocolType = pt
-		// 			break
-		// 		}
-		// 	}
-		// 	if !protocolTypeValid {
-		// 		return irs.FileSystemInfo{}, fmt.Errorf("invalid ProtocolType '%s'. Valid options: %v", pt, validProtocolTypes)
-		// 	}
-		// } else {
-		// 	cblogger.Info("ProtocolType not provided, using default: NFS")
-		// }
-
 		// Validate capacity if specified (from CapacityGB or PerformanceInfo as fallback)
 		var capacitySpecified bool
 		var capacityValue string
@@ -593,73 +575,6 @@ func extractTagsFromFileSystem(fs *nas.FileSystem) []irs.KeyValue {
 	cblogger.Info("=== End extractTagsFromFileSystem Debug ===")
 	return tagList
 }
-
-// // extractTagsFromKeyValueList extracts tag information from KeyValueList (fallback method)
-// func extractTagsFromKeyValueList(keyValueList []irs.KeyValue) []irs.KeyValue {
-// 	var tagList []irs.KeyValue
-
-// 	for _, kv := range keyValueList {
-// 		if kv.Key == "Tags" && kv.Value != "" {
-// 			// Tags 값에서 태그 정보 파싱
-// 			// 예: "{Tag:[{Key:Tag1,Value:tag-test-1,FileSystemIds:{FileSystemId:null}}]}"
-// 			cblogger.Debugf("Parsing tags from KeyValueList: %s", kv.Value)
-
-// 			// 더 정확한 파싱을 위해 정규식 사용
-// 			tagPattern := regexp.MustCompile(`Key:([^,}]+),Value:([^,}]+)`)
-// 			matches := tagPattern.FindAllStringSubmatch(kv.Value, -1)
-
-// 			for _, match := range matches {
-// 				if len(match) >= 3 {
-// 					key := strings.TrimSpace(match[1])
-// 					value := strings.TrimSpace(match[2])
-
-// 					// 빈 키나 값이 아닌 경우만 추가
-// 					if key != "" && value != "" {
-// 						tagList = append(tagList, irs.KeyValue{Key: key, Value: value})
-// 						cblogger.Debugf("Extracted tag from KeyValueList: Key=%s, Value=%s", key, value)
-// 					}
-// 				}
-// 			}
-
-// 			// 정규식으로 파싱할 수 없는 경우 기존 로직 사용
-// 			if len(tagList) == 0 {
-// 				if strings.Contains(kv.Value, "Key:") && strings.Contains(kv.Value, "Value:") {
-// 					// 간단한 파싱 로직
-// 					keyStart := strings.Index(kv.Value, "Key:")
-// 					valueStart := strings.Index(kv.Value, "Value:")
-
-// 					if keyStart != -1 && valueStart != -1 {
-// 						// Key 추출
-// 						keyEnd := strings.Index(kv.Value[keyStart:], ",")
-// 						if keyEnd == -1 {
-// 							keyEnd = strings.Index(kv.Value[keyStart:], "}")
-// 						}
-// 						if keyEnd != -1 {
-// 							key := strings.TrimSpace(kv.Value[keyStart+4 : keyStart+keyEnd])
-
-// 							// Value 추출
-// 							valueEnd := strings.Index(kv.Value[valueStart:], ",")
-// 							if valueEnd == -1 {
-// 								valueEnd = strings.Index(kv.Value[valueStart:], "}")
-// 							}
-// 							if valueEnd != -1 {
-// 								value := strings.TrimSpace(kv.Value[valueStart+6 : valueStart+valueEnd])
-
-// 								if key != "" && value != "" {
-// 									tagList = append(tagList, irs.KeyValue{Key: key, Value: value})
-// 									cblogger.Debugf("Extracted tag from KeyValueList (fallback): Key=%s, Value=%s", key, value)
-// 								}
-// 							}
-// 						}
-// 					}
-// 				}
-// 			}
-// 		}
-// 	}
-
-// 	cblogger.Debugf("Total extracted tags from KeyValueList: %d", len(tagList))
-// 	return tagList
-// }
 
 // DeleteFileSystem deletes the specified file system
 func (fileSystemHandler *AlibabaFileSystemHandler) DeleteFileSystem(iid irs.IID) (bool, error) {
@@ -1016,13 +931,6 @@ func (fileSystemHandler *AlibabaFileSystemHandler) createMountTargetWithVPC(iid 
 			cblogger.Infof("Using VpcId from file system tags: %s", vpcId)
 		} else {
 			cblogger.Infof("VpcId not found in tags, trying subnet: %v", tagErr)
-			// Fallback to subnet-based VPC ID detection (commented out for now)
-			// vpcId, err = fileSystemHandler.getVPCFromSubnet(subnetIID.SystemId)
-			// if err != nil {
-			// 	cblogger.Errorf("Failed to get VPC ID from subnet %s: %v", subnetIID.SystemId, err)
-			// 	// Continue without VPC ID - let Alibaba Cloud handle it
-			// 	cblogger.Info("Continuing without VPC ID - Alibaba Cloud will determine it automatically")
-			// }
 		}
 	}
 
@@ -1234,7 +1142,7 @@ func (fileSystemHandler *AlibabaFileSystemHandler) convertToFileSystemInfo(fs *n
 	alibabaFileSystemKeyValueList := irs.StructToKeyValueList(fs)
 	keyValueList = append(keyValueList, alibabaFileSystemKeyValueList...)
 
-	// Mount target에서 VPC ID 추출 (fs.VpcId가 비어있는 경우)
+	// Extract the VPC ID from the mount target (when fs.VpcId is empty)
 	vpcId := fs.VpcId
 	if vpcId == "" {
 		// Try to get VPC ID from file system tags first
@@ -1243,25 +1151,15 @@ func (fileSystemHandler *AlibabaFileSystemHandler) convertToFileSystemInfo(fs *n
 			vpcId = tagVpcId
 			cblogger.Infof("Using VpcId from file system tags: %s", vpcId)
 		} else {
-			// Fallback to mount target VpcId (commented out for now)
-			// if len(mountTargets) > 0 {
-			// 	// Mount target의 VpcId 필드에서 직접 추출
-			// 	for _, mt := range mountTargets {
-			// 		if mt.VpcId != "" {
-			// 			vpcId = mt.VpcId
-			// 			break
-			// 		}
-			// 	}
-			// }
 			cblogger.Infof("VpcId not found in tags or mount targets: %v", tagErr)
 		}
 	}
 
-	// 생성 시간 파싱 (KeyValueList에서 CreateTime 찾기)
+	// Parse the creation time (find CreateTime in KeyValueList)
 	createdTime := time.Now()
 	for _, kv := range keyValueList {
 		if kv.Key == "CreateTime" && kv.Value != "" {
-			// "2025-08-20T18:42:44CST" 형식을 파싱
+			// Parse the "2025-08-20T18:42:44CST" format
 			if parsedTime, err := time.Parse("2006-01-02T15:04:05MST", kv.Value); err == nil {
 				createdTime = parsedTime
 			}
