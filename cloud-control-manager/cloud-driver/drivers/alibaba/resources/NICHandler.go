@@ -335,7 +335,12 @@ func (nicHandler *AlibabaNICHandler) describeENIs(nicId string) ([]ecs.NetworkIn
 
 // waitENIStatusAvailable waits until the ENI is Available (detached from its instance).
 func (nicHandler *AlibabaNICHandler) waitENIStatusAvailable(nicId string) error {
-	return waitUntil("NIC "+nicId+" is Available", nicDeleteWaitTimeout, nicDeleteWaitInterval, func() (bool, error) {
+	return nicHandler.waitENIStatus(nicId, "Available")
+}
+
+// waitENIStatus waits until the ENI reaches the given Alibaba status (e.g. Available, InUse).
+func (nicHandler *AlibabaNICHandler) waitENIStatus(nicId string, status string) error {
+	return waitUntil("NIC "+nicId+" is "+status, nicDeleteWaitTimeout, nicDeleteWaitInterval, func() (bool, error) {
 		enis, err := nicHandler.describeENIs(nicId)
 		if err != nil {
 			return false, err
@@ -343,7 +348,7 @@ func (nicHandler *AlibabaNICHandler) waitENIStatusAvailable(nicId string) error 
 		if len(enis) == 0 {
 			return false, stopWaiting(fmt.Errorf("NIC %s is not found", nicId))
 		}
-		return enis[0].Status == "Available", nil
+		return enis[0].Status == status, nil
 	})
 }
 
@@ -365,6 +370,13 @@ func (nicHandler *AlibabaNICHandler) AttachNIC(nicIID irs.IID, vmIID irs.IID) (i
 		return irs.NICInfo{}, fmt.Errorf("failed to attach NIC %s to VM %s: %w", nicIID.SystemId, vmIID.SystemId, err)
 	}
 	calllogger.Info(call.String(hiscallInfo))
+
+	// AttachNetworkInterface is async (Attaching -> InUse): wait, so that the returned NIC info
+	// shows the attached state instead of a transient one
+	if err := nicHandler.waitENIStatus(nicIID.SystemId, "InUse"); err != nil {
+		cblogger.Error(err)
+		return irs.NICInfo{}, err
+	}
 
 	return nicHandler.GetNIC(nicIID)
 }
