@@ -330,7 +330,7 @@ func (tagHandler *AzureTagHandler) FindTag(resType irs.RSType, keyword string) (
 		if len(tagList) > 0 {
 			resType, err := findRSType(resource.Type)
 			if err != nil || resType == "" {
-				continue // resType이 유효하지 않거나 지원되지 않는 경우 pass
+				continue // skip invalid or unsupported resType
 			}
 			tagInfo := &irs.TagInfo{
 				ResType: resType,

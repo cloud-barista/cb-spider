@@ -276,7 +276,6 @@ func Driver(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -605,7 +604,6 @@ func Credential(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -920,7 +918,6 @@ func Region(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 

@@ -10,7 +10,7 @@ import (
 
 type VPCResource struct{}
 
-// VPC 단일 응답 구조체
+// VPC single response
 type VPCResponse struct {
     IId struct {
         NameId   string `json:"NameId"`
@@ -26,7 +26,7 @@ type VPCResponse struct {
     } `json:"SubnetInfoList"`
 }
 
-// 전체 VPC 목록 응답 구조체
+// VPC list response
 type VPCListResponse struct {
     VPCList []VPCResponse `json:"vpc"`
 }

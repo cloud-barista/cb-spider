@@ -25,7 +25,7 @@ func init() {
 	cblog.SetLevel("error")
 
 	cred := idrv.CredentialInfo{
-		MockName: "MockDriver-77", // *** 주의 *** : 다른 테스트의 데이터와 충돌 방지를 위해 별도 이름 지정
+		MockName: "MockDriver-77", // *** NOTE ***: use a separate name to avoid conflicts with data of other tests
 	}
 	connInfo := idrv.ConnectionInfo{
 		CredentialInfo: cred,
@@ -164,7 +164,6 @@ func TestStartVMList(t *testing.T) {
 		if info.IId.SystemId != vmTestInfoList[i].IId {
 			t.Errorf("System ID %s is not same %s", info.IId.SystemId, vmTestInfoList[i].IId)
 		}
-		//fmt.Printf("\n\t%#v\n", info)
 	}
 
 }

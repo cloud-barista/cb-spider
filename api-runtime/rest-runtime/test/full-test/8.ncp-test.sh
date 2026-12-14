@@ -1,4 +1,4 @@
-# Image Guest OS : Ubuntu Linux 18.04 기준
+# Based on Image Guest OS: Ubuntu Linux 18.04
 # VM Spec : vCPU: 2, Mem: 4GB
 
 export CONN_CONFIG=ncp-korea1-config

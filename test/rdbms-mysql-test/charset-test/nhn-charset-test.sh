@@ -2,7 +2,7 @@
 
 # NHN RDBMS Charset Configuration Test Script
 #
-# PREREQUISITE: this instance must have "DB 스키마 & 사용자 직접 제어" ("Direct Control") enabled
+# PREREQUISITE: this instance must have the "Direct Control" option (DB schema & user control) enabled
 # in the NHN console before running this test. NHN's native API has no charset/collation field, so
 # CB-Spider falls back to a plain SQL CREATE DATABASE whenever Charset/Collation is requested (see
 # RDBMSManager.go's rdbmsDatabaseSQLFallbackEligible) -- but NHN blocks that for the master account

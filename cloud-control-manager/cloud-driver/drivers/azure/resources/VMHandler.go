@@ -226,7 +226,7 @@ func (vmHandler *AzureVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 			return irs.VMInfo{}, errors.New("Failed to Start VM. err = Invalid image")
 		}
 
-		// URN 기반 퍼블릭 이미지 설정
+		// set public image from URN
 		vmOpts.Properties.StorageProfile.ImageReference = &armcompute.ImageReference{
 			Publisher: toStrPtr(imageArr[0]),
 			Offer:     toStrPtr(imageArr[1]),
@@ -1366,9 +1366,8 @@ func (vmHandler *AzureVMHandler) mappingScaleSetServerInfo(server armcompute.Vir
 	return vmInfo
 }
 
-// VM 생성 시 Public IP 자동 생성 (nested flow 적용)
+// VMHandler auto-creates a Public IP on VM creation (nested flow)
 func CreatePublicIP(vmHandler *AzureVMHandler, vmReqInfo irs.VMReqInfo) (irs.IID, error) {
-	// PublicIP 이름 생성
 	publicIPName := generatePublicIPName(vmReqInfo.IId.NameId)
 
 	// Use Standard SKU by default.
@@ -1593,12 +1592,11 @@ func CheckExistPublicIp(publicIPId string, resourceGroup string, client *armnetw
 	return false, nil
 }
 
-// VM 생성 시 VNic 자동 생성 (nested flow 적용)
+// VMHandler auto-creates a VNic on VM creation (nested flow)
 func CreateVNic(vmHandler *AzureVMHandler, vmReqInfo irs.VMReqInfo, publicIPIId irs.IID) (irs.IID, error) {
-	// VNic 이름 생성
 	VNicName := generateVNicName(vmReqInfo.IId.NameId)
-	// 리소스 Id 정보 매핑
-	// Azure의 경우 VNic에 1개의 보안그룹만 할당 가능
+	// map resource Id info
+	// Azure allows only one security group per VNic
 	secGroupId := GetSecGroupIdByName(vmHandler.CredentialInfo, vmHandler.Region, vmReqInfo.SecurityGroupIIDs[0].NameId)
 	resp, err := vmHandler.SubnetClient.Get(vmHandler.Ctx, vmHandler.Region.Region, vmReqInfo.VpcIID.NameId, vmReqInfo.SubnetIID.NameId, nil)
 	if err != nil {

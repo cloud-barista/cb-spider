@@ -806,7 +806,6 @@ func detachDisk(diskIID irs.IID, ownerVMIID irs.IID, computeClient *gophercloud.
 	if detachmentVolumeId == "" {
 		return errors.New("not exist Disk Attached VM")
 	}
-	//볼륨 아이디..
 	err = volumeattach.Delete(context.TODO(), computeClient, ownerRawVM.ID, detachmentVolumeId).ExtractErr()
 	if err != nil {
 		return err

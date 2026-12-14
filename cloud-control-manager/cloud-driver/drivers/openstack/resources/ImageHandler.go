@@ -113,7 +113,7 @@ func (imageHandler *OpenStackImageHandler) CreateImage(imageReqInfo irs.ImageReq
 	// log HisCall
 	hiscallInfo := GetCallLogScheme(imageHandler.Client.IdentityEndpoint, call.VMIMAGE, imageReqInfo.IId.NameId, "CreateImage()")
 
-	// @TODO: Image 생성 요청 파라미터 정의 필요
+	// @TODO: define the Image creation request parameters
 	type ImageReqInfo struct {
 		Name            string
 		ContainerFormat string
@@ -165,7 +165,6 @@ func (imageHandler *OpenStackImageHandler) CreateImage(imageReqInfo irs.ImageReq
 		return irs.ImageInfo{}, err
 	}
 
-	// 생성된 Imgae 정보 리턴
 	imageInfo := setterImage(imageHandler.ImageClient, *image)
 	return *imageInfo, nil
 }

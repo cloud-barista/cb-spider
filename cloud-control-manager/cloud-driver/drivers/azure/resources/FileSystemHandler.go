@@ -455,7 +455,6 @@ func (af *AzureFileSystemHandler) setterFileSystemInfo(
 		}
 	}
 
-	// 키밸류
 	baseKVs := irs.StructToKeyValueList(fs)
 	var kvs []irs.KeyValue
 	for _, kv := range baseKVs {

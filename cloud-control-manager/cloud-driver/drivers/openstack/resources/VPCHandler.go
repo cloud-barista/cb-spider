@@ -42,7 +42,6 @@ func (vpcHandler *OpenStackVPCHandler) setterVPC(nvpc NetworkWithExt) *irs.VPCIn
 		tags = append(tags, tagsToKeyValue(tag))
 	}
 
-	// VPC 정보 맵핑
 	vpcInfo := irs.VPCInfo{
 		IId: irs.IID{
 			NameId:   nvpc.Name,
@@ -64,7 +63,6 @@ func (vpcHandler *OpenStackVPCHandler) setterVPC(nvpc NetworkWithExt) *irs.VPCIn
 
 	vpcInfo.KeyValueList = irs.StructToKeyValueList(nvpc)
 
-	// 서브넷 정보 조회
 	subnetInfoList := make([]irs.SubnetInfo, len(nvpc.Subnets))
 
 	for i, subnetId := range nvpc.Subnets {

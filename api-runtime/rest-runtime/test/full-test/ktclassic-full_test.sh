@@ -62,7 +62,7 @@ echo "####################################################################"
 
 sleep 1 
 echo "## 2. SecurityGroup: Create"
-### Caution!!) Security Rule에서 겹치지 않도록 주의 필요!! (KT Cloud driver에서는...)
+### Caution!!) Security Rules must not overlap! (in the KT Cloud driver...)
 
 curl -sX POST http://localhost:1024/spider/securitygroup -H 'Content-Type: application/json' -d '{ "ConnectionName": "'${CONN_CONFIG}'", "ReqInfo": { "Name": "ktclassic-sg-01", "VPCName": "ktclassic-vpc-01", "SecurityRules": [ {"FromPort": "1", "ToPort" : "65535", "IPProtocol" : "tcp", "Direction" : "inbound", "CIDR": "0.0.0.0/0"}, {"FromPort": "5555", "ToPort" : "5555", "IPProtocol" : "udp", "Direction" : "inbound", "CIDR": "0.0.0.0/0"}, {"FromPort": "-1", "ToPort" : "-1", "IPProtocol" : "icmp", "Direction" : "inbound", "CIDR": "0.0.0.0/0"} ] } }' |json_pp
 
