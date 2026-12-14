@@ -9,6 +9,6 @@ echo "### OS_IMAGE_API - Get image info."
 echo "curl -s $OS_IMAGE_API/images/$IMAGE_ID"
 curl -s -H "X-Auth-Token: $OS_TOKEN" $OS_IMAGE_API/images/$IMAGE_ID
 # curl -s $OS_IMAGE_API/images/$IMAGE_ID -H "X-Auth-Token: $OS_TOKEN"
-# 이것도 정상 동작함.
+# This also works.
 
 echo -e "\n"

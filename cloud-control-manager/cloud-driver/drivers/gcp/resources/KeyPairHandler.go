@@ -34,7 +34,7 @@ func (keyPairHandler *GCPKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairReq
 		return irs.KeyPairInfo{}, err
 	}
 
-	//중복 체크
+	// Check for a duplicate
 	keyValue, err := keypair.GetKey(CBKeyPairProvider, hashString, keyPairName)
 	cblogger.Debug(keyValue)
 	if err != nil {
@@ -66,14 +66,6 @@ func (keyPairHandler *GCPKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairReq
 
 	publicKeyString := string(publicKeyBytes)
 	publicKeyString = strings.TrimSpace(publicKeyString) + " " + "cb-user"
-	// keyPairInfo := irs.KeyPairInfo{
-	// 	IId: irs.IID{
-	// 		NameId:   keyPairName,
-	// 		SystemId: keyPairName,
-	// 	},
-	// 	PublicKey:  publicKeyString,
-	// 	PrivateKey: string(privateKeyBytes),
-	// }
 
 	keyPairInfo, err := keyPairHandler.GetKey(irs.IID{SystemId: keyPairName})
 	if err != nil {
@@ -155,7 +147,7 @@ func (keyPairHandler *GCPKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, error)
 		return false, err
 	}
 
-	//키 페어 존재 여부 체크
+	// Check that the key pair exists
 	if _, err := keyPairHandler.GetKey(keyIID); err != nil {
 		cblogger.Error(err)
 		return false, errors.New("Not Found : [" + keyIID.SystemId + "] KeyPair Not Found.")

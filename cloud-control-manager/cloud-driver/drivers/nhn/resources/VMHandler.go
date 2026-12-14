@@ -850,9 +850,6 @@ func getAvailabilityZoneFromAPI(computeClient *nhnsdk.ServiceClient, serverID st
 
 func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VMInfo, error) {
 	cblogger.Info("NHN Cloud Driver: called mappingVMInfo()")
-	// cblogger.Infof("\n\n### Server from NHN :")
-	// spew.Dump(server)
-	// cblogger.Infof("\n\n")
 
 	convertedTime, err := convertTimeToKTC(server.Created)
 	if err != nil {
@@ -872,7 +869,6 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 			NameId:   server.KeyName,
 			SystemId: server.KeyName,
 		},
-		// VMUserPasswd:      "N/A",
 	}
 	vmInfo.StartTime = convertedTime
 
@@ -1232,8 +1228,6 @@ func (vmHandler *NhnCloudVMHandler) createLinuxInitUserData(imageIID irs.IID, ke
 	fileStr := string(fileData)
 	fileStr = strings.ReplaceAll(fileStr, "{{username}}", DefaultVMUserName)
 	fileStr = strings.ReplaceAll(fileStr, "{{public_key}}", keyPair.PublicKey)
-	// cblogger.Info("\n# fileStr : ")
-	// spew.Dump(fileStr)
 
 	return &fileStr, nil
 }
@@ -1254,8 +1248,6 @@ func (vmHandler *NhnCloudVMHandler) createWinInitUserData(passWord string) (*str
 	fileStr := string(fileData)
 	fileStr = strings.ReplaceAll(fileStr, "{{username}}", DefaultWindowsUserName)
 	fileStr = strings.ReplaceAll(fileStr, "{{PASSWORD}}", passWord) // For Windows VM
-	// cblogger.Info("\n# fileStr : ")
-	// spew.Dump(fileStr)
 	return &fileStr, nil
 }
 

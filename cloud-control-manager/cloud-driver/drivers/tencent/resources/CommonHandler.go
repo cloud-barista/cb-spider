@@ -244,7 +244,7 @@ func DescribeSnapshotStatus(client *cbs.Client, snapshotIID irs.IID) (string, er
 	return status, nil
 }
 
-// Image에서 OS Type 추출
+// Extract the OS type from the image
 // "OsName": "TencentOS Server 3.1 (TK4)",
 // "Platform": "TencentOS",
 func GetOsType(cvmImage cvm.Image) string {
@@ -281,7 +281,7 @@ func DescribeRegions(client *cvm.Client) (*cvm.DescribeRegionsResponse, error) {
 	return responseRegions, nil
 }
 
-// ListOrgZone : 클라이언트가 Region 정보를 갖고 있음.
+// ListOrgZone: the client already holds the region
 func DescribeZones(client *cvm.Client) (*cvm.DescribeZonesResponse, error) {
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -310,7 +310,7 @@ func DescribeZones(client *cvm.Client) (*cvm.DescribeZonesResponse, error) {
 	return responseZones, nil
 }
 
-// subnet 목록 조회 by vpc
+// List subnets by VPC
 func ListSubnet(client *vpc.Client, reqVpcId string) ([]irs.SubnetInfo, error) {
 	cblogger.Infof("reqVpcId : [%s]", reqVpcId)
 	var arrSubnetInfoList []irs.SubnetInfo
@@ -381,7 +381,7 @@ func ListSubnet(client *vpc.Client, reqVpcId string) ([]irs.SubnetInfo, error) {
 	return arrSubnetInfoList, nil
 }
 
-// subnet 단건 조회
+// Get a single subnet
 func GetSubnet(client *vpc.Client, reqVpcId string, reqSubnetId string) (irs.SubnetInfo, error) {
 	resultSubnetInfo := irs.SubnetInfo{}
 	subnetList, err := ListSubnet(client, reqVpcId)
@@ -395,6 +395,6 @@ func GetSubnet(client *vpc.Client, reqVpcId string, reqSubnetId string) (irs.Sub
 		}
 	}
 
-	// 못찾으면 not found error
+	// return a not-found error if missing
 	return resultSubnetInfo, errors.New("cannot find the subnet")
 }

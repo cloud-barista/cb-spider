@@ -220,7 +220,6 @@ func VPCMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -371,7 +370,6 @@ func SecurityGroupMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -506,7 +504,6 @@ func KeyPairMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -640,7 +637,6 @@ func VMMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -773,7 +769,6 @@ func NLBMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -908,7 +903,6 @@ func DiskMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -1043,7 +1037,6 @@ func MyImageMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 
@@ -1176,6 +1169,5 @@ func ClusterMgmt(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }

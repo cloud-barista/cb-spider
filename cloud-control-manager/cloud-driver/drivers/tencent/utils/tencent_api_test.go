@@ -104,45 +104,6 @@ func TestDeleteCluster(t *testing.T) {
 	}
 }
 
-/*
-{"LaunchConfigurationName":"cls-ke0ztn01_nodepool-x","ImageId":"img-pi0ii46r","InstanceType":"S3.MEDIUM2","SystemDisk":{"DiskType":"CLOUD_PREMIUM","DiskSize":50}}
-
-{"AutoScalingGroupName":"cls-ke0ztn01_nodepool-x","LaunchConfigurationId":"asc-idvw29yj","MaxSize":3,"MinSize":0,"VpcId":"vpc-q1c6fr9e","DesiredCapacity":0,"SubnetIds":["subnet-rl79gxhv"]}
-*/
-
-// // lc_json_str := `{
-// // 	"LaunchConfigurationName": "cls-ke0ztn01_nodepool-x",
-// // 	"ImageId": "img-pi0ii46r",
-// // 	"InstanceType": "S3.MEDIUM2",
-// // 	"SystemDisk": {
-// // 		"DiskType": "CLOUD_PREMIUM",
-// // 		"DiskSize": 50
-// // 	}
-// // }`
-// /*
-// 	https://intl.cloud.tencent.com/ko/document/product/457/33852?lang=ko&pg=
-// 	The pass-through parameters for launch configuration creation, in the format of a JSON string.
-// 	For more information, see the CreateLaunchConfiguration API.
-// 	ImageId is not required as it is already included in the cluster dimension.
-// 	UserData is not required as it's set through the UserScript.
-// */
-
-// image_ids
-// img-pi0ii46r
-// Ubuntu Server 18.04.1 LTS 64bit
-// https://console.intl.cloud.tencent.com/cvm/image/index?rid=1&imageType=PUBLIC_IMAGE
-// https://console.intl.cloud.tencent.com/cvm/image?rid=1&imageType=PUBLIC_IMAGE
-
-// /*
-// System disk type. For more information on limits of system disk types, see Cloud Disk Types. Valid values:
-// LOCAL_BASIC: local disk
-// LOCAL_SSD: local SSD disk
-// CLOUD_BASIC: HDD cloud disk
-// CLOUD_PREMIUM: premium cloud storage
-// CLOUD_SSD: SSD cloud disk
-
-// Default value: CLOUD_PREMIUM.
-
 func TestCreateNodeGroup(t *testing.T) {
 
 	// cluster

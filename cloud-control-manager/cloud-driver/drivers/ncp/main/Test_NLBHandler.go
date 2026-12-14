@@ -98,13 +98,6 @@ func handleNLB() {
 				Timeout:   -1,
 				Threshold: -1,
 			},
-			// HealthChecker: irs.HealthCheckerInfo{
-			// 	Protocol:  "TCP",
-			// 	Port:      "8080",
-			// 	Interval:  30,
-			// 	Timeout:   5,
-			// 	Threshold: 3,
-			// },
 		}
 
 		updateListener := irs.ListenerInfo{
@@ -302,16 +295,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	return resourceHandler, nil
 }
 
-// Region: The name of the region to use (e.g., ap-northeast-2)
-// ImageID: The AMI ID to use for creating the VM (e.g., ami-047f7b46bd6dd5d84)
-// BaseName: The prefix name to use when creating multiple VMs (VMs will be created in the format "BaseName" + "_" + "number") (e.g., mcloud-barista)
-// VmID: The EC2 instance ID to test the lifecycle
-// InstanceType: The instance type to use when creating the VM (e.g., t2.micro)
-// KeyName: The key pair name to use when creating the VM (e.g., mcloud-barista-keypair)
-// MinCount: The minimum number of instances to create
-// MaxCount: The maximum number of instances to create
-// SubnetId: The SubnetId of the VPC where the VM will be created (e.g., subnet-cf9ccf83)
-// SecurityGroupID: The security group ID to apply to the created VM (e.g., sg-0df1c209ea1915e4b)
 type Config struct {
 	Ncp struct {
 		NcpAccessKeyID string `yaml:"ncp_access_key_id"`
@@ -336,10 +319,6 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	// # Set Environment Value of Project Root Path
-	// goPath := os.Getenv("GOPATH")
-	// rootPath := goPath + "/src/github.com/cloud-barista/ncp/ncp/main"
-	// cblogger.Debugf("Test Config file : [%]", rootPath+"/config/config.yaml")
 	rootPath 	:= os.Getenv("CBSPIDER_ROOT")
 	configPath 	:= rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)

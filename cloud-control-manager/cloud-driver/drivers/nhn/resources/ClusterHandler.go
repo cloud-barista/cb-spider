@@ -333,11 +333,11 @@ func (nch *NhnCloudClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, erro
 	return true, nil
 }
 
-// 업그레이드 순서
-// default-master 노드 그룹을 업그레이드한다.
-// default-master 업그레이드가 완료되면, worker 노드들을 업그레이드 한다.
-// default-master 업그레이드가 완료되기 전에는 worker 노드를 업그레이드 할 수 없다.
-// default-master 업그레이드가 완료된 후에 (10분? 정도 소요됨) worker 노드를 업그레이드해야 한다.
+// Upgrade order:
+// 1. Upgrade the default-master node group.
+// 2. Then upgrade the worker nodes.
+// Workers cannot be upgraded before the default-master upgrade completes
+// (it takes about 10 minutes).
 func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion string) (irs.ClusterInfo, error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -1389,7 +1389,7 @@ func (nch *NhnCloudClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo
 }
 
 func (nch *NhnCloudClusterHandler) deleteCluster(clusterId string) error {
-	// cluster subresource Clean 현재 없음
+	// no cluster subresource cleanup yet
 
 	err := nhnDeleteCluster(nch.ClusterClient, clusterId)
 	if err != nil {
@@ -1642,7 +1642,7 @@ func (nch *NhnCloudClusterHandler) createNodeGroup(clusterId string, nodeGroupRe
 }
 
 func (nch *NhnCloudClusterHandler) deleteNodeGroup(clusterId, nodeGroupId string) error {
-	// nodeGroup subresource Clean 현재 없음
+	// no nodeGroup subresource cleanup yet
 
 	err := nhnDeleteNodeGroup(nch.ClusterClient, clusterId, nodeGroupId)
 	if err != nil {
@@ -2148,7 +2148,6 @@ func nhnGetVpcList(scNetwork *nhnsdk.ServiceClient, external bool) ([]vpcs.VPC, 
 func nhnGetNetworkList(scNetwork *nhnsdk.ServiceClient, external bool) ([]networks.Network, error) {
 	listOpts := networks.ListOpts{
 		RouterExternal: external,
-		//		Shared:         true,
 	}
 	allPages, err := networks.List(scNetwork, listOpts).AllPages()
 	if err != nil {
@@ -2187,7 +2186,6 @@ func nhnGetSubnetListInNetwork(scNetwork *nhnsdk.ServiceClient, networkId string
 func nhnGetSubnetById(scNetwork *nhnsdk.ServiceClient, subnetId string) (*subnets.Subnet, error) {
 	listOpts := subnets.ListOpts{
 		ID: subnetId,
-		//RouterExternal: true,
 	}
 	allPages, err := subnets.List(scNetwork, listOpts).AllPages()
 	if err != nil {
@@ -2225,7 +2223,6 @@ func nhnGetVpc(scNetwork *nhnsdk.ServiceClient, vpcId string) (*vpcs.VPC, error)
 func nhnGetVpcById(scNetwork *nhnsdk.ServiceClient, vpcId string) (*vpcs.VPC, error) {
 	listOpts := vpcs.ListOpts{
 		ID: vpcId,
-		//RouterExternal: true,
 	}
 	allPages, err := vpcs.List(scNetwork, listOpts).AllPages()
 	if err != nil {
@@ -2302,7 +2299,7 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 		return fmt.Errorf("Node Group must be specified")
 	}
 
-	// NHN Cloud의 KeyPair는 클러스터 의존, NodeGroup에 의존하지 않음
+	// NHN Cloud keypairs belong to the cluster, not to a node group
 	var firstKeypairId *irs.IID
 	for i, nodeGroupInfo := range nodeGroupInfoList {
 		if nodeGroupInfo.IId.NameId == "" {
@@ -2317,7 +2314,7 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 			}
 			firstKeypairId = &nodeGroupInfo.KeyPairIID
 		} else {
-			// NameId, SystemId 둘다 값이 있음
+			// both NameId and SystemId are set
 			if nodeGroupInfo.KeyPairIID.NameId != "" && nodeGroupInfo.KeyPairIID.SystemId != "" {
 				if nodeGroupInfo.KeyPairIID.NameId != firstKeypairId.NameId || nodeGroupInfo.KeyPairIID.SystemId != firstKeypairId.SystemId {
 					return fmt.Errorf("Node Group's keypair must all be the same")

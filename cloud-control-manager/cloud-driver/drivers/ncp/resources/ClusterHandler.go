@@ -183,19 +183,11 @@ func (nvch *NcpVpcClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	}
 	cblogger.Debug("To Create a Cluster is In Progress.")
 
-	/*
-		err = nvch.waitUntilClusterSecGroupIsCreated(clusterId)
-		if err != nil {
-			createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
-			return emptyClusterInfo, createErr
-		}
-	*/
-
 	//
 	// Get ClusterInfo
 	//
 
-	// Get ClusterInfo (생성된 클러스터의 uuid로 정보 조회)
+	// Get ClusterInfo (queried by the UUID of the created cluster)
 	clusterInfo, err := nvch.GetCluster(irs.IID{SystemId: clusterId})
 	if err != nil {
 		createErr = fmt.Errorf("Failed to Get Created Cluster Info: %v", err)
@@ -227,7 +219,7 @@ func (nvch *NcpVpcClusterHandler) getSupportedK8sVersions() ([]string, error) {
 func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo) (string, error) {
 	clusterName := clusterReqInfo.IId.NameId
 
-	// 1. 필수 파라미터 검증
+	// 1. Validate required parameters
 	if clusterName == "" || clusterReqInfo.Version == "" || clusterReqInfo.Network.VpcIID.SystemId == "" {
 		return "", fmt.Errorf("required parameter missing (name, version, vpcNo)")
 	}
@@ -235,8 +227,8 @@ func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo)
 		return "", fmt.Errorf("zone is required for NCP cluster creation: RegionInfo.Zone is empty (e.g. KR-1, KR-2)")
 	}
 
-	// 2. NCP 특화 옵션(KeyValueList) 파싱 및 기본값 처리
-	publicNetwork := true // 기본값
+	// 2. Parse the NCP-specific options (KeyValueList) and apply defaults
+	publicNetwork := true // default
 	for _, kv := range clusterReqInfo.KeyValueList {
 		// KVM has a single cluster type, so there is nothing to override. Reject other values
 		// (e.g., the former XEN type) instead of ignoring them, so callers see the change.
@@ -248,7 +240,7 @@ func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo)
 		}
 	}
 
-	// 3. VPC 및 LB 서브넷 준비
+	// 3. Prepare the VPC and LB subnets
 	vpcHandler := NcpVpcVPCHandler{
 		RegionInfo: nvch.RegionInfo,
 		VPCClient:  nvch.VPCClient,
@@ -334,7 +326,7 @@ func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo)
 		}
 	}
 
-	// 4. NodePool(nodeGroup) 매핑 및 이미지 코드 추출
+	// 4. Map the node pools (node groups) and extract the image code
 	var nodePools []*vnks.NodePoolDto
 	for _, ng := range clusterReqInfo.NodeGroupList {
 		if ng.IId.NameId == "" || ng.DesiredNodeSize < 1 || ng.VMSpecName == "" || ng.KeyPairIID.NameId == "" {
@@ -353,12 +345,12 @@ func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo)
 			SoftwareCode:   ncloud.String(params.softwareCode),
 			ServerSpecCode: ncloud.String(params.serverSpecCode),
 			StorageSize:    ncloud.Int32(params.storageSize),
-			// 필요시 SubnetNo, Labels, Taints 등 추가
+			// add SubnetNo, Labels, Taints, etc. if needed
 		}
 		nodePools = append(nodePools, nodePool)
 	}
 
-	// 5. Subnet, LB 서브넷 등 네트워크 정보 준비
+	// 5. Prepare the network info (subnet, LB subnet)
 	var subnetNoList []int32
 	var lbPrivateSubnetNo, lbPublicSubnetNo int32
 	for _, subnet := range vpc.SubnetInfoList {
@@ -387,7 +379,7 @@ func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo)
 		}
 	}
 
-	// 6. NCP API 호출 파라미터 구성
+	// 6. Build the NCP API call parameters
 	vpcNoInt64, err := strconv.ParseInt(vpc.IId.SystemId, 10, 32)
 	if err != nil {
 		return "", fmt.Errorf("failed to parse VPC SystemId '%s' to int32: %v", vpc.IId.SystemId, err)
@@ -402,16 +394,16 @@ func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo)
 		ZoneCode:          ncloud.String(nvch.RegionInfo.Zone),
 		PublicNetwork:     ncloud.Bool(publicNetwork),
 		VpcNo:             ncloud.Int32(int32(vpcNoInt64)),
-		SubnetNoList:      int32List(subnetNoList), // []int32 → []*int32 변환 함수 사용
+		SubnetNoList:      int32List(subnetNoList), // converts []int32 to []*int32
 		LbPrivateSubnetNo: ncloud.Int32(int32(lbPrivateSubnetNo)),
 		LbPublicSubnetNo:  ncloud.Int32(int32(lbPublicSubnetNo)),
-		NodePool:          nodePools, // []*vnks.NodePoolDto 타입으로 전달
+		NodePool:          nodePools, // passed as []*vnks.NodePoolDto
 	}
 
-	// 7. NCP API 호출 및 에러 발생 시 롤백 처리
+	// 7. Call the NCP API and roll back on error
 	createClusterRes, err := nvch.ClusterClient.V2Api.ClustersPost(nvch.Ctx, clusterInputBody)
 	if err != nil {
-		// TODO: 에러 발생 시 롤백(클러스터 삭제) 구현 필요
+		// TODO: roll back (delete the cluster) on error
 		return "", fmt.Errorf("failed to create cluster: %v", err)
 	}
 
@@ -459,42 +451,6 @@ func (nvch *NcpVpcClusterHandler) addSubnetAndWait(vpcNo, subnetName, subnetRang
 	return nil
 }
 
-/*
-// Nodegroup이 Activty 상태일때까지 대기함.
-
-	func (nvch *NcpVpcClusterHandler) WaitUntilNodegroupActive(clusterName string, nodegroupName string) error {
-		cblogger.Debugf("Cluster Name : [%s] / NodegroupName : [%s]", clusterName, nodegroupName)
-		input := &vnks.DescribeNodegroupInput{
-			ClusterName:   ncloud.String(clusterName),
-			NodegroupName: ncloud.String(nodegroupName),
-		}
-
-		err := nvch.ClusterClient.WaitUntilNodegroupActive(input)
-		if err != nil {
-			cblogger.Errorf("failed to wait until Nodegroup Active : %v", err)
-			return err
-		}
-			   cblogger.Debug("=========WaitUntilNodegroupActive() ended")
-		return nil
-	}
-
-// Cluster가 Activty 상태일때까지 대기함.
-
-	func (nvch *NcpVpcClusterHandler) WaitUntilClusterActive(clusterName string) error {
-		cblogger.Debugf("Cluster Name : [%s]", clusterName)
-		input := &vnks.DescribeClusterInput{
-			Name: ncloud.String(clusterName),
-		}
-
-		err := nvch.ClusterClient.WaitUntilClusterActive(input)
-		if err != nil {
-			cblogger.Errorf("failed to wait until cluster Active: %v", err)
-			return err
-		}
-		cblogger.Debug("=========WaitUntilClusterActive() ended")
-		return nil
-	}
-*/
 func (nvch *NcpVpcClusterHandler) ListCluster() (_ []*irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -606,7 +562,7 @@ func (nvch *NcpVpcClusterHandler) convertCluster(targetCluster *vnks.Cluster) (i
 		createdTime = parsedTime
 	}
 
-	// ACG(Access Control Group)를 SecurityGroupIIDs로 매핑
+	// Map the ACGs (Access Control Groups) to SecurityGroupIIDs
 	securityGroupIIDs := []irs.IID{}
 	if targetCluster.AcgNo != nil {
 		securityGroupIIDs = append(securityGroupIIDs, irs.IID{
@@ -615,7 +571,7 @@ func (nvch *NcpVpcClusterHandler) convertCluster(targetCluster *vnks.Cluster) (i
 		})
 	}
 
-	// KeyValueList에 부가 정보 추가
+	// Add extra info to KeyValueList
 	keyValueList := []irs.KeyValue{
 		{Key: "Status", Value: ncloud.StringValue(targetCluster.Status)},
 		{Key: "Uuid", Value: ncloud.StringValue(targetCluster.Uuid)},
@@ -670,7 +626,7 @@ func (nvch *NcpVpcClusterHandler) convertCluster(targetCluster *vnks.Cluster) (i
 		KeyValueList: keyValueList,
 	}
 
-	// NodePool 상세 정보 KeyValueList 포함 (NHN/GCP 스타일)
+	// Include the node pool details in KeyValueList (as NHN and GCP do)
 	for _, np := range targetCluster.NodePool {
 		onAutoScaling := false
 		minNodeSize := 0
@@ -871,7 +827,7 @@ func getServerAddress() string {
 // Unlike the static token approach, this embeds an exec command that calls CB-Spider's
 // token API at kubectl execution time, avoiding Access Key exposure in kubeconfig.
 // CB-Spider server must be accessible from the kubectl execution environment.
-// Note: AWS/GCP와 달리 (string, error)를 반환하는 이유: NCP는 내부에서 API 호출 및 YAML 파싱이 필요하므로 에러 전파가 필수이다.
+// Note: unlike AWS/GCP this returns (string, error), because NCP calls the API and parses YAML internally and must propagate errors.
 func (nvch *NcpVpcClusterHandler) getDynamicKubeConfig(cluster *vnks.Cluster) (string, error) {
 	if cluster.Uuid == nil {
 		return "", fmt.Errorf("cluster UUID is nil")
@@ -1266,30 +1222,6 @@ func (nvch *NcpVpcClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 
 func (nvch *NcpVpcClusterHandler) ListNodeGroup(clusterIID irs.IID) ([]*irs.NodeGroupInfo, error) {
 	return nil, nil
-	/*
-		input := &vnks.ListNodegroupsInput{
-			ClusterName: ncloud.String(clusterIID.SystemId),
-		}
-		cblogger.Debug(input)
-
-		result, err := nvch.ClusterClient.ListNodegroups(input)
-		if err != nil {
-			cblogger.Error(err)
-			return nil, err
-		}
-		cblogger.Debug(result)
-		nodeGroupInfoList := []*irs.NodeGroupInfo{}
-		for _, nodeGroupName := range result.Nodegroups {
-			nodeGroupInfo, err := nvch.GetNodeGroup(clusterIID, irs.IID{SystemId: *nodeGroupName})
-			if err != nil {
-				cblogger.Error(err)
-				//return nil, err
-				continue
-			}
-			nodeGroupInfoList = append(nodeGroupInfoList, &nodeGroupInfo)
-		}
-		return nodeGroupInfoList, nil
-	*/
 }
 
 func (nvch *NcpVpcClusterHandler) GetNodeGroup(clusterIID irs.IID, nodeGroupIID irs.IID) (irs.NodeGroupInfo, error) {
@@ -1426,36 +1358,6 @@ func (nvch *NcpVpcClusterHandler) GetNodeGroup(clusterIID irs.IID, nodeGroupIID 
 
 func (nvch *NcpVpcClusterHandler) GetAutoScalingGroups(autoScalingGroupName string) ([]irs.IID, error) {
 	return nil, nil
-	/*
-		input := &vautoscaling.DescribeAutoScalingGroupsInput{
-			AutoScalingGroupNames: []*string{
-				ncloud.String(autoScalingGroupName),
-			},
-		}
-
-		result, err := nvch.ASClient.DescribeAutoScalingGroups(input)
-		cblogger.Debug(result)
-
-		if err != nil {
-			cblogger.Error(err)
-			cblogger.Error(err.Error())
-			return nil, err
-		}
-
-		//nodeList := []*irs.IID{}
-		nodeList := []irs.IID{}
-		//AutoScalingGroups
-		if len(result.AutoScalingGroups) > 0 {
-			for _, curGroup := range result.AutoScalingGroups[0].Instances {
-				cblogger.Debugf("   ====> [%s]", *curGroup.InstanceId)
-				nodeList = append(nodeList, irs.IID{SystemId: *curGroup.InstanceId})
-			}
-		}
-
-		cblogger.Debug("**VM Instance List**")
-		cblogger.Debug(nodeList)
-		return nodeList, nil
-	*/
 }
 
 func (nvch *NcpVpcClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGroupIID irs.IID, on bool) (bool, error) {
@@ -1654,198 +1556,7 @@ func (nvch *NcpVpcClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupI
 func (nvch *NcpVpcClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion string) (irs.ClusterInfo, error) {
 	cblogger.Infof("Cluster SystemId : [%s] / Request New Version : [%s]", clusterIID.SystemId, newVersion)
 	return irs.ClusterInfo{}, nil
-
-	/*
-		// -- version 만 update인 경우
-		input := &vnks.UpdateClusterVersionInput{
-			Name:    ncloud.String(clusterIID.SystemId),
-			Version: ncloud.String(newVersion),
-		}
-
-		result, err := nvch.ClusterClient.UpdateClusterVersion(input)
-		if err != nil {
-			cblogger.Error(err)
-		}
-		cblogger.Debug(result)
-		// getClusterInfo
-		return irs.ClusterInfo{}, nil
-	*/
 }
-
-/*
-func (nvch *NcpVpcClusterHandler) getRole(role irs.IID) (*iam.GetRoleOutput, error) {
-	input := &iam.GetRoleInput{
-		RoleName: ncloud.String(role.SystemId),
-	}
-
-	result, err := nvch.Iam.GetRole(input)
-	if err != nil {
-		if aerr, ok := err.(awserr.Error); ok {
-			switch aerr.Code() {
-			case iam.ErrCodeNoSuchEntityException:
-				cblogger.Error(iam.ErrCodeNoSuchEntityException, aerr.Error())
-			case iam.ErrCodeServiceFailureException:
-				cblogger.Error(iam.ErrCodeServiceFailureException, aerr.Error())
-			default:
-				cblogger.Error(aerr.Error())
-			}
-		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
-			cblogger.Error(err.Error())
-		}
-		return nil, err
-	}
-
-	return result, nil
-}
-*/
-
-/*
-// EKS의 NodeGroup정보를 Spider의 NodeGroup으로 변경
-func (nvch *NcpVpcClusterHandler) convertNodeGroup(nodeGroupOutput *vnks.DescribeNodegroupOutput) (irs.NodeGroupInfo, error) {
-		nodeGroup := nodeGroupOutput.Nodegroup
-		//nodeRole := nodeGroup.NodeRole
-		//version := nodeGroup.Version
-		//releaseVersion := nodeGroup.ReleaseVersion
-
-		//subnetList := nodeGroup.Subnets
-		//nodeGroupStatus := nodeGroup.Status
-		nodeGroupInfo.Status = irs.NodeGroupStatus(*nodeGroup.Status)
-		instanceTypeList := nodeGroup.InstanceTypes // spec
-
-		//nodes := nodeGroup.Health.Issues[0].ResourceIds // 문제 있는 node들만 있는것이 아닌지..
-		rootDiskSize := nodeGroup.DiskSize
-		//nodeGroup.Taints// 미사용
-		nodeGroupTagList := nodeGroup.Tags
-		scalingConfig := nodeGroup.ScalingConfig
-		//nodeGroup.RemoteAccess
-		nodeGroupName := nodeGroup.NodegroupName
-
-		//nodeGroup.LaunchTemplate //미사용
-		//clusterName := nodeGroup.ClusterName
-		//capacityType := nodeGroup.CapacityType // "ON_DEMAND"
-		nodeGroupInfo.ImageIID.NameId = *nodeGroup.AmiType // AL2_x86_64"
-		//createTime := nodeGroup.CreatedAt
-		//health := nodeGroup.Health // Code, Message, ResourceIds	// ,"Health":{"Issues":[{"Code":"NodeCreationFailure","Message":"Unhealthy nodes in the kubernetes cluster",
-		//labelList := nodeGroup.Labels
-		//nodeGroupArn := nodeGroup.NodegroupArn
-		//nodeGroupResources := nodeGroup.Resources
-		//nodeGroupResources.AutoScalingGroups// 미사용
-		//nodeGroupResources.RemoteAccessSecurityGroup// 미사용
-
-		//=============
-		//VM 노드 조회
-		//=============
-		// 오토스케일링 그룹 목록에서 VM 목록 정보 추출
-		//"Resources":{"AutoScalingGroups":[{"Name":"eks-cb-eks-nodegroup-test-fec135d9-c812-8862-e3b0-7b773ce70d2e"}],
-
-		if !reflect.ValueOf(nodeGroup.Resources).IsNil() {
-			if !reflect.ValueOf(nodeGroup.Resources.AutoScalingGroups).IsNil() {
-				autoscalingGroupName := *nodeGroup.Resources.AutoScalingGroups[0].Name //"eks-cb-eks-node-test02a-aws-9cc2876a-d3cb-2c25-55a8-9a19c431e716"
-				cblogger.Debugf("autoscalingGroupName : [%s]", autoscalingGroupName)
-
-				if autoscalingGroupName != "" {
-					nodeList, errNodeList := nvch.GetAutoScalingGroups(autoscalingGroupName)
-					if errNodeList != nil {
-						return irs.NodeGroupInfo{}, errNodeList
-					}
-
-					nodeGroupInfo.Nodes = nodeList
-				}
-			}
-		}
-
-		nodeGroupInfo.DesiredNodeSize = int(*scalingConfig.DesiredSize)
-		nodeGroupInfo.MinNodeSize = int(*scalingConfig.MinSize)
-		nodeGroupInfo.MaxNodeSize = int(*scalingConfig.MaxSize)
-
-		if nodeGroupTagList == nil {
-			nodeGroupTagList = make(map[string]*string)
-			nodeGroupTagList[NODEGROUP_TAG] = nodeGroupName
-		}
-		nodeGroupTag := ""
-		for key, val := range nodeGroupTagList {
-			if val == nil {
-				continue
-			}
-			if strings.EqualFold(key, "value") || strings.EqualFold(key, NODEGROUP_TAG) {
-				nodeGroupTag = *val
-				break
-			}
-			cblogger.Debug(key, *val)
-		}
-		//printToJson(nodeGroupTagList)
-		cblogger.Debug("nodeGroupName=", *nodeGroupName)
-		cblogger.Debug("tag=", nodeGroupTagList[NODEGROUP_TAG])
-		nodeGroupInfo.IId = irs.IID{
-			NameId:   nodeGroupTag, // TAG에 이름
-			SystemId: *nodeGroupName,
-		}
-		nodeGroupInfo.VMSpecName = *instanceTypeList[0]
-		//nodeGroupInfo.ImageIID
-
-		if !reflect.ValueOf(nodeGroup.RemoteAccess).IsNil() {
-			if !reflect.ValueOf(nodeGroup.RemoteAccess.Ec2SshKey).IsNil() {
-				nodeGroupInfo.KeyPairIID = irs.IID{
-					SystemId: *nodeGroup.RemoteAccess.Ec2SshKey,
-				}
-			}
-		}
-
-		//nodeGroupInfo.RootDiskSize = strconv.FormatInt(*nodeGroup.DiskSize, 10)
-		nodeGroupInfo.RootDiskSize = strconv.FormatInt(*rootDiskSize, 10)
-
-		// TODO : node 목록 NodegroupArn 으로 조회해야하나??
-		//nodeList := []irs.IID{}
-		//if nodeList != nil {
-		//	for _, nodeId := range nodes {
-		//		nodeList = append(nodeList, irs.IID{NameId: "", SystemId: *nodeId})
-		//	}
-		//}
-		//nodeGroupInfo.NodeList = nodeList
-		//cblogger.Info("NodeGroup")
-		//	{"Nodegroup":
-		//		{"AmiType":"AL2_x86_64"
-		//		,"CapacityType":"ON_DEMAND"
-		//		,"ClusterName":"cb-eks-cluster"
-		//		,"CreatedAt":"2022-08-05T01:51:49.673Z"
-		//		,"DiskSize":20
-		//		,"Health":{
-		//					"Issues":[
-		//							{"Code":"NodeCreationFailure"
-		//							,"Message":"Unhealthy nodes in the kubernetes cluster"
-		//							,"ResourceIds":["i-06ee95583f3f7de5c","i-0a283a92dcce27aa8"]}]},
-		//		"InstanceTypes":["t3.medium"],
-		//		"Labels":{},
-		//		"LaunchTemplate":null,
-		//		"ModifiedAt":"2022-08-05T02:15:14.308Z",
-		//		"NodeRole":"arn:aws:iam::050864702683:role/cb-eks-nodegroup-role",
-		//		"NodegroupArn":"arn:aws:eks:ap-northeast-2:050864702683:nodegroup/cb-eks-cluster/cb-eks-nodegroup-test/fec135d9-c812-8862-e3b0-7b773ce70d2e","NodegroupName":"cb-eks-nodegro
-		//up-test",
-		//		"ReleaseVersion":"1.22.9-20220725",
-		//		"RemoteAccess":{"Ec2SshKey":"cb-webtool","SourceSecurityGroups":["sg-04607666"]},
-		//		"Resources":{"AutoScalingGroups":[{"Name":"eks-cb-eks-nodegroup-test-fec135d9-c812-8862-e3b0-7b773ce70d2e"}],
-		//		"RemoteAccessSecurityGroup":null},
-		//		"ScalingConfig":{"DesiredSize":2,"MaxSize":2,"MinSize":2},
-		//		"Status":"CREATE_FAILED",
-		//		"Subnets":["subnet-262d6d7a","subnet-d0ee6fab","subnet-875a62cb","subnet-e08f5b8b"],
-		//		"Tags":{},
-		//		"Taints":null,
-		//		"UpdateConfig":{"MaxUnavailable":1,"MaxUnavailablePercentage":null},
-		//		"Version":"1.22"}}
-
-		//nodeGroupArn
-		// arn format
-		//arn:partition:service:region:account-id:resource-id
-		//arn:partition:service:region:account-id:resource-type/resource-id
-		//arn:partition:service:region:account-id:resource-type:resource-id
-
-		PrintToJson(nodeGroupInfo)
-//return irs.NodeGroupInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "Extraction error", nil)
-		return nodeGroupInfo, nil
-}
-*/
 
 // nodePoolParams holds the per-node-pool values NKS needs on KVM.
 type nodePoolParams struct {
@@ -1967,23 +1678,7 @@ func findKeyValue(list []irs.KeyValue, key string) string {
 	return ""
 }
 
-/*
-func (nvch *NcpVpcClusterHandler) getRoleNo(roleName string) (string, error) {
-	optionsRes, err := ncpOptionServerImageGet(nvch.ClusterClient, nvch.Ctx, hypervisorCodeDefault)
-	if err != nil {
-		return []string{}, err
-	}
-
-	for _, optionRes := range optionsRes {
-		nameAndId := fmt.Sprintf("%s[Code=%s]", ncloud.StringValue(optionRes.Label), ncloud.StringValue(optionRes.Value))
-		serverImageList = append(serverImageList, nameAndId)
-	}
-
-	return serverImageList, nil
-}
-*/
-
-// deleteCluster: 실제 NCP 클러스터 삭제 로직만 담당하는 헬퍼 함수
+// deleteCluster is a helper that only deletes the NCP cluster
 func (nvch *NcpVpcClusterHandler) deleteCluster(clusterId string) error {
 	err := nvch.ClusterClient.V2Api.ClustersUuidDelete(nvch.Ctx, &clusterId)
 	if err != nil {
@@ -2326,7 +2021,7 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 		return fmt.Errorf("Node Group must be specified")
 	}
 
-	// NCP VPC의 KeyPair는 클러스터 의존, NodeGroup에 의존하지 않음
+	// In NCP VPC the KeyPair belongs to the cluster, not to the node group
 	var firstKeypairId *irs.IID
 	for i, nodeGroupInfo := range nodeGroupInfoList {
 		if nodeGroupInfo.IId.NameId == "" {
@@ -2341,7 +2036,7 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 			}
 			firstKeypairId = &nodeGroupInfo.KeyPairIID
 		} else {
-			// NameId, SystemId 둘다 값이 있음
+			// both NameId and SystemId are set
 			if nodeGroupInfo.KeyPairIID.NameId != "" && nodeGroupInfo.KeyPairIID.SystemId != "" {
 				if nodeGroupInfo.KeyPairIID.NameId != firstKeypairId.NameId || nodeGroupInfo.KeyPairIID.SystemId != firstKeypairId.SystemId {
 					return fmt.Errorf("Node Group's keypair must all be the same")

@@ -60,12 +60,12 @@ func GetCallLogScheme(region idrv.RegionInfo, resourceType call.RES_TYPE, resour
 	}
 }
 
-// 서브넷 CIDR 생성 (CIDR C class 기준 생성)
+// generate subnet CIDR (based on CIDR class C)
 /*func CreateSubnetCIDR(subnetList []*irs.VPCHandler) (*string, error) {
 
 	addressPrefix := "0.0.0.0/24"
 
-	// CIDR C class 최대값 찾기
+	// find the max CIDR class C
 	maxClassNum := 0
 	for _, subnet := range subnetList {
 		//addressArr := strings.Split(subnet.AddressPrefix, ".")
@@ -85,7 +85,7 @@ func GetCallLogScheme(region idrv.RegionInfo, resourceType call.RES_TYPE, resour
 		maxClassNum = maxClassNum + 1
 	}
 
-	// 서브넷 CIDR 할당
+	// allocate subnet CIDR
 	vNetIP := strings.Split(CBVnetDefaultCidr, "/")
 	vNetIPClass := strings.Split(vNetIP[0], ".")
 	subnetCIDR := fmt.Sprintf("%s.%s.%d.0/24", vNetIPClass[0], vNetIPClass[1], maxClassNum)

@@ -30,7 +30,7 @@ func (securityHandler *IbmSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 	hiscallInfo := GetCallLogScheme(securityHandler.Region, call.SECURITYGROUP, securityReqInfo.IId.NameId, "CreateSecurity()")
 	start := call.Start()
 
-	// req 체크
+	// Check req
 	err := checkSecurityReqInfo(securityReqInfo)
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create Security. err = %s", err.Error()))
@@ -451,7 +451,7 @@ func (securityHandler *IbmSecurityHandler) AddRules(sgIID irs.IID, securityRules
 		return irs.SecurityInfo{}, getErr
 	}
 	var updateRules []irs.SecurityRuleInfo
-	// 추가될 Rule 판단
+	// Decide the rules to add
 	for _, newRule := range *securityRules {
 		existCheck := false
 		for _, baseRule := range *securityGroupInfo.SecurityRules {

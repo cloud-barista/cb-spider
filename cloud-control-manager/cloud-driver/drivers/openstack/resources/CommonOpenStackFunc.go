@@ -61,7 +61,6 @@ func GetCallLogScheme(endpoint string, resourceType call.RES_TYPE, resourceName 
 }
 
 func GetPublicVPCInfo(client *gophercloud.ServiceClient, typeName string) (string, error) {
-	// VPC 목록 조회
 	iTrue := true
 	listOpts := external.ListOptsExt{
 		ListOptsBuilder: networks.ListOpts{},
@@ -72,7 +71,6 @@ func GetPublicVPCInfo(client *gophercloud.ServiceClient, typeName string) (strin
 		cblogger.Error("Failed to get vpc list, err=%s", err)
 		return "", err
 	}
-	// external VPC 필터링
 	var extVpcList []NetworkWithExt
 	err = networks.ExtractNetworksInto(page, &extVpcList)
 	if err != nil {

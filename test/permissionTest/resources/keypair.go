@@ -21,7 +21,7 @@ type KeypairResponse struct{
 	VMUserID  string `json:"VMUserID"`
 }
 
-// Keypair 목록 응답 구조
+// Keypair list response
 type KeypairListResponse struct {
 	KeypairList []KeypairResponse `json:"keypair"`
 }
@@ -130,7 +130,7 @@ func (k KeypairResource) ReadResource(conn string, errChan chan<- error) error {
 		return fmt.Errorf("[ERROR] %s failed to parse Keypair response: %v", connectionName, err)
 	}
 
-	// ✅ 생성한 Keypair가 모두 조회되는지 확인
+	// check that all created Keypairs are listed
 	expectedKeypairs := map[string]bool{
 		"keypair-rw-1":  false,
 		"keypair-rw-2":  false,
@@ -144,7 +144,7 @@ func (k KeypairResource) ReadResource(conn string, errChan chan<- error) error {
 		}
 	}
 
-	// ✅ 모든 Keypair가 조회되었는지 확인
+	// check that all Keypairs were retrieved
 	allFound := true
 	for keypair, found := range expectedKeypairs {
 		if !found {
@@ -178,7 +178,7 @@ func (k KeypairResource) DeleteResource(conn string, errChan chan<- error) error
 		keypairs = []string{
 			fmt.Sprintf("%s-keypair-1", conn),
 			fmt.Sprintf("%s-keypair-2", conn),
-		} // Default Keypair 이름 설정
+		} // set default Keypair name
 	}
 
 	var wg sync.WaitGroup

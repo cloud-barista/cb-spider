@@ -188,19 +188,14 @@ type DescribeVSwitchesResponse struct {
 }
 
 /*
-* ECS Instances 아래에 Tags and ResourceGroup이 있음.
+* Tags and ResourceGroup live under ECS Instances.
 AddTag(resType RSType, resIID IID, tag KeyValue) (KeyValue, error)
 */
 func (tagHandler *AlibabaTagHandler) AddTag(resType irs.RSType, resIID irs.IID, tag irs.KeyValue) (irs.KeyValue, error) {
-	//hiscallInfo := GetCallLogScheme(tagHandler.Region, call.TAG, resIID.NameId, "CreateTag()")
 
 	cblogger.Info("Start AddTag : ", tag)
-	//regionID := tagHandler.Region.Region
 
-	// 생성된 Tag 정보 획득 후, Tag 정보 리턴
-	//tagInfo := irs.TagInfo{}
-
-	// 지원하는 resource Type인지 확인
+	// Check that the resource type is supported
 	alibabaResourceType, err := GetAlibabaResourceType(resType)
 	if err != nil {
 		//return tagInfo, err
@@ -221,33 +216,13 @@ func (tagHandler *AlibabaTagHandler) AddTag(resType irs.RSType, resIID irs.IID, 
 		// queryParams["Tag.1.Key"] = tag.Key
 		// queryParams["Tag.1.Value"] = tag.Value
 
-		// start := call.Start()
-		// response, err := CallEcsRequest(resType, tagHandler.Client, tagHandler.Region, "AddTags", queryParams)
-		// LoggingInfo(hiscallInfo, start)
-
-		// if err != nil {
-		// 	cblogger.Error(err.Error())
-		// 	LoggingError(hiscallInfo, err)
-		// }
-		// cblogger.Debug(response.GetHttpContentString())
-
-		// expectStatus := true // 예상되는 상태 : 있어야 하므로 true
-		// result, err := waitForTagExist(tagHandler.Client, tagHandler.Region, resType, resIID, tag.Key, expectStatus)
-		// if err != nil {
-		// 	return tag, err
-		// }
-		// cblogger.Debug("Expect Status ", expectStatus, ", result Status ", result)
-		// if !result {
-		// 	return tag, errors.New("waitForTagExist Error ")
-		// }
-
 		response, err := AddEcsTags(tagHandler.Client, tagHandler.Region, resType, resIID, tag)
 		if err != nil {
 			return tag, err
 		}
 		cblogger.Debug("AddEcsTags response", response)
 
-		// 성공했으면 해당 Tag return.
+		// On success return the tag
 	case "cs":
 		response, err := aliAddCsTag(tagHandler.CsClient, tagHandler.Region, resType, resIID, tag)
 		if err != nil {
@@ -270,7 +245,7 @@ func (tagHandler *AlibabaTagHandler) AddTag(resType irs.RSType, resIID irs.IID, 
 		}
 		response, err := aliAddNasTag(tagHandler.NasClient, tagHandler.Region, resType, resIID, tag)
 		if err != nil {
-			// NAS 태그 API가 지원되지 않는 경우 경고 로그만 남기고 성공으로 처리
+			// NAS tag API not supported: only warn and treat as success
 			if strings.Contains(err.Error(), "InvalidAction.NotFound") || strings.Contains(err.Error(), "not found") {
 				cblogger.Warnf("NAS tag API not supported in this region: %v", err)
 				return tag, nil
@@ -289,43 +264,13 @@ func (tagHandler *AlibabaTagHandler) AddTag(resType irs.RSType, resIID irs.IID, 
 
 	}
 
-	// request Tag를 retrun하므로 해당 Tag 정보조회 필요없음
-	// // 해당 resource의 tag를 가져온다.
-	// tagResponse, err := DescribeDescribeTags(tagHandler.Client, tagHandler.Region, resType, resIID, tag.Key)
-	// if err != nil {
-	// 	return tag, err
-	// }
-
-	// // tag들 추출
-	// resTags := ecs.DescribeTagsResponse{}
-	// tagResponseStr := tagResponse.GetHttpContentString()
-	// err = json.Unmarshal([]byte(tagResponseStr), &resTags)
-	// if err != nil {
-	// 	cblogger.Error(err.Error())
-	// 	return tag, err
-	// }
-
-	// // extract Tag
-	// for _, aliTag := range resTags.Tags.Tag {
-	// 	cblogger.Debug("aliTag ", aliTag)
-	// 	aTagInfo, err := ExtractTagsDescribeInfo(&aliTag)
-	// 	if err != nil {
-	// 		cblogger.Error(err.Error())
-	// 		continue
-	// 	}
-
-	// 	aTagInfo.ResType = resType
-	// 	aTagInfo.ResIId = resIID
-
-	// 	//break // TagList와 같은 function을 호출하나 1개만 사용
-	// 	return aTagInfo, err
-	// }
+	// The request Tag is returned as is, so no lookup is needed
 	return tag, nil
 }
 
 /*
 *
-Tag 목록을 제공한다.
+List tags.
 ListTag(resType RSType, resIID IID) ([]KeyValue, error)
 */
 func (tagHandler *AlibabaTagHandler) ListTag(resType irs.RSType, resIID irs.IID) ([]irs.KeyValue, error) {
@@ -361,18 +306,7 @@ func (tagHandler *AlibabaTagHandler) ListTag(resType irs.RSType, resIID irs.IID)
 
 		for _, aliTag := range resTags.Tags.Tag {
 			cblogger.Debug("aliTag ", aliTag)
-			// aTagInfo, err := ExtractTagsDescribeInfo(&aliTag)
-			// if err != nil {
-			// 	cblogger.Error(err.Error())
-			// 	continue
-			// }
 
-			// aTagInfo.ResType = resType
-			// aTagInfo.ResIId = resIID
-
-			// cblogger.Debug("tag ", aliTag)
-			// cblogger.Debug("TagKey ", aliTag.TagKey)
-			// cblogger.Debug("TagValue ", aliTag.TagValue)
 			aTagInfo := irs.KeyValue{Key: aliTag.TagKey, Value: aliTag.TagValue}
 			cblogger.Debug("tagInfo ", aTagInfo)
 			tagInfoList = append(tagInfoList, aTagInfo)
@@ -388,8 +322,6 @@ func (tagHandler *AlibabaTagHandler) ListTag(resType irs.RSType, resIID irs.IID)
 		resTagResources := AliTagResourcesResponse{}
 
 		cblogger.Debug("resTagResources ", resTagResources)
-		// cblogger.Debug("resTagResources.AliTagResources ", resTagResources.AliTagResources)
-		// cblogger.Debug("resTagResources.AliTagResources.Resources ", resTagResources.AliTagResources.Resources)
 
 		for _, aliTagResource := range response.TagResource {
 			cblogger.Debug("aliTagResource ", aliTagResource)
@@ -399,35 +331,6 @@ func (tagHandler *AlibabaTagHandler) ListTag(resType irs.RSType, resIID irs.IID)
 			tagInfoList = append(tagInfoList, aTagInfo)
 		}
 
-		// resTags := cs.ListTagResourcesResponseBodyTagResources{}
-		// for _, aliTag := range response.TagResources {
-		// // }
-		// // tagResponseStr := response.TagResource
-		// // err = json.Unmarshal([]byte(tagResponseStr), &resTags)
-		// // if err != nil {
-		// // 	cblogger.Error(err.Error())
-		// // 	return tagInfoList, nil
-		// }
-		// // cblogger.Debug("resTags ", resTags)
-
-		// for _, aliTag := range resTags.Tags.Tag {
-		// 	cblogger.Debug("aliTag ", aliTag)
-		// 	// aTagInfo, err := ExtractTagsDescribeInfo(&aliTag)
-		// 	// if err != nil {
-		// 	// 	cblogger.Error(err.Error())
-		// 	// 	continue
-		// 	// }
-
-		// 	// aTagInfo.ResType = resType
-		// 	// aTagInfo.ResIId = resIID
-
-		// 	// cblogger.Debug("tag ", aliTag)
-		// 	// cblogger.Debug("TagKey ", aliTag.TagKey)
-		// 	// cblogger.Debug("TagValue ", aliTag.TagValue)
-		// 	aTagInfo := irs.KeyValue{Key: aliTag.TagKey, Value: aliTag.TagValue}
-		// 	cblogger.Debug("tagInfo ", aTagInfo)
-		// 	tagInfoList = append(tagInfoList, aTagInfo)
-		// }
 	case "nas":
 		if tagHandler.NasClient == nil {
 			cblogger.Error("NAS client is nil - this should not happen. Check TagHandler initialization.")
@@ -435,7 +338,7 @@ func (tagHandler *AlibabaTagHandler) ListTag(resType irs.RSType, resIID irs.IID)
 		}
 		response, err := aliNasListTag(tagHandler.NasClient, tagHandler.Region, resType, resIID)
 		if err != nil {
-			// NAS 태그 API가 지원되지 않는 경우 경고 로그만 남기고 빈 결과 반환
+			// NAS tag API not supported: only warn and return an empty result
 			if strings.Contains(err.Error(), "InvalidAction.NotFound") || strings.Contains(err.Error(), "not found") {
 				cblogger.Warnf("NAS tag API not supported in this region: %v", err)
 				return tagInfoList, nil
@@ -445,7 +348,7 @@ func (tagHandler *AlibabaTagHandler) ListTag(resType irs.RSType, resIID irs.IID)
 		}
 		cblogger.Debug("aliNasListTag ", response)
 
-		// NAS 태그 응답에서 태그 정보 추출
+		// Extract tag info from the NAS tag response
 		for _, nasTag := range response.TagResources.TagResource {
 			aTagInfo := irs.KeyValue{Key: nasTag.TagKey, Value: nasTag.TagValue}
 			cblogger.Debug("tagInfo ", aTagInfo)
@@ -485,7 +388,6 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 			LoggingError(hiscallInfo, err)
 		}
 		cblogger.Debug(response.GetHttpContentString())
-		//spew.Dump(response)
 
 		resTags := ecs.DescribeTagsResponse{}
 		tagResponseStr := response.GetHttpContentString()
@@ -509,12 +411,10 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 
 		cblogger.Debug("aliCsTag ", response)
 
-		// TODO : 단건으로 parsing
+		// TODO: parse a single item
 		resTagResources := AliTagResourcesResponse{}
 
 		cblogger.Debug("resTagResources ", resTagResources)
-		// cblogger.Debug("resTagResources.AliTagResources ", resTagResources.AliTagResources)
-		// cblogger.Debug("resTagResources.AliTagResources.Resources ", resTagResources.AliTagResources.Resources)
 
 		for _, aliTagResource := range response.TagResource {
 			cblogger.Debug("aliTagResource ", aliTagResource)
@@ -530,7 +430,7 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 		}
 		response, err := aliNasListTag(tagHandler.NasClient, tagHandler.Region, resType, resIID)
 		if err != nil {
-			// NAS 태그 API가 지원되지 않는 경우 경고 로그만 남기고 빈 결과 반환
+			// NAS tag API not supported: only warn and return an empty result
 			if strings.Contains(err.Error(), "InvalidAction.NotFound") || strings.Contains(err.Error(), "not found") {
 				cblogger.Warnf("NAS tag API not supported in this region: %v", err)
 				return tagInfo, nil
@@ -540,7 +440,7 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 		}
 		cblogger.Debug("aliNasTag ", response)
 
-		// 특정 키에 해당하는 태그 찾기
+		// find the tag for the given key
 		for _, nasTag := range response.TagResources.TagResource {
 			if nasTag.TagKey == key {
 				tagInfo = irs.KeyValue{Key: nasTag.TagKey, Value: nasTag.TagValue}
@@ -565,25 +465,10 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 		}
 	}
 
-	// for _, aliTag := range resTags.Tags.Tag {
-	// 	cblogger.Debug("aliTag ", aliTag)
-	// 	aTagInfo, err := ExtractTagsDescribeInfo(&aliTag)
-	// 	if err != nil {
-	// 		cblogger.Error(err.Error())
-	// 		continue
-	// 	}
-
-	// 	aTagInfo.ResType = resType
-	// 	aTagInfo.ResIId = resIID
-
-	// 	//break // TagList와 같은 function을 호출하나 1개만 사용
-	// 	return aTagInfo, err
-	// }
-
 	return tagInfo, nil
 }
 
-// 해당 Resource의 Tag 삭제. 요청이 비동기로 되므로 조회를 통해 삭제 될 때까지 대기. 확인되면  return true.
+// RemoveTag removes the tag of the resource. The request is asynchronous, so it waits until the tag is gone, then returns true.
 func (tagHandler *AlibabaTagHandler) RemoveTag(resType irs.RSType, resIID irs.IID, key string) (bool, error) {
 	hiscallInfo := GetCallLogScheme(tagHandler.Region, call.TAG, resIID.NameId, "RemoveTag()")
 	regionID := tagHandler.Region.Region
@@ -618,7 +503,7 @@ func (tagHandler *AlibabaTagHandler) RemoveTag(resType irs.RSType, resIID irs.II
 
 		cblogger.Infof("Successfully deleted %q Task\n", resIID.SystemId)
 
-		expectStatus := false // 예상되는 상태 : 없어야 하므로 fasle
+		expectStatus := false // expected: the tag must be gone, so false
 		result, err := WaitForEcsTagExist(tagHandler.Client, tagHandler.Region, resType, resIID, key, expectStatus)
 		if err != nil {
 			return false, err
@@ -637,12 +522,12 @@ func (tagHandler *AlibabaTagHandler) RemoveTag(resType irs.RSType, resIID irs.II
 
 	case "slb":
 
-		// 삭제할 수 있는 tag의 형태가
+		// The deletable tag format is
 		//[{"TagKey":"Key1","TagValue":"Value1"},{"TagKey":"Key2","TagValue":"Value2"}]
-		// 따라서 해당 nlb 조회 후 tag 포멧을 맞춰서 삭제함
+		// so look up the nlb tags and delete them in that format
 		tagListResponse, err := DescribeDescribeNlbTags(tagHandler.SlbClient, tagHandler.Region, resType, resIID, key)
 		if err != nil {
-			// DescribeTags API 호출 실패 시 에러 처리
+			// handle a DescribeTags API failure
 			cblogger.Error("Error in DescribeDescribeNlbTags:", err)
 			return false, err
 		}
@@ -664,7 +549,7 @@ func (tagHandler *AlibabaTagHandler) RemoveTag(resType irs.RSType, resIID irs.II
 			}
 		}
 
-		// 만약 TagKey에 해당하는 TagValue를 찾지 못했다면
+		// if no TagValue was found for the TagKey
 		if targetTagValue == "" {
 			cblogger.Error("TagKey not found in DescribeTags response")
 			return false, fmt.Errorf("TagKey %s not found", key)
@@ -688,7 +573,7 @@ func (tagHandler *AlibabaTagHandler) RemoveTag(resType irs.RSType, resIID irs.II
 
 		cblogger.Infof("Successfully deleted %q Task\n", resIID.SystemId)
 
-		expectStatus := false // 예상되는 상태 : 없어야 하므로 fasle
+		expectStatus := false // expected: the tag must be gone, so false
 		result, err := WaitForNlbTagExist(tagHandler.SlbClient, tagHandler.Region, resType, resIID, key, expectStatus)
 		if err != nil {
 			return false, err
@@ -704,7 +589,7 @@ func (tagHandler *AlibabaTagHandler) RemoveTag(resType irs.RSType, resIID irs.II
 		}
 		response, err := aliRemoveNasTag(tagHandler.NasClient, tagHandler.Region, resType, resIID, key)
 		if err != nil {
-			// NAS 태그 API가 지원되지 않는 경우 경고 로그만 남기고 성공으로 처리
+			// NAS tag API not supported: only warn and treat as success
 			if strings.Contains(err.Error(), "InvalidAction.NotFound") || strings.Contains(err.Error(), "not found") {
 				cblogger.Warnf("NAS tag API not supported in this region: %v", err)
 				return true, nil
@@ -725,10 +610,10 @@ func (tagHandler *AlibabaTagHandler) RemoveTag(resType irs.RSType, resIID irs.II
 }
 
 // Find tags by tag key or value
-// resType: ALL | VPC, SUBNET, etc.,.  ecs기준 : Ddh, Disk, Eni, Image, Instance, KeyPair, LaunchTemplate, ReservedInstance, Securitygroup, Snapshot, SnapshotPolicy, Volume,
+// resType: ALL | VPC, SUBNET, etc.,.  for ecs: Ddh, Disk, Eni, Image, Instance, KeyPair, LaunchTemplate, ReservedInstance, Securitygroup, Snapshot, SnapshotPolicy, Volume,
 // keyword: The keyword to search for in the tag key or value.
 // if you want to find all tags, set keyword to "" or "*".
-// 해당 Resource Type에 tag가 있는 것들. ListTag는 resourceId가 있으나 당 function은 더 넓음
+// Resources of the given type that have tags. Unlike ListTag, which needs a resourceId, this covers a wider range.
 func (tagHandler *AlibabaTagHandler) FindTag(resType irs.RSType, keyword string) ([]*irs.TagInfo, error) {
 
 	var tagInfoList []*irs.TagInfo
@@ -824,7 +709,7 @@ func (tagHandler *AlibabaTagHandler) FindTag(resType irs.RSType, keyword string)
 		}
 		responseTagList, err := aliNasTagList(tagHandler.NasClient, tagHandler.Region, resType, keyword)
 		if err != nil {
-			// NAS 태그 API가 지원되지 않는 경우 경고 로그만 남기고 빈 결과 반환
+			// NAS tag API not supported: only warn and return an empty result
 			if strings.Contains(err.Error(), "InvalidAction.NotFound") || strings.Contains(err.Error(), "not found") {
 				cblogger.Warnf("NAS tag API not supported in this region: %v", err)
 			} else {
@@ -836,10 +721,10 @@ func (tagHandler *AlibabaTagHandler) FindTag(resType irs.RSType, keyword string)
 		tagInfoList = append(tagInfoList, responseTagList...)
 
 	case "ALL", irs.ALL:
-		// 모든 자원 유형을 포함하는 슬라이스를 선언
+		// declare a slice of all resource types
 		allResourceTypes := []irs.RSType{irs.VM, irs.KEY, irs.SG, irs.DISK, irs.MYIMAGE, irs.VPC, irs.SUBNET, irs.CLUSTER, irs.FILESYSTEM}
 
-		// 각 자원 유형별로 태그 정보 조회
+		// query tags per resource type
 		for _, resourceType := range allResourceTypes {
 			switch resourceType {
 			case irs.VM, irs.KEY, irs.SG, irs.DISK:
@@ -875,7 +760,7 @@ func (tagHandler *AlibabaTagHandler) FindTag(resType irs.RSType, keyword string)
 				}
 
 			case irs.CLUSTER:
-				// CLUSTER 태그 정보 조회 로직
+				// CLUSTER tag lookup
 				clusters, err := aliDescribeClustersV1(tagHandler.CsClient, regionID)
 				if err != nil {
 					cblogger.Errorf("Error retrieving clusters: %v", err)
@@ -904,7 +789,7 @@ func (tagHandler *AlibabaTagHandler) FindTag(resType irs.RSType, keyword string)
 				}
 				responseTagList, err := aliNasTagList(tagHandler.NasClient, regionInfo, resourceType, keyword)
 				if err != nil {
-					// NAS 태그 API가 지원되지 않는 경우 경고 로그만 남기고 계속 진행
+					// NAS tag API not supported: only warn and continue
 					if strings.Contains(err.Error(), "InvalidAction.NotFound") || strings.Contains(err.Error(), "not found") {
 						cblogger.Warnf("NAS tag API not supported in this region: %v", err)
 					} else {
@@ -947,19 +832,16 @@ func validateCreateTag(client *ecs.Client, regionInfo idrv.RegionInfo, resType i
 	return nil
 }
 
-// tag 자체가 arr임.
+// ExtractTagsDescribeInfo converts an ECS tag into TagInfo
 func ExtractTagsDescribeInfo(aliTag *ecs.Tag) (irs.TagInfo, error) {
 	var tagInfo irs.TagInfo
-	//cblogger.Debug("tag ", aliTag)
-	//cblogger.Debug("TagKey ", aliTag.TagKey)
-	//cblogger.Debug("TagValue ", aliTag.TagValue)
 
 	tagList := []irs.KeyValue{}
 	tagList = append(tagList, irs.KeyValue{Key: "TagKey", Value: aliTag.TagKey})
 	tagList = append(tagList, irs.KeyValue{Key: "TagValue", Value: aliTag.TagValue})
 	tagInfo.TagList = tagList
 
-	// KeyValueList 추가
+	// add KeyValueList
 	keyValueList, errKeyValue := ConvertKeyValueList(aliTag)
 	if errKeyValue != nil {
 		cblogger.Error(errKeyValue)
@@ -972,14 +854,10 @@ func ExtractTagsDescribeInfo(aliTag *ecs.Tag) (irs.TagInfo, error) {
 	return tagInfo, nil
 }
 
-// FindTag의 경우 Tag가 아닌 TagResource 를 추출해야 함.
-// func ExtractTagResourceInfo(tagResource *ecs.TagResource) (irs.TagInfo, error) {
+// FindTag needs the TagResource, not the Tag
 func ExtractTagResourceInfo(tagResource *AliTagResource) (irs.TagInfo, error) {
 
 	var tagInfo irs.TagInfo
-	//cblogger.Debug("tag ", aliTag)
-	//cblogger.Debug("TagKey ", aliTag.TagKey)
-	//cblogger.Debug("TagValue ", aliTag.TagValue)
 	tagInfo.ResType = irs.RSType(tagResource.ResourceType)
 	tagInfo.ResIId = irs.IID{SystemId: tagResource.ResourceId}
 
@@ -991,7 +869,7 @@ func ExtractTagResourceInfo(tagResource *AliTagResource) (irs.TagInfo, error) {
 	return tagInfo, nil
 }
 
-// NAS 태그 관리 함수들
+// NAS tag helpers
 
 // aliAddNasTag adds a tag to NAS file system using TagResources API
 func aliAddNasTag(client *nas.Client, regionInfo idrv.RegionInfo, resType irs.RSType, resIID irs.IID, tag irs.KeyValue) (*nas.TagResourcesResponse, error) {
@@ -1033,7 +911,7 @@ func aliNasListTag(client *nas.Client, regionInfo idrv.RegionInfo, resType irs.R
 func aliNasTagList(client *nas.Client, regionInfo idrv.RegionInfo, resType irs.RSType, keyword string) ([]*irs.TagInfo, error) {
 	var tagInfoList []*irs.TagInfo
 
-	// 먼저 모든 파일시스템을 조회
+	// first list all file systems
 	request := nas.CreateDescribeFileSystemsRequest()
 	request.Scheme = "https"
 
@@ -1042,9 +920,9 @@ func aliNasTagList(client *nas.Client, regionInfo idrv.RegionInfo, resType irs.R
 		return nil, fmt.Errorf("failed to describe file systems: %w", err)
 	}
 
-	// 각 파일시스템의 태그를 조회
+	// then list the tags of each file system
 	for _, fs := range response.FileSystems.FileSystem {
-		// 파일시스템의 태그 조회
+		// tags of the file system
 		tagRequest := nas.CreateListTagResourcesRequest()
 		tagRequest.Scheme = "https"
 		tagRequest.ResourceType = "filesystem"
@@ -1056,7 +934,7 @@ func aliNasTagList(client *nas.Client, regionInfo idrv.RegionInfo, resType irs.R
 			continue
 		}
 
-		// 키워드와 일치하는 태그 찾기
+		// find tags matching the keyword
 		for _, tag := range tagResponse.TagResources.TagResource {
 			if keyword == "" || keyword == "*" || tag.TagKey == keyword || tag.TagValue == keyword {
 				aTagInfo := irs.TagInfo{

@@ -117,26 +117,6 @@ func getSGWithName(networkClient *ktvpcsdk.ServiceClient, securityName string) (
 	return nil, fmt.Errorf("Failed to Find the SecurityGroup with the Name [%s]", securityName)
 }
 
-// func getNetworkWithName(networkClient *ktvpcsdk.ServiceClient, networkName string) (*networks.Network, error) {
-// 	cblogger.Info("KT Cloud VPC Driver: called GetNetworkWithName()")
-
-// 	allPages, err := networks.List(networkClient, networks.ListOpts{Name: networkName}).AllPages()
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	netList, err := networks.ExtractNetworks(allPages)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	for _, net := range netList {
-// 		if strings.EqualFold(net.Name, networkName) {
-// 			return &net, nil
-// 		}
-// 	}
-
-// 	return nil, fmt.Errorf("Failed to Find KT Cloud Network Info with the name [%s]", networkName)
-// }
-
 func getSubnetWithId(networkClient *ktvpcsdk.ServiceClient, subnetId string) (*subnets.Subnet, error) {
 	cblogger.Info("KT Cloud VPC Driver: called GetSubnetWithId()")
 

@@ -211,9 +211,6 @@ func getVMClient(providerClient *ktvpcsdk.ProviderClient, connInfo idrv.Connecti
 	if err != nil {
 		return nil, err
 	}
-	// cblogger.Info("\n# Result serviceClient : ")
-	// spew.Dump(client)
-	// cblogger.Info("\n\n")
 
 	return client, err
 }
@@ -225,9 +222,6 @@ func getImageClient(providerClient *ktvpcsdk.ProviderClient, connInfo idrv.Conne
 	if err != nil {
 		return nil, err
 	}
-	// cblogger.Info("\n# Result serviceClient : ")
-	// spew.Dump(client)
-	// cblogger.Info("\n\n")
 
 	return client, err
 }
@@ -240,9 +234,6 @@ func getNetworkClient(providerClient *ktvpcsdk.ProviderClient, connInfo idrv.Con
 	if err != nil {
 		return nil, err
 	}
-	// cblogger.Info("\n# Result serviceClient : ")
-	// spew.Dump(client)
-	// cblogger.Info("\n\n")
 
 	return client, err
 }

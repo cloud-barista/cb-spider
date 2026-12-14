@@ -30,15 +30,9 @@ import (
 )
 
 // calllogger
-// 공통로거 만들기 이전까지 사용
+// Used until the common logger is created
 // var once sync.Once
 // var calllogger *logrus.Logger
-
-// func init() {
-// 	once.Do(func() {
-// 		calllogger = call.GetLogger("HISCALL")
-// 	})
-// }
 
 const (
 	defaultClusterType        = "ManagedKubernetes"
@@ -982,36 +976,9 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 	}
 
 	//
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(cluster)
 	// Fill clusterInfo.KeyValueList
 	//
-
-	// jsonCluster, err := json.Marshal(cluster)
-	// if err != nil {
-	// 	err = fmt.Errorf("failed to marshal cluster: %v", err)
-	// 	err = fmt.Errorf("failed to get ClusterInfo: %v", err)
-	// 	return nil, err
-	// }
-
-	// var mapCluster map[string]interface{}
-	// err = json.Unmarshal(jsonCluster, &mapCluster)
-	// if err != nil {
-	// 	err = fmt.Errorf("failed to unmarshal cluster: %v", err)
-	// 	err = fmt.Errorf("failed to get ClusterInfo: %v", err)
-	// 	return nil, err
-	// }
-
-	// flat, err := flatten.Flatten(mapCluster, "", flatten.DotStyle)
-	// if err != nil {
-	// 	err = fmt.Errorf("failed to flatten cluster: %v", err)
-	// 	err = fmt.Errorf("failed to get ClusterInfo: %v", err)
-	// 	return nil, err
-	// }
-	// delete(flat, "meta_data")
-	// for k, v := range flat {
-	// 	clusterInfo.KeyValueList = append(clusterInfo.KeyValueList, irs.KeyValue{Key: k, Value: fmt.Sprintf("%v", v)})
-	// }
 
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(cluster)
 
@@ -1143,36 +1110,9 @@ func (ach *AlibabaClusterHandler) getNodeGroupInfo(clusterId, nodeGroupId string
 	}
 
 	//
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	nodeGroupInfo.KeyValueList = irs.StructToKeyValueList(nodepool)
 	// Fill nodeGroupInfo.KeyValueList
 	//
-
-	// jsonNodepool, err := json.Marshal(nodepool)
-	// if err != nil {
-	// 	err = fmt.Errorf("failed to marshal nodepool: %v", err)
-	// 	err = fmt.Errorf("failed to get NodeGroupInfo: %v", err)
-	// 	return nil, err
-	// }
-
-	// var mapNodepool map[string]interface{}
-	// err = json.Unmarshal(jsonNodepool, &mapNodepool)
-	// if err != nil {
-	// 	err = fmt.Errorf("failed to unmarshal nodepool: %v", err)
-	// 	err = fmt.Errorf("failed to get NodeGroupInfo: %v", err)
-	// 	return nil, err
-	// }
-
-	// flat, err := flatten.Flatten(mapNodepool, "", flatten.DotStyle)
-	// if err != nil {
-	// 	err = fmt.Errorf("failed to flatten nodepool: %v", err)
-	// 	err = fmt.Errorf("failed to get NodeGroupInfo: %v", err)
-	// 	return nil, err
-	// }
-	// delete(flat, "meta_data")
-	// for k, v := range flat {
-	// 	nodeGroupInfo.KeyValueList = append(nodeGroupInfo.KeyValueList, irs.KeyValue{Key: k, Value: fmt.Sprintf("%v", v)})
-	// }
 
 	nodeGroupInfo.KeyValueList = irs.StructToKeyValueList(nodepool)
 
@@ -1224,12 +1164,10 @@ func aliTagNatGateway(vpcClient *vpc2016.Client, regionId, natGatewayId, tagKey,
 		ResourceType: tea.String("NATGATEWAY"),
 		Tag:          tags,
 	}
-	//cblogger.Debug(tagResourcesRequest)
 	_, err := vpcClient.TagResources(tagResourcesRequest)
 	if err != nil {
 		return err
 	}
-	//cblogger.Debug(tagResourcesResponse.Body)
 
 	return nil
 }
@@ -1240,12 +1178,10 @@ func aliDeleteNatGateway(vpcClient *vpc2016.Client, regionId, natGatewayId strin
 		Force:        tea.Bool(true), // When deleting the NAT Gateway, the Snat Entry will be deleted
 		NatGatewayId: tea.String(natGatewayId),
 	}
-	//cblogger.Debug(deleteNatGatewayRequest)
 	_, err := vpcClient.DeleteNatGateway(deleteNatGatewayRequest)
 	if err != nil {
 		return err
 	}
-	//cblogger.Debug(deleteNatGatewayResponse)
 
 	return nil
 }
@@ -1286,7 +1222,6 @@ func aliDescribeClusterDetail(csClient *cs2015.Client, clusterId string) (*cs201
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeClusterDetailResponse.Body)
 
 	return describeClusterDetailResponse.Body, nil
 }
@@ -1335,12 +1270,10 @@ func aliDescribeVSwitches(vpcClient *vpc2016.Client, regionId, vpcId string) ([]
 			PageNumber: tea.Int32(pageNumber),
 			PageSize:   tea.Int32(50),
 		}
-		//cblogger.Debug(describeVSwitchesRequest)
 		describeVSwitchesResponse, err := vpcClient.DescribeVSwitches(describeVSwitchesRequest)
 		if err != nil {
 			return make([]*vpc2016.DescribeVSwitchesResponseBodyVSwitchesVSwitch, 0), err
 		}
-		//cblogger.Debug(describeVSwitchesResponse.Body.VSwitches.VSwitch)
 
 		allVSwitches = append(allVSwitches, describeVSwitchesResponse.Body.VSwitches.VSwitch...)
 
@@ -1501,7 +1434,7 @@ func aliCreateCluster(csClient *cs2015.Client, name, regionId, clusterType, clus
 		},
 	}
 
-	// tagList가 nil이 아니고 요소가 있으면 tags에 추가
+	// add to tags when tagList is non-nil and has elements
 	if tagList != nil && len(*tagList) > 0 {
 		for _, tag := range *tagList {
 			newTag := &cs2015.Tag{
@@ -1535,12 +1468,10 @@ func aliCreateCluster(csClient *cs2015.Client, name, regionId, clusterType, clus
 	if len(nodepools) > 0 {
 		createClusterRequest.Nodepools = nodepools
 	}
-	//cblogger.Debug(createClusterRequest)
 	createClusterResponse, err := csClient.CreateCluster(createClusterRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(createClusterResponse.Body)
 
 	return createClusterResponse.Body.ClusterId, nil
 }
@@ -1550,12 +1481,10 @@ func aliDescribeVpcAttribute(vpcClient *vpc2016.Client, regionId, vpcId string) 
 		RegionId: tea.String(regionId),
 		VpcId:    tea.String(vpcId),
 	}
-	//cblogger.Debug(describeVpcAttributeRequest)
 	describeVpcAttributeResponse, err := vpcClient.DescribeVpcAttribute(describeVpcAttributeRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeVpcAttributeResponse.Body)
 
 	return describeVpcAttributeResponse.Body, nil
 }
@@ -1565,12 +1494,10 @@ func aliDescribeVSwitchAttributes(vpcClient *vpc2016.Client, regionId, vswitchId
 		RegionId:  tea.String(regionId),
 		VSwitchId: tea.String(vswitchId),
 	}
-	//cblogger.Debug(describeVSwitchAttributesRequest)
 	describeVSwitchAttributesResponse, err := vpcClient.DescribeVSwitchAttributes(describeVSwitchAttributesRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeVSwitchAttributesResponse.Body)
 
 	return describeVSwitchAttributesResponse.Body, nil
 }
@@ -1580,12 +1507,10 @@ func aliDescribeSecurityGroupAttribute(ecsClient *ecs2014.Client, regionId, secu
 		RegionId:        tea.String(regionId),
 		SecurityGroupId: tea.String(securityGroupId),
 	}
-	//cblogger.Debug(describeSecurityGroupAttributeRequest)
 	describeSecurityGroupAttributeResponse, err := ecsClient.DescribeSecurityGroupAttribute(describeSecurityGroupAttributeRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeSecurityGroupAttributeResponse.Body)
 
 	return describeSecurityGroupAttributeResponse.Body, nil
 }
@@ -1594,12 +1519,10 @@ func aliDeleteCluster(csClient *cs2015.Client, clusterId string, retainResources
 	deleteClusterRequest := &cs2015.DeleteClusterRequest{
 		RetainResources: tea.StringSlice(retainResources),
 	}
-	//cblogger.Debug(deleteClusterRequest)
 	deleteClusterResponse, err := csClient.DeleteCluster(tea.String(clusterId), deleteClusterRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(deleteClusterResponse.Body)
 
 	return deleteClusterResponse.Body, nil
 }
@@ -1610,12 +1533,10 @@ func aliDescribeKubernetesVersionMetadata(csClient *cs2015.Client, regionId, clu
 		ClusterType:       tea.String(clusterType),
 		KubernetesVersion: tea.String(k8sVersion),
 	}
-	//cblogger.Debug(describeKubernetesVersionMetadataRequest)
 	describeKubernetesVersionMetadataResponse, err := csClient.DescribeKubernetesVersionMetadata(describeKubernetesVersionMetadataRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeKubernetesVersionMetadataResponse.Body)
 
 	return describeKubernetesVersionMetadataResponse.Body, nil
 }
@@ -1697,12 +1618,10 @@ func aliCreateClusterNodePool(csClient *cs2015.Client, clusterId, name string, a
 		createClusterNodePoolRequest.ScalingGroup.DesiredSize = tea.Int64(desiredSize)
 	}
 
-	//cblogger.Debug(createClusterNodePoolRequest)
 	createClusterNodePoolResponse, err := csClient.CreateClusterNodePool(tea.String(clusterId), createClusterNodePoolRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(createClusterNodePoolResponse.Body)
 
 	return createClusterNodePoolResponse.Body.NodepoolId, nil
 }
@@ -1711,12 +1630,10 @@ func aliDeleteClusterNodepool(csClient *cs2015.Client, clusterId, nodepoolId str
 	deleteClusterNodepoolRequest := &cs2015.DeleteClusterNodepoolRequest{
 		Force: tea.Bool(force),
 	}
-	//cblogger.Debug(deleteClusterNodepoolRequest)
 	deleteClusterNodepoolResponse, err := csClient.DeleteClusterNodepool(tea.String(clusterId), tea.String(nodepoolId), deleteClusterNodepoolRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(deleteClusterNodepoolResponse.Body)
 
 	return deleteClusterNodepoolResponse.Body, nil
 }
@@ -1776,7 +1693,6 @@ func aliDescribeClusterNodePools(csClient *cs2015.Client, clusterId string) ([]*
 	if err != nil {
 		return make([]*cs2015.DescribeClusterNodePoolsResponseBodyNodepools, 0), err
 	}
-	//cblogger.Debug(describeClusterNodePoolsResponse.Body)
 
 	return describeClusterNodePoolsResponse.Body.Nodepools, nil
 }
@@ -1786,7 +1702,6 @@ func aliDescribeClusterNodePoolDetail(csClient *cs2015.Client, clusterId, nodepo
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeClusterNodePoolDetailResponse.Body)
 
 	return describeClusterNodePoolDetailResponse.Body, nil
 }
@@ -1801,12 +1716,10 @@ func aliDescribeClusterNodes(csClient *cs2015.Client, clusterId, nodepoolId stri
 			PageNumber: tea.String(strconv.Itoa(pageNumber)),
 			PageSize:   tea.String("100"),
 		}
-		//cblogger.Debug(describeClusterNodesRequest)
 		describeClusterNodesResponse, err := csClient.DescribeClusterNodes(tea.String(clusterId), describeClusterNodesRequest)
 		if err != nil {
 			return nil, err
 		}
-		//cblogger.Debug(describeClusterNodesResponse.Body)
 
 		allNodes = append(allNodes, describeClusterNodesResponse.Body.Nodes...)
 
@@ -1830,7 +1743,6 @@ func aliModifyClusterNodePoolAutoScalingEnable(csClient *cs2015.Client, clusterI
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(modifyClusterNodePoolResponse.Body)
 
 	return modifyClusterNodePoolResponse.Body, nil
 }
@@ -1850,14 +1762,11 @@ func aliModifyClusterNodePoolScalingSize(csClient *cs2015.Client, clusterId, nod
 			DesiredSize: tea.Int64(desiredSize),
 		}
 	}
-	//cblogger.Debug(modifyClusterNodePoolRequest)
 
 	modifyClusterNodePoolResponse, err := csClient.ModifyClusterNodePool(tea.String(clusterId), tea.String(nodepoolId), modifyClusterNodePoolRequest)
-	//cblogger.Debug("aliModifyClusterNodePoolScalingSize")
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(modifyClusterNodePoolResponse.Body)
 
 	return modifyClusterNodePoolResponse.Body, nil
 }
@@ -1866,12 +1775,10 @@ func aliUpgradeCluster(csClient *cs2015.Client, clusterId, nextVersion string) (
 	upgradeClusterRequest := &cs2015.UpgradeClusterRequest{
 		NextVersion: tea.String(nextVersion),
 	}
-	//cblogger.Debug(upgradeClusterRequest)
 	upgradeClusterResponse, err := csClient.UpgradeCluster(tea.String(clusterId), upgradeClusterRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(upgradeClusterResponse.Body)
 
 	return upgradeClusterResponse.Body, nil
 }
@@ -1881,12 +1788,10 @@ func aliDescribeSnatTableEntriesWithNatGateway(vpcClient *vpc2016.Client, region
 		RegionId:     tea.String(regionId),
 		NatGatewayId: tea.String(natGatewayId),
 	}
-	//cblogger.Debug(describeSnatTableEntriesRequest)
 	describeSnatTableEntriesResponse, err := vpcClient.DescribeSnatTableEntries(describeSnatTableEntriesRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeSnatTableEntriesResponse.Body)
 
 	return describeSnatTableEntriesResponse.Body.SnatTableEntries.SnatTableEntry, err
 }
@@ -1897,12 +1802,10 @@ func aliDeleteSnatEntry(vpcClient *vpc2016.Client, regionId, snatTableId, snatEn
 		SnatTableId: tea.String(snatTableId),
 		SnatEntryId: tea.String(snatEntryId),
 	}
-	//cblogger.Debug(deleteSnatEntryRequest)
 	_, err := vpcClient.DeleteSnatEntry(deleteSnatEntryRequest)
 	if err != nil {
 		return err
 	}
-	//cblogger.Debug(deleteSnatEntryResponse.Body)
 
 	return nil
 }
@@ -1912,12 +1815,10 @@ func aliReleaseEipAddress(vpcClient *vpc2016.Client, regionId, eipId string) err
 		RegionId:     tea.String(regionId),
 		AllocationId: tea.String(eipId),
 	}
-	//cblogger.Debug(releaseEipAddressRequest)
 	_, err := vpcClient.ReleaseEipAddress(releaseEipAddressRequest)
 	if err != nil {
 		return err
 	}
-	//cblogger.Debug(releaseEipAddressResponse.Body)
 
 	return nil
 }
@@ -1929,12 +1830,10 @@ func aliUnassociateEipAddressFromNatGateway(vpcClient *vpc2016.Client, regionId,
 		InstanceId:   tea.String(natGatewayId),
 		InstanceType: tea.String("Nat"),
 	}
-	//cblogger.Debug(unassociateEipAddressRequest)
 	_, err := vpcClient.UnassociateEipAddress(unassociateEipAddressRequest)
 	if err != nil {
 		return err
 	}
-	//cblogger.Debug(unassociateEipAddressResponse.Body)
 
 	return nil
 }
@@ -1945,12 +1844,10 @@ func aliDescribeEipAddressesWithNatGateway(vpcClient *vpc2016.Client, regionId, 
 		AssociatedInstanceType: tea.String("Nat"),
 		AssociatedInstanceId:   tea.String(natGatewayId),
 	}
-	//cblogger.Debug(describeEipAddressesRequest)
 	describeEipAddressesResponse, err := vpcClient.DescribeEipAddresses(describeEipAddressesRequest)
 	if err != nil {
 		return nil, err
 	}
-	//cblogger.Debug(describeEipAddressesResponse.Body)
 
 	return describeEipAddressesResponse.Body.EipAddresses.EipAddress, err
 }

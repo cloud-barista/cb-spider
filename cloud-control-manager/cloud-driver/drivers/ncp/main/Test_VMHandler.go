@@ -37,7 +37,6 @@ func init() {
 func testErr() error {
 
 	return errors.New("")
-	// return ncloud.New("504", "찾을 수 없음", nil)
 }
 
 // Test VM Lifecycle Management (Create/Suspend/Resume/Reboot/Terminate)
@@ -87,14 +86,14 @@ func handleVM() {
 
 			case 1:
 				vmReqInfo := irs.VMReqInfo{
-					// # NCP에서는 VM instance 이름에 대문자 허용 안되므로, VMHandler 내부에서 소문자로 변환되어 반영됨.
+					// # NCP does not allow upper case in VM instance names, so VMHandler converts them to lower case.
 					IId: irs.IID{NameId: "oh-VM-01"},
 					
 					ImageType: "PublicImage", // "", "default", "PublicImage" or "MyImage"
 					// ImageType: "MyImage", // "", "default", "PublicImage" or "MyImage"
 
 					// # For Public Image Test
-					// # (Note) NCP VPC infra service와 Classic 2세대 service는 ImageID, VMSpecName 체계가 다름.
+					// # (Note) NCP VPC and Classic 2nd generation use different ImageID and VMSpecName schemes.
 					// ImageIID:   irs.IID{NameId: "Ubuntu Server 20.04 (64-bit)", SystemId: "SW.VSVR.OS.LNX64.UBNTU.SVR2004.B050"}, // Makes an error!!
 					ImageIID:   irs.IID{NameId: "ubuntu-18.04", SystemId: "SW.VSVR.OS.LNX64.UBNTU.SVR1804.B050"},
 					// ImageIID:   irs.IID{NameId: "Windows-Server-2016(64bit)", SystemId: "SW.VSVR.OS.WND64.WND.SVR2016EN.B100"},
@@ -106,7 +105,7 @@ func handleVM() {
 					// ImageIID:   irs.IID{NameId: "ubuntu-18.04", SystemId: "13233382"},  // In case of "MyImage"
 					// ImageIID:   irs.IID{NameId: "ncp-winimage-02", SystemId: "14917995"}, // In case of "MyImage"
 
-					// ### Caution!! ### : NCP Classic 2세대 infra가 아닌 NCP VPC infra service에서는 VPC, subnet 지정 필수!!
+					// ### Caution!! ### : NCP VPC (not Classic 2nd generation) requires a VPC and subnet!!
 					VpcIID:    irs.IID{SystemId: "56562"},
 					SubnetIID: irs.IID{SystemId: "131896"},
 					// VpcIID:    irs.IID{SystemId: "1363"},
@@ -121,7 +120,7 @@ func handleVM() {
 					KeyPairIID: irs.IID{SystemId: "oh-ncp-cn0ep7ci1q9osq457isg"}, // Caution : Not NameId!!
 					// KeyPairIID: irs.IID{SystemId: "ns01-ncpv-cij7lb1jcupork04fnr0"}, // Caution : Not NameId!!
 
-					// ### Caution!! ### : AccessControlGroup은 NCP console상의 VPC 메뉴의 'Network ACL'이 아닌 Server 메뉴의 'ACG'에 해당됨.
+					// ### Caution!! ### : AccessControlGroup is the 'ACG' of the NCP console Server menu, not the 'Network ACL' of the VPC menu.
 					// SecurityGroupIIDs: []irs.IID{{SystemId: "44518"}}, // ncp-sg-02
 					SecurityGroupIIDs: []irs.IID{{SystemId: "159590"}},
 					// SecurityGroupIIDs: []irs.IID{{SystemId: "3486"}},
@@ -256,8 +255,8 @@ func main() {
 	handleVM()
 }
 
-// handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-// (예) ImageHandler.go -> "Image"
+// handlerType: the part of xxxHandler.go in the resources folder before "Handler"
+// e.g. ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ncpdrv.NcpVpcDriver)
@@ -275,8 +274,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	}
 
 	// NOTE Just for test
-	//cblogger.Info(config.Ncp.NcpAccessKeyID)
-	//cblogger.Info(config.Ncp.NcpSecretKey)
 
 	cblogger.Info(connectionInfo.RegionInfo.Zone)
 
@@ -307,16 +304,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	return resourceHandler, nil
 }
 
-// Region : 사용할 리전명 (ex) ap-northeast-2
-// ImageID : VM 생성에 사용할 AMI ID (ex) ami-047f7b46bd6dd5d84
-// BaseName : 다중 VM 생성 시 사용할 Prefix이름 ("BaseName" + "_" + "숫자" 형식으로 VM을 생성 함.) (ex) mcloud-barista
-// VmID : 라이프 사이트클을 테스트할 EC2 인스턴스ID
-// InstanceType : VM 생성시 사용할 인스턴스 타입 (ex) t2.micro
-// KeyName : VM 생성시 사용할 키페어 이름 (ex) mcloud-barista-keypair
-// MinCount :
-// MaxCount :
-// SubnetId : VM이 생성될 VPC의 SubnetId (ex) subnet-cf9ccf83
-// SecurityGroupID : 생성할 VM에 적용할 보안그룹 ID (ex) sg-0df1c209ea1915e4b
 type Config struct {
 	Ncp struct {
 		NcpAccessKeyID string `yaml:"ncp_access_key_id"`
@@ -341,10 +328,6 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	// # Set Environment Value of Project Root Path
-	// goPath := os.Getenv("GOPATH")
-	// rootPath := goPath + "/src/github.com/cloud-barista/ncp/ncp/main"
-	// cblogger.Debugf("Test Config file : [%]", rootPath+"/config/config.yaml")
 	rootPath 	:= os.Getenv("CBSPIDER_ROOT")
 	configPath 	:= rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)

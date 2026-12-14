@@ -181,7 +181,6 @@ func (myImageHandler *KtCloudMyImageHandler) CheckWindowsImage(myImageIID irs.II
 	if strings.EqualFold(myImageIID.SystemId, "") {
 		newErr := fmt.Errorf("Invalid Image SystemId!!")
 		cblogger.Error(newErr.Error())
-		// LoggingError(callLogInfo, newErr)
 		return false, newErr
 	}
 
@@ -194,7 +193,6 @@ func (myImageHandler *KtCloudMyImageHandler) CheckWindowsImage(myImageIID irs.II
 
 	var osType string
 	for _, ktImage := range *ktImages {
-		// cblogger.Infof("\n# ktImage.ID : %s", ktImage.ID)
 		if strings.EqualFold(ktImage.ID, myImageIID.SystemId) {
 			osType = ktImage.OSTypeName
 			break
@@ -234,8 +232,6 @@ func (myImageHandler *KtCloudMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 		return false, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// cblogger.Info("\n\n### delResult : ")
-	// spew.Dump(delResult)
 
 	cblogger.Info("### Waiting for the Disk to be Created(600sec)!!\n")
 	waitErr := myImageHandler.Client.WaitForAsyncJob(delResult.Deletetemplateresponse.JobId, 600000000000)
@@ -249,9 +245,6 @@ func (myImageHandler *KtCloudMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 
 func (myImageHandler *KtCloudMyImageHandler) mappingMyImageInfo(myImage *ktsdk.Template) (*irs.MyImageInfo, error) {
 	cblogger.Info("KT Cloud Driver: called mappingMyImageInfo()!")
-	// cblogger.Info("\n\n### myImage : ")
-	// spew.Dump(myImage)
-	// cblogger.Info("\n")
 
 	var convertedTime time.Time
 	var convertErr error
@@ -350,7 +343,6 @@ func (myImageHandler *KtCloudMyImageHandler) listKTImages() (*[]ktsdk.Template, 
 		cblogger.Debug(newErr.Error())
 		return nil, newErr
 	}
-	// spew.Dump(imgResp.Listtemplatesresponse.Template)
 	return &imgResp.Listtemplatesresponse.Template, nil
 }
 
@@ -378,7 +370,6 @@ func (myImageHandler *KtCloudMyImageHandler) getKTImage(myImageIID irs.IID) (*kt
 		return nil, nil // Not Return Error
 	} else {
 		for _, ktImage := range *ktImages {
-			// cblogger.Infof("\n# ktImage.ID : %s", ktImage.ID)
 			if strings.EqualFold(ktImage.ID, myImageIID.SystemId) {
 				imgInfo = ktImage
 				return &imgInfo, nil

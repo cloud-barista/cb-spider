@@ -139,7 +139,6 @@ func (vpcHandler *AzureVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPC
 		}
 	}
 
-	// 생성된 VNetwork 정보 리턴
 	vpcInfo, err := vpcHandler.GetVPC(irs.IID{NameId: vpcReqInfo.IId.NameId})
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create VPC err = %s", err.Error()))

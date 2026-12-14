@@ -1495,7 +1495,7 @@ type rdbmsDatabaseSQLStatementBuilder interface {
 // rdbmsDatabaseSQLFallbackEligible marks a rdbmsDatabaseManager driver whose CSP, unlike Tencent or
 // NCP, allows a direct SQL connection sufficient for a plain CREATE DATABASE ... CHARACTER SET ...
 // COLLATE ... -- but only after an instance-level opt-in CB-Spider has no way to verify or enable
-// itself (NHN Cloud's "DB 스키마 & 사용자 직접 제어" / "Direct Control" toggle, set in the NHN
+// itself (NHN Cloud's "Direct Control" toggle (DB schema & user control), set in the NHN
 // console; see NHN's RDBMSHandler.go). When the driver implements this and the caller requests
 // charset/collation, CreateRDBMSDatabase uses the generic SQL path (createDatabaseSQL) instead of
 // returning the usual "not supported" error. If the opt-in hasn't actually been enabled on the

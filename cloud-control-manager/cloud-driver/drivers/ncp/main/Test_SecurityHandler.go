@@ -82,7 +82,6 @@ func handleSecurity() {
 					cblogger.Infof("Failed to retrieve SecurityGroup list: ", err)
 				} else {
 					cblogger.Info("SecurityGroup list retrieval result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 					cblogger.Infof("=========== S/G count : [%d] ================", len(result))
 					if result != nil {
@@ -322,7 +321,7 @@ func handleSecurity() {
 					// },
 
 
-					// // All traffic 허용 rule
+					// // allow-all-traffic rule
 					{
 						Direction:  "inbound",
 						IPProtocol: "ALL",
@@ -405,7 +404,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 
 	// NOTE Just for test
 	cblogger.Info(config.Ncp.NcpAccessKeyID)
-	// cblogger.Info(config.Ncp.NcpSecretKey)
 
 	cloudConnection, errCon := cloudDriver.ConnectCloud(connectionInfo)
 	if errCon != nil {
@@ -434,16 +432,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	return resourceHandler, nil
 }
 
-// Region: The region to use (e.g., ap-northeast-2)
-// ImageID: The AMI ID to use for VM creation (e.g., ami-047f7b46bd6dd5d84)
-// BaseName: The prefix name to use when creating multiple VMs (VMs will be created in the format "BaseName" + "_" + "number") (e.g., mcloud-barista)
-// VmID: The EC2 instance ID to test the lifecycle
-// InstanceType: The instance type to use when creating a VM (e.g., t2.micro)
-// KeyName: The key pair name to use when creating a VM (e.g., mcloud-barista-keypair)
-// MinCount: The minimum number of instances to create
-// MaxCount: The maximum number of instances to create
-// SubnetId: The SubnetId of the VPC where the VM will be created (e.g., subnet-cf9ccf83)
-// SecurityGroupID: The security group ID to apply to the created VM (e.g., sg-0df1c209ea1915e4b)
 type Config struct {
 	Ncp struct {
 		NcpAccessKeyID string `yaml:"ncp_access_key_id"`
@@ -468,10 +456,6 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	// # Set Environment Value of Project Root Path
-	// goPath := os.Getenv("GOPATH")
-	// rootPath := goPath + "/src/github.com/cloud-barista/ncp/ncp/main"
-	// cblogger.Debugf("Test Config file : [%]", rootPath+"/config/config.yaml")
 	rootPath 	:= os.Getenv("CBSPIDER_ROOT")
 	configPath 	:= rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)

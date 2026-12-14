@@ -1823,8 +1823,8 @@ func (handler *NhnCloudRDBMSHandler) CreateDatabase(rdbmsSystemId, dbEngine, dbN
 
 // IsSQLFallbackEligibleForCharsetCollation implements RDBMSManager.go's
 // rdbmsDatabaseSQLFallbackEligible. The v3.0 REST API above (db-schemas) has no charset/collation
-// field, but NHN Cloud RDS instances support an opt-in instance setting -- "DB 스키마 & 사용자
-// 직접 제어" ("Direct Control"), toggled in the NHN console, not via any API CB-Spider can call --
+// field, but NHN Cloud RDS instances support an opt-in instance setting -- "DB Schema & User
+// Direct Control" ("Direct Control"), toggled in the NHN console, not via any API CB-Spider can call --
 // that grants the master account CREATE/DROP/CREATE USER on *.*, enough for a plain SQL
 // `CREATE DATABASE ... CHARACTER SET ... COLLATE ...` to work. CB-Spider has no way to check
 // whether a given instance has this enabled, so it always reports itself eligible and lets

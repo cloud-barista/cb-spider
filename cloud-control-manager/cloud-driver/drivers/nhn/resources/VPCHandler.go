@@ -445,9 +445,6 @@ func (vpcHandler *NhnCloudVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs
 
 func (vpcHandler *NhnCloudVPCHandler) mappingVpcInfo(vpc vpcs.VPC) (*irs.VPCInfo, error) {
 	cblogger.Info("NHN Cloud driver: called mappingVpcInfo()!!")
-	// cblogger.Info("\n\n### vpc : ")
-	// spew.Dump(vpc)
-	// cblogger.Info("")
 
 	vpcInfo := irs.VPCInfo{
 		IId: irs.IID{
@@ -555,13 +552,6 @@ func (vpcHandler *NhnCloudVPCHandler) mappingVpcSubnetInfo(vpc vpcs.VPC) (*irs.V
 	}
 	vpcInfo.SubnetInfoList = subnetInfoList
 
-	//var RouterExternal string
-	//if vpc.RouterExternal {
-	//	RouterExternal = "Yes"
-	//} else if !vpc.RouterExternal {
-	//	RouterExternal = "No"
-	//}
-
 	// Shoud Add Create time
 	//keyValueList := []irs.KeyValue{
 	//	{Key: "Status", Value: vpc.State},
@@ -576,7 +566,6 @@ func (vpcHandler *NhnCloudVPCHandler) mappingVpcSubnetInfo(vpc vpcs.VPC) (*irs.V
 
 func (vpcHandler *NhnCloudVPCHandler) mappingSubnetInfo(subnet vpcsubnets.Vpcsubnet) *irs.SubnetInfo { // subnets.Subnets
 	cblogger.Info("NHN Cloud driver: called mappingSubnetInfo()!!")
-	// spew.Dump(subnet)
 
 	subnetInfo := irs.SubnetInfo{
 		IId: irs.IID{
@@ -587,20 +576,6 @@ func (vpcHandler *NhnCloudVPCHandler) mappingSubnetInfo(subnet vpcsubnets.Vpcsub
 	}
 
 	subnetInfo.KeyValueList = irs.StructToKeyValueList(subnet)
-
-	//var RouterExternal string
-	//if subnet.RouterExternal {
-	//	RouterExternal = "Yes"
-	//} else if !subnet.RouterExternal {
-	//	RouterExternal = "No"
-	//}
-
-	//keyValueList := []irs.KeyValue{
-	//	{Key: "VPCId", Value: subnet.VPCID},
-	//	{Key: "RouterExternal", Value: RouterExternal},
-	//	{Key: "CreatedTime", Value: subnet.CreateTime},
-	//}
-	//subnetInfo.KeyValueList = keyValueList
 
 	return &subnetInfo
 }
@@ -1026,9 +1001,6 @@ func (vpcHandler *NhnCloudVPCHandler) createInternetGateway(name string, externa
 	cblogger.Infof("✅ Internet Gateway created:")
 	cblogger.Infof("  ID: %s", gateway.ID)
 	cblogger.Infof("  Name: %s", gateway.Name)
-	// cblogger.Infof("  Initial State: %s", gateway.State)
-	// cblogger.Infof("  External Network ID: %s", gateway.ExternalNetworkID)
-	// cblogger.Infof("  Created At: %s", gateway.CreateTime.Format(time.RFC3339))
 
 	// Wait for the gateway to be in a stable state based on current status
 	cblogger.Infof("🔄 Waiting for Internet Gateway to reach stable state...")
@@ -1038,8 +1010,6 @@ func (vpcHandler *NhnCloudVPCHandler) createInternetGateway(name string, externa
 	}
 
 	cblogger.Infof("✅ Internet Gateway is now ready!!")
-	// cblogger.Infof("  Final State: %s", finalGateway.State)
-	// cblogger.Infof("  Migrate Status: %s", finalGateway.MigrateStatus)
 
 	return finalGateway, nil
 }
@@ -1475,9 +1445,6 @@ func (vpcHandler *NhnCloudVPCHandler) detachGateway(routingTableId string) error
 	}
 
 	cblogger.Info("✓ Gateway detached successfully!")
-	// cblogger.Infof("  Routing Table: %s", updatedRT.Name)
-	// cblogger.Infof("  Gateway ID: %s (should be empty)", updatedRT.GatewayID)
-	// cblogger.Infof("  Gateway Name: %s (should be empty)", updatedRT.GatewayName)
 
 	// Display the updated routes (gateway routes should be removed)
 	if len(updatedRT.Routes) > 0 {

@@ -124,7 +124,6 @@ func GetNlb(nlbID string) (*NlbInfo, error) {
 	err := dbGet(&nlbInfo, KEY_COLUMN_NAME, nlbID)
 	if err != nil {
 		cblogger.Debug(err)
-		// return nil, err
 	}
 
 	return &nlbInfo, err

@@ -2,14 +2,14 @@
 
 # CB-Spider RDBMS Full Test Suite (MariaDB)
 # Runs all RDBMS tests in sequence:
-#   1. Network Prepare   - VPC/Subnet/SG 사전 생성
-#   2. StorageType Test  - CSP별 StorageType 생성 검증
+#   1. Network Prepare   - prepare VPC/Subnet/SG
+#   2. StorageType Test  - verify StorageType creation per CSP
 #   3. StorageType RDBMS Delete
-#   4. RDBMS Create      - MariaDB 지원 CSP(AWS/Alibaba/OpenStack/NHN) 인스턴스 생성
-#   5. Database Test     - 인스턴스 내부 DB CRUD 검증
-#   6. Tag Test          - SupportsTag=true CSP(AWS/Alibaba) 태그 CRUD 검증
-#   7. RDBMS Delete      - MariaDB 지원 CSP 인스턴스 삭제
-#   8. Network Cleanup   - VPC/Subnet/SG 삭제
+#   4. RDBMS Create      - create instances on MariaDB-capable CSPs (AWS/Alibaba/OpenStack/NHN)
+#   5. Database Test     - verify DB CRUD inside the instance
+#   6. Tag Test          - SupportsTag=true CSPs (AWS/Alibaba): verify tag CRUD
+#   7. RDBMS Delete      - delete MariaDB-capable CSP instances
+#   8. Network Cleanup   - delete VPC/Subnet/SG
 # Author: CB-Spider Team
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

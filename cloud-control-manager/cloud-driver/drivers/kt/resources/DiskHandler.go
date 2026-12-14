@@ -87,9 +87,6 @@ func (diskHandler *KTVpcDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.D
 		Name:             diskReqInfo.IId.NameId,
 		UsagePlanType:    DefaultDiskUsagePlanType,
 	}
-	// cblogger.Info("\n### Disk create 0pts : ")
-	// spew.Dump(create0pts)
-	// cblogger.Info("\n")
 
 	start := call.Start()
 	diskResult, err := volumes2.Create(diskHandler.VolumeClient, create0pts).Extract()
@@ -155,7 +152,6 @@ func (diskHandler *KTVpcDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 		loggingError(callLogInfo, newErr)
 		return nil, newErr
 	}
-	// spew.Dump(ktVolumeList)
 
 	var volumeInfoList []*irs.DiskInfo
 	for _, volume := range ktVolumeList {
@@ -190,8 +186,6 @@ func (diskHandler *KTVpcDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, err
 		return irs.DiskInfo{}, newErr
 	}
 	loggingInfo(callLogInfo, start)
-	// cblogger.Info(ktVolumeInfo)
-	// spew.Dump(ktVolumeInfo)
 
 	volumeInfo, err := diskHandler.mappingDiskInfo(*ktVolumeInfo)
 	if err != nil {
@@ -219,18 +213,6 @@ func (diskHandler *KTVpcDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
 		loggingError(callLogInfo, newErr)
 		return false, newErr
 	}
-
-	// curStatus, err := diskHandler.getDiskStatus(diskIID)
-	// if err != nil {
-	// 	newErr := fmt.Errorf("Failed to Get the Disk Status : [%v] ", err)
-	// 	cblogger.Error(newErr.Error())
-	// 	return false, newErr
-	// } else if strings.EqualFold(string(curStatus), string(irs.DiskAttached)) {
-	// 	newErr := fmt.Errorf("Failed to Delete the Disk Volume. The Disk Status is 'Attached'.")
-	// 	cblogger.Error(newErr.Error())
-	// 	loggingError(callLogInfo, newErr)
-	// 	return false, newErr
-	// }
 
 	delOpts := volumes2.DeleteOpts{
 		Cascade: true, // Delete all snapshots of this volume as well.
@@ -595,9 +577,6 @@ func (diskHandler *KTVpcDiskHandler) isBootableDisk(diskIID irs.IID) (bool, erro
 
 func (diskHandler *KTVpcDiskHandler) mappingDiskInfo(volume volumes2.Volume) (irs.DiskInfo, error) {
 	cblogger.Info("KT Cloud VPC Driver: called mappingDiskInfo()")
-	// cblogger.Info("\n\n### volume : ")
-	// spew.Dump(volume)
-	// cblogger.Info("\n")
 
 	// Convert to KTC
 	convertedTime, err := convertTimeToKTC(volume.CreatedAt)
@@ -637,7 +616,6 @@ func (diskHandler *KTVpcDiskHandler) mappingDiskInfo(volume volumes2.Volume) (ir
 			if err != nil {
 				// Expected while the attached VM is being (or was just) deleted, so not logged as an error
 				cblogger.Infof("Failed to Get the VM [%s] of the Disk attachment : [%v]", attachment.ServerID, err)
-				// return irs.DiskInfo{}, newErr
 			} else if !strings.EqualFold(ktVm.Name, "") {
 				diskInfo.OwnerVM = irs.IID{
 					NameId:   ktVm.Name,
@@ -732,7 +710,6 @@ func (diskHandler *KTVpcDiskHandler) getKtVolumeList() ([]volumes2.Volume, error
 		loggingError(callLogInfo, newErr)
 		return nil, newErr
 	}
-	// spew.Dump(ktVolumeList)
 
 	if len(ktVolumeList) < 1 {
 		newErr := fmt.Errorf("KT Cloud Volume does Not Exist!!")

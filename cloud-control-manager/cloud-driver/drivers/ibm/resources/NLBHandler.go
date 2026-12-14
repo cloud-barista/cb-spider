@@ -383,7 +383,7 @@ func (nlbHandler *IbmNLBHandler) ChangeVMGroupInfo(nlbIID irs.IID, vmGroup irs.V
 		return irs.VMGroupInfo{}, changeErr
 	}
 
-	// 변경시만 업데이트 하도록
+	// Update only when changed
 	if !strings.EqualFold(vmGroup.Port, strconv.Itoa(vmGroupPort)) {
 		memberPort, err := strconv.Atoi(vmGroup.Port)
 		if err != nil {
@@ -982,7 +982,7 @@ func (nlbHandler *IbmNLBHandler) getVPCIID(nlb vpcv1.LoadBalancer) (irs.IID, err
 
 	getSubnetOptions := vpcv1.GetSubnetOptions{}
 	getSubnetOptions.SetID(*cbOnlyOneSubnet.ID)
-	// TODO : VPC 정보 GET
+	// TODO : GET the VPC info
 	rawSubnet, _, err := nlbHandler.VpcService.GetSubnetWithContext(nlbHandler.Ctx, &getSubnetOptions)
 	if err != nil {
 		return irs.IID{}, errors.New("not found Subnets")
@@ -1086,7 +1086,6 @@ func getCreateListenerOptions(nlbReqInfo irs.NLBInfo, poolName *string) ([]vpcv1
 }
 
 func (nlbHandler *IbmNLBHandler) getCreatePoolOptions(nlbReqInfo irs.NLBInfo) ([]vpcv1.LoadBalancerPoolPrototypeLoadBalancerContext, error) {
-	// memberOption := vpcv1.LoadBalancerPoolMemberTargetPrototype{}
 	var poolArray []vpcv1.LoadBalancerPoolPrototypeLoadBalancerContext
 
 	memberArrayOption, err := nlbHandler.convertCBVMGroupToIbmPoolMember(nlbReqInfo.VMGroup)

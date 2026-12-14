@@ -36,7 +36,6 @@ func (myImageHandler *AzureMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyImag
 		return irs.MyImageInfo{}, snapshotErr
 	}
 
-	// image 이름 확인
 	exist, err := CheckExistMyImage(convertedMyImageIId, myImageHandler.ImageClient, myImageHandler.Ctx)
 	if err != nil {
 		snapshotErr = errors.New(fmt.Sprintf("Failed to SnapshotVM. err = %s", err))
@@ -50,7 +49,6 @@ func (myImageHandler *AzureMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyImag
 		LoggingError(hiscallInfo, snapshotErr)
 		return irs.MyImageInfo{}, snapshotErr
 	}
-	// vm 존재 확인
 	sourceVM := snapshotReqInfo.SourceVM
 	convertedVMIId, err := ConvertVMIID(sourceVM, myImageHandler.CredentialInfo, myImageHandler.Region)
 	if err != nil {
@@ -86,7 +84,6 @@ func (myImageHandler *AzureMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyImag
 		LoggingError(hiscallInfo, snapshotErr)
 		return irs.MyImageInfo{}, snapshotErr
 	}
-	// 이미지 생성
 	imagecreatOpt := armcompute.Image{
 		Location: &myImageHandler.Region.Region,
 		Properties: &armcompute.ImageProperties{

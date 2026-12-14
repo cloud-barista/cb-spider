@@ -471,14 +471,6 @@ func (diskHandler *IbmDiskHandler) ToIRSDisk(disk *vpcv1.Volume) *irs.DiskInfo {
 	if disk != nil {
 		diskKeyValueList := irs.StructToKeyValueList(disk)
 
-		//if disk.Iops != nil {
-		//	strIops := strconv.Itoa(int(*disk.Iops))
-		//	diskKeyValueList = append(diskKeyValueList, irs.KeyValue{Key: "Iops", Value: strIops})
-		//}
-		//if disk.ResourceGroup != nil {
-		//	diskKeyValueList = append(diskKeyValueList, irs.KeyValue{Key: "ResourceGroup", Value: *disk.ResourceGroup.Name})
-		//}
-
 		for i, kv := range diskKeyValueList {
 			switch kv.Key {
 			case "Profile":

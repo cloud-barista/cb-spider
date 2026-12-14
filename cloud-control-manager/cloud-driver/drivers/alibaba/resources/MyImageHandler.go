@@ -40,12 +40,10 @@ func (myImageHandler AlibabaMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 
 	request := ecs.CreateCreateImageRequest()
 	request.Scheme = "https"
-	// 필수 Req Name
 	request.RegionId = myImageHandler.Region.Region
 	request.InstanceId = snapshotReqInfo.SourceVM.SystemId
 	request.ImageName = snapshotReqInfo.IId.NameId
-	// 0717 tag 추가
-	// request Tag 추가
+	// Add tags to the request
 	myImageTags := []ecs.CreateImageTag{}
 	if snapshotReqInfo.TagList != nil && len(snapshotReqInfo.TagList) > 0 {
 
@@ -59,7 +57,7 @@ func (myImageHandler AlibabaMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 
 	}
 
-	// MyImage를 위한 Tag추가
+	// Add tags for the MyImage
 	cbMetaTag := ecs.CreateImageTag{
 		Key:   CBMetaDefaultTagName,  //  "cbCat",
 		Value: CBMetaDefaultTagValue, // "cbAlibaba",
@@ -78,21 +76,6 @@ func (myImageHandler AlibabaMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 
 	request.Tag = &myImageTags
 
-	// // TAG에 연관 instanceID set 할 것
-	// request.Tag = &[]ecs.CreateImageTag{ // Default Hidden Tags Info
-	// 	{
-	// 		Key:   CBMetaDefaultTagName,  // "cbCat",
-	// 		Value: CBMetaDefaultTagValue, // "cbAlibaba",
-	// 	},
-	// 	{
-	// 		Key:   IMAGE_TAG_DEFAULT, // "Name",
-	// 		Value: snapshotReqInfo.IId.NameId,
-	// 	},
-	// 	{
-	// 		Key:   IMAGE_TAG_SOURCE_VM,
-	// 		Value: snapshotReqInfo.SourceVM.SystemId,
-	// 	},
-	// }
 	result, err := myImageHandler.Client.CreateImage(request)
 
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
@@ -104,16 +87,16 @@ func (myImageHandler AlibabaMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 	calllogger.Info(call.String(hiscallInfo))
 
 	imageIID := irs.IID{SystemId: result.ImageId}
-	// ImageId 로 해당 Image의 Status 조회
+	// Get the status of the image by ImageId
 
-	// 현재요청 -> 예상상태, 오류상태.
+	// requested status -> expected status, error status
 	curStatus, errStatus := WaitForImageStatus(myImageHandler.Client, myImageHandler.Region, imageIID, ALIBABA_IMAGE_STATE_CREATING)
 	if errStatus != nil {
 		cblogger.Error(errStatus)
 		// clean up the image (and its snapshots); if it cannot be deleted, report its ID with the error
 		// so that it can be removed in the console (it is not managed by Spider)
 		_, deleteErr := myImageHandler.DeleteMyImage(imageIID)
-		if deleteErr != nil { // 중간 생성 자원 삭제 실패
+		if deleteErr != nil { // failed to delete the resource created midway
 			return irs.MyImageInfo{}, fmt.Errorf("%v; the image %s could not be cleaned up (delete it in the console): %v", errStatus, imageIID.SystemId, deleteErr)
 		}
 		return irs.MyImageInfo{}, errStatus
@@ -127,8 +110,8 @@ func (myImageHandler AlibabaMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 
 /*
 *
-owner=self인 Image목록 조회
-공통으로 DescribeImages를 사용하기 때문에 구분으로 isMyImage = true 로 전송 필요
+List images with owner=self
+DescribeImages is shared, so isMyImage = true must be passed to tell them apart
 */
 func (myImageHandler AlibabaMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, error) {
 	hiscallInfo := GetCallLogScheme(myImageHandler.Region, call.MYIMAGE, "MyImage", "ListMyImage()")
@@ -153,7 +136,6 @@ func (myImageHandler AlibabaMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, e
 			myImageInfoList = append(myImageInfoList, &myImageInfo)
 		}
 	}
-	//cblogger.Debug(myImageInfoList)
 	return myImageInfoList, err
 }
 
@@ -175,10 +157,10 @@ func (myImageHandler AlibabaMyImageHandler) GetMyImage(myImageIID irs.IID) (irs.
 	return myImageInfo, err
 }
 
-// MyImage 삭제
-// Image 삭제 후 Snapshot 삭제 가능 :
+// MyImage deletion
+// A snapshot can be deleted only after the image is deleted:
 // - A snapshot that has been used to create custom images cannot be deleted. The snapshot can be deleted only after the created custom images are deleted
-// Image를 Instance가 사용중이면 삭제 불가. image로 작업중이면 삭제 불가
+// An image cannot be deleted while an instance uses it or while it is being worked on
 // A custom image cannot be deleted in the following scenarios:
 //
 //	The image is being imported. You can go to the Task Logs page in the Elastic Compute Service (ECS) console to cancel the image import task. After the image import task is canceled, you can delete the image. For more information, see Import custom images.
@@ -187,12 +169,7 @@ func (myImageHandler AlibabaMyImageHandler) GetMyImage(myImageIID irs.IID) (irs.
 func (myImageHandler AlibabaMyImageHandler) DeleteMyImage(myImageIID irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(myImageHandler.Region, call.MYIMAGE, myImageIID.NameId, "DeleteMyImage()")
 	start := call.Start()
-	// 상태체크해서 available일 때 삭제
-	// imageStatus, err := DescribeImageStatus(myImageHandler.Client, myImageHandler.Region, myImageIID, ALIBABA_IMAGE_STATE_AVAILABLE)
-	// if err != nil {
-	// 	cblogger.Info("DeleteMyImage : status " + imageStatus)
-	// 	return false, err
-	// }
+	// Delete when the status is available
 
 	// any status: an image being created or whose creation failed is deleted too
 	ecsImage, err := describeMyImageAnyStatus(myImageHandler.Client, myImageHandler.Region, myImageIID)
@@ -210,14 +187,11 @@ func (myImageHandler AlibabaMyImageHandler) DeleteMyImage(myImageIID irs.IID) (b
 
 	snapShotIdList := GetSnapShotIdList(ecsImage)
 
-	// cblogger.Info("DeleteMyImage : status " + imageStatus)
 	request := ecs.CreateDeleteImageRequest()
 	request.Scheme = "https"
-	// 필수 Req Name
 	request.RegionId = myImageHandler.Region.Region
 	request.ImageId = myImageIID.SystemId
 
-	//cblogger.Debug(request)
 	response, err := myImageHandler.Client.DeleteImage(request)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
@@ -303,13 +277,9 @@ func ExtractMyImageDescribeInfo(aliMyImage *ecs.Image) (irs.MyImageInfo, error) 
 
 	sourceVMTag := ""
 	for _, tag := range aliMyImage.Tags.Tag {
-		//if strings.EqualFold(*tag.Key, IMAGE_TAG_DEFAULT) {
-		//	nameTagValue = *tag.Value
-		//}
 
 		//if strings.EqualFold(tag.Key, IMAGE_TAG_SOURCE_VM) {
 		if strings.EqualFold(tag.TagKey, IMAGE_TAG_SOURCE_VM) {
-			//sourceVMTag = tag.Value
 			sourceVMTag = tag.TagValue
 		}
 	}
@@ -318,38 +288,18 @@ func ExtractMyImageDescribeInfo(aliMyImage *ecs.Image) (irs.MyImageInfo, error) 
 
 	createdTime, _ := time.Parse(
 		time.RFC3339,
-		aliMyImage.CreationTime) // RFC3339형태이므로 해당 시간으로 다시 생성
+		aliMyImage.CreationTime) // RFC3339 format
 	returnMyImageInfo.CreatedTime = createdTime
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	keyValueList := []irs.KeyValue{}
 	keyValueList = irs.StructToKeyValueList(aliMyImage)
-	// keyValueList := []irs.KeyValue{}
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "ImageOwnerAlias", Value: aliMyImage.ImageOwnerAlias})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "IsSelfShared", Value: aliMyImage.IsSelfShared})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "Description", Value: aliMyImage.Description})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "Platform", Value: aliMyImage.Platform})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "ResourceGroupId", Value: aliMyImage.ResourceGroupId})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "Size", Value: strconv.Itoa(aliMyImage.Size)})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "IsSubscribed", Value: strconv.FormatBool(aliMyImage.IsSubscribed)})
-	// //keyValueList = append(keyValueList, irs.KeyValue{Key: "architecture", Value: strconv.FormatBool(aliMyImage.)})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "OSName", Value: aliMyImage.OSName})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "OSNameEn", Value: aliMyImage.OSNameEn})
-
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "Progress", Value: aliMyImage.Progress})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "Usage", Value: aliMyImage.Usage})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "Architecture", Value: aliMyImage.Architecture})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "IsCopied", Value: strconv.FormatBool(aliMyImage.IsCopied)})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "IsSupportCloudinit", Value: strconv.FormatBool(aliMyImage.IsSupportCloudinit)})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "ImageVersion", Value: aliMyImage.ImageVersion})
-	// keyValueList = append(keyValueList, irs.KeyValue{Key: "OSType", Value: aliMyImage.OSType})
 
 	returnMyImageInfo.KeyValueList = keyValueList
 
 	return returnMyImageInfo, nil
 }
 
-// Alibaba Image state 를 CB-SPIDER MyImage 의 statuf 로 변환
+// Convert the Alibaba Image state to the CB-Spider MyImage status
 func convertImageStateToMyImageStatus(aliImageState *string) irs.MyImageStatus {
 	var returnStatus irs.MyImageStatus
 
@@ -357,7 +307,7 @@ func convertImageStateToMyImageStatus(aliImageState *string) irs.MyImageStatus {
 	case ALIBABA_IMAGE_STATE_CREATING:
 		returnStatus = irs.MyImageUnavailable
 	case ALIBABA_IMAGE_STATE_AVAILABLE:
-		returnStatus = irs.MyImageAvailable // 이것만 available 나머지는 unavailable
+		returnStatus = irs.MyImageAvailable // only this is available, the rest is unavailable
 	case ALIBABA_IMAGE_STATE_WAITING:
 		returnStatus = irs.MyImageUnavailable
 	case ALIBABA_IMAGE_STATE_UNAVAILABLE:
@@ -372,7 +322,7 @@ func convertImageStateToMyImageStatus(aliImageState *string) irs.MyImageStatus {
 	return returnStatus
 }
 
-// MyImage 의 window 여부 return
+// Return whether the MyImage is Windows
 func (myImageHandler AlibabaMyImageHandler) CheckWindowsImage(myImageIID irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(myImageHandler.Region, call.MYIMAGE, myImageIID.NameId, "CheckWindowsImage()")
 	start := call.Start()
@@ -396,7 +346,7 @@ func (myImageHandler AlibabaMyImageHandler) CheckWindowsImage(myImageIID irs.IID
 	return isWindows, nil
 }
 
-// MyImage에 대한 snap 삭제
+// Delete the snapshot of the MyImage
 // If the specified snapshot ID does not exist, the request is ignored.
 // A snapshot that has been used to create custom images cannot be deleted. The snapshot can be deleted only after the created custom images are deleted
 func (myImageHandler *AlibabaMyImageHandler) DeleteSnapshotBySnapshotID(snapshotIID irs.IID) (bool, error) {
@@ -411,14 +361,8 @@ func (myImageHandler *AlibabaMyImageHandler) DeleteSnapshotBySnapshotID(snapshot
 		return false, err
 	}
 
-	//requestId := response.RequestId
-
-	// 삭제 대기 // API Gateway 이용 requestID에 대한 statusCode 확인 로직 : https://www.alibabacloud.com/help/en/log-service/latest/api-gateway
+	// Wait for deletion (the statusCode of the requestID can be checked via API Gateway: https://www.alibabacloud.com/help/en/log-service/latest/api-gateway)
 	cblogger.Info("Snapshot deleted. requestId =" + response.RequestId)
-
-	// snapshot disk도 삭제
-
-	//cblogger.Debug(response)
 
 	return true, err
 }

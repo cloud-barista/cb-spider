@@ -154,7 +154,6 @@ func (securityHandler *AzureSecurityHandler) CreateSecurity(securityReqInfo irs.
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	// 생성된 SecurityGroup 정보 리턴
 	securityInfo, err := securityHandler.GetSecurity(securityReqInfo.IId)
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create Security. err = %s", err.Error()))
@@ -306,7 +305,6 @@ func (securityHandler *AzureSecurityHandler) AddRules(sgIID irs.IID, securityRul
 		}
 	}
 
-	// 변된 SecurityGroup 정보 리턴
 	updatedSecurity, err := getRawSecurityGroup(sgIID, securityHandler.Client, securityHandler.Ctx, securityHandler.Region.Region)
 	if err != nil {
 		getErr := errors.New(fmt.Sprintf("Failed to Add SecurityGroup Rules. err = %s", err.Error()))

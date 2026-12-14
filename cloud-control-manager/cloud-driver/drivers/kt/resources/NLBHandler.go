@@ -119,7 +119,7 @@ func (nlbHandler *KTVpcNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (createNLB 
 	createOpts := ktvpclb.CreateOpts{
 		Name:            nlbReqInfo.IId.NameId,             // Required. Load Balancer name
 		NlbOption:       DefaultNLBOption,                  // Load Balancer option
-		ServiceIP:       "",                                // KT Cloud Virtual IP. $$$ In case of an empty value(""), it is newly created.
+		ServiceIP:       "",                                // KT Cloud Virtual IP. In case of an empty value(""), it is newly created.
 		ServicePort:     servicePort,                       // Required
 		ServiceType:     nlbReqInfo.Listener.Protocol,      // Required
 		HealthCheckType: nlbReqInfo.HealthChecker.Protocol, // Health Check type
@@ -438,7 +438,6 @@ func (nlbHandler *KTVpcNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	nlbDbInfo, getSGErr := nim.GetNlb(nlbIID.SystemId)
 	if getSGErr != nil {
 		cblogger.Debug(getSGErr)
-		// return irs.VMInfo{}, getSGErr
 	}
 
 	var staticNatId string
@@ -587,7 +586,6 @@ func (nlbHandler *KTVpcNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	if unRegErr != nil {
 		cblogger.Debug(unRegErr.Error())
 		loggingError(callLogInfo, unRegErr)
-		// return irs.Failed, unRegErr
 	}
 
 	return true, nil
@@ -824,7 +822,6 @@ func (nlbHandler *KTVpcNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (ir
 		loggingInfo(callLogInfo, start)
 
 		cblogger.Info("### Adding the VM to the NLB!!")
-		// cblogger.Infof("# New NLBId : %s", resp.Createnlbresponse.NLBId)
 		time.Sleep(time.Second * 5)
 	}
 
@@ -955,7 +952,6 @@ func (nlbHandler *KTVpcNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) 
 			return false, newErr
 		}
 		loggingInfo(callLogInfo, start)
-		// cblogger.Infof("# New NLBId : %s", resp.Createnlbresponse.NLBId)
 
 		cblogger.Info("### Removing the VM from the NLB!!")
 		time.Sleep(time.Second * 5)
@@ -1064,10 +1060,8 @@ func (nlbHandler *KTVpcNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.Hea
 		allVMs = append(allVMs, irs.IID{NameId: vmName, SystemId: vm.VmID})
 
 		if strings.EqualFold(vm.MonitorState, "UP") {
-			// cblogger.Infof("\n### [%s] is Healthy VM.", vm.Name)
 			healthVMs = append(healthVMs, irs.IID{NameId: vmName, SystemId: vm.VmID})
 		} else {
-			// cblogger.Infof("\n### [%s] is Unhealthy VM.", vm.Name)
 			unHealthVMs = append(unHealthVMs, irs.IID{NameId: vmName, SystemId: vm.VmID}) // In case of "DOWN", ...
 		}
 	}
@@ -1102,9 +1096,6 @@ func (nlbHandler *KTVpcNLBHandler) getListenerInfo(nlb *ktvpclb.LoadBalancer) (i
 		Protocol: nlb.ServiceType,
 		IP:       nlb.ServiceIP,
 		Port:     strconv.Itoa(nlb.ServicePort),
-		// DNSName:		"NA",
-		// CspID: 		"NA",
-		// KeyValueList:   irs.StructToKeyValueList(nlb),
 	}
 	return listenerInfo, nil
 }
@@ -1126,7 +1117,6 @@ func (nlbHandler *KTVpcNLBHandler) getHealthCheckerInfo(nlb *ktvpclb.LoadBalance
 	healthCheckerInfo := irs.HealthCheckerInfo{
 		Protocol: nlb.HealthCheckType,
 		Port:     strconv.Itoa(nlb.ServicePort),
-		// CspID: 		"NA",
 	}
 	return healthCheckerInfo, nil
 }
@@ -1172,9 +1162,8 @@ func (nlbHandler *KTVpcNLBHandler) getVMGroupInfo(nlbId string) (irs.VMGroupInfo
 	}
 
 	vmGroupInfo := irs.VMGroupInfo{
-		Protocol: ktNLB.ServiceType,                     // Caution!!
-		Port:     strconv.Itoa(nlbVmList[0].PublicPort), // In case, Any VM exists
-		// CspID:    	"NA",
+		Protocol:     ktNLB.ServiceType,                     // Caution!!
+		Port:         strconv.Itoa(nlbVmList[0].PublicPort), // In case, Any VM exists
 		KeyValueList: irs.StructToKeyValueList(nlbVmList[0]),
 	}
 
@@ -1307,7 +1296,6 @@ func (nlbHandler *KTVpcNLBHandler) mappingNlbInfo(nlb *ktvpclb.LoadBalancer) (ir
 	nlbDbInfo, getSGErr := nim.GetNlb(nlb.NlbID)
 	if getSGErr != nil {
 		cblogger.Debug(getSGErr)
-		// return irs.VMInfo{}, getSGErr
 	}
 
 	var publicIp string

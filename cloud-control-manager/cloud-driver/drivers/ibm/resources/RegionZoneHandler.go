@@ -286,7 +286,7 @@ func (regionZoneHandler *IbmRegionZoneHandler) ListOrgZone() (string, error) {
 }
 
 /*
-== GetRegionZone 실행 예시 ==
+== GetRegionZone example run ==
 [CLOUD-BARISTA].[INFO]: 2023-09-26 15:20:27 Test_Resources.go:1404, main.testRegionZoneHandler() - Start GetRegionZone() ...
 Enter Region Name: us-south
 [CLOUD-BARISTA].[INFO]: 2023-09-26 15:20:32 CommonIbmFunc.go:43, github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/ibm/resources.GetCallLogScheme() - Call IBM GetRegionZone()
@@ -324,7 +324,7 @@ Enter Region Name: us-south
 */
 
 /*
-== ListOrgRegion() 결과 값 예시 ==
+== ListOrgRegion() example result ==
 {
   "list": [
     {
@@ -392,7 +392,7 @@ Enter Region Name: us-south
 */
 
 /*
-== ListOrgZone() 결과 값 예시 ==
+== ListOrgZone() example result ==
 {
   "list": [
     {

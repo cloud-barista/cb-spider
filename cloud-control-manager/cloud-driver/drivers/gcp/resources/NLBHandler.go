@@ -184,7 +184,7 @@ type Property struct {
 	Description                string
 	Tags                       Tag
 	Fingerprint                string
-	ResourceManagerTags        string // struct인가?
+	ResourceManagerTags        string
 	MachineType                string
 	CanIpForward               bool
 	NetworkInterfaces          []NetworkInterface
@@ -254,21 +254,10 @@ const (
 	NLB_Component_FORWARDINGRULE string = "FORWARDINGRULE"
 )
 
-/*
-// GCP는 동일 vpc가 아니어도 LB 생성가능, but Spider는 동일 vpc에 있어야하므로 사용할 instance 들이 동일한 VPC에 있는지 체크 필요
-// 대상 풀 기반 외부 TCP/UDP 네트워크 부하 분산
-// 아키텍쳐 : 대상 풀 1개, 여러 전달규칙 ( https://cloud.google.com/load-balancing/docs/network/networklb-target-pools?hl=ko )
-// 1LNB = 1 Listener , 1 backend, 1 health checker
-
-	// 방법 1. nameId = targetPoolName, systemId = forwardingRulename
-	// * 방법 2. nameId = targetPoolName, systemId = targetPoolUrl
-	//	targetPoolName = forwardingRule name 이므로 적당. 단, front-end 와 back-end가 1:1 이어야 함.
-	// 방법 3. nameId = targetPoolUrl, systemId = forwardingRule name
-	// 방법 4. nameId = targetPoolName, systemId = forwardingRule
-
-	// url 형태가 필요한 resource에 대하여. 조회시에는 끝의 id만 , 실제 사용시에는 id를 바탕으로 url을 만들어 사용
-	// url set이 가능한 parma은 cspID임.
-*/
+// CreateNLB creates an NLB: one target pool (backend), one forwarding rule (listener) and one health checker.
+// GCP allows a load balancer across VPCs, but Spider requires the instances to be in the same VPC, so that must be checked.
+// Architecture: one target pool and several forwarding rules, see https://cloud.google.com/load-balancing/docs/network/networklb-target-pools
+// The target pool name equals the forwarding rule name, so frontend and backend must be 1:1.
 func (nlbHandler *GCPNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo, error) {
 	cblogger.Debug("CreateNLB")
 	projectID := nlbHandler.Credential.ProjectID
@@ -277,14 +266,14 @@ func (nlbHandler *GCPNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 	nlbName := nlbReqInfo.IId.NameId
 	cblogger.Debug("start ", projectID)
 
-	resultMap := make(map[string]string) // 에러 발생 시 자원 회수용
+	resultMap := make(map[string]string) // Created resources, used to roll back on error
 
 	//// validation check area
 	err := nlbHandler.validateCreateNLB(nlbReqInfo)
 	if err != nil {
-		// 404면 없는게 맞으므로 진행
-		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404 : not found면 pass
-		if is404 && checkErr {                                     // 하나라도 false 면 error return
+		// 404 means it does not exist yet, which is what we want: continue
+		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404: not found, pass
+		if is404 && checkErr {                                     // any other failure returns an error
 			cblogger.Debug("existsTargetPoolChecks : ", err)
 		} else {
 			cblogger.Error("validateCreateNLB ", err)
@@ -306,11 +295,11 @@ func (nlbHandler *GCPNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 	callLogStart := call.Start()
 
 	// backend service == target pool
-	// region forwarding rule, targetpool, targetpool안의 instance에서 사용하는 healthchecker
+	// Components: the region forwarding rule, the target pool and the health checker used by its instances
 
 	cblogger.Info("backend TargetPool 생성 ")
 
-	// 새로운 health checker 등록
+	// Register a new health checker
 	healthCheckerInfo := nlbReqInfo.HealthChecker
 	err = nlbHandler.insertHealthCheck(regionID, nlbName, &healthCheckerInfo)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
@@ -318,18 +307,18 @@ func (nlbHandler *GCPNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 		callLogInfo.ErrorMSG = err.Error()
 		callogger.Info(call.String(callLogInfo))
 		cblogger.Error(err)
-		return irs.NLBInfo{}, err // 첫 단계에서 에러 발생. return error
+		return irs.NLBInfo{}, err // Failed at the first step: return the error
 	}
 	resultMap[NLB_Component_HEALTHCHECKER] = healthCheckerInfo.CspID //TargetLink
 	cblogger.Info("insertTargetPoolHealthCheck -----")
 	printToJson(healthCheckerInfo)
 	nlbReqInfo.HealthChecker.CspID = healthCheckerInfo.CspID
 
-	// targetPool 안에 healthCheckID가 들어 감.
+	// The target pool holds the health check ID
 	newTargetPool, err := nlbHandler.convertNlbInfoToTargetPool(&nlbReqInfo)
 	if err != nil {
 		cblogger.Error("targetPoolList convert err: ", err)
-		// 이전 step 자원 회수 후 return
+		// Roll back the earlier steps and return
 		resultMsg := nlbHandler.rollbackCreatedNlbResources(regionID, resultMap)
 		resultMsg += resultMsg + "(2) TargetPool " + err.Error()
 		return irs.NLBInfo{}, errors.New(resultMsg)
@@ -339,7 +328,7 @@ func (nlbHandler *GCPNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 	targetPool, err := nlbHandler.insertTargetPool(regionID, newTargetPool)
 	if err != nil {
 		cblogger.Error("targetPoolList  err: ", err)
-		// 이전 step 자원 회수 후 return
+		// Roll back the earlier steps and return
 		resultMsg := nlbHandler.rollbackCreatedNlbResources(regionID, resultMap)
 		resultMsg += resultMsg + "(2) TargetPool " + err.Error()
 		return irs.NLBInfo{}, errors.New(resultMsg)
@@ -349,20 +338,18 @@ func (nlbHandler *GCPNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 	cblogger.Info("backend TargetPool created ")
 
 	cblogger.Info("frontend (forwarding rule) created ")
-	// targetPool 생성 후 selfLink 를 forwardingRule의 target으로 set.
+	// After the target pool is created, set its selfLink as the forwarding rule target
 	newForwardingRule := convertNlbInfoToForwardingRule(nlbReqInfo.Listener, targetPool)
 	err = nlbHandler.insertRegionForwardingRules(regionID, &newForwardingRule)
 	if err != nil {
 		cblogger.Error("forwardingRule err  : ", err)
-		// 이전 step 자원 회수 후 return
+		// Roll back the earlier steps and return
 		resultMsg := nlbHandler.rollbackCreatedNlbResources(regionID, resultMap)
 		resultMsg += resultMsg + "(3) Forwarding Rule " + err.Error()
-		//return irs.NLBInfo{}, err
 		return irs.NLBInfo{}, errors.New(resultMsg)
 	}
 	cblogger.Info("forwardingRule result  : ")
 
-	//IId:         irs.IID{NameId: targetLbValue, SystemId: targetForwardingRuleValue}, // NameId = Lb Name, SystemId = forwardingRule name
 	nlbIID := irs.IID{
 		NameId:   nlbName,         // lb Name != targetPool name
 		SystemId: targetPool.Name, // targetPool
@@ -372,58 +359,18 @@ func (nlbHandler *GCPNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo,
 		resultMsg := "Successfully created NLB, but " + err.Error()
 		return irs.NLBInfo{}, errors.New(resultMsg)
 	}
-	//
-	//cblogger.Info("Targetpool end: ")
 	printToJson(nlbInfo)
 	return nlbInfo, nil
 }
 
-/*
-	At the API level, there is no Load Balancer,
-	only the components that make it up.
-	Your best bet to get a view similar to the UI is to list forwarding rules (global and regional).
-
-You can use gcloud compute forwarding-rules list which will show you all the forwarding rules in use (similar to the UI view),
-along with the IPs of each and the target (which may be a backend service or a target pool).
-
-	load balancer => GCP forwardingrules
-	listener => GCP frontend
-	vmGroup => GCP backend. vm instances target pull or instance group list
-	healthchecker => GCP Healthchecker
-
-- backend service 없음.
-- region forwarding rule, targetpool, targetpool안의 instance에서 사용하는 healthchecker
-
-	NLBInfo의 IID 에서 NameId = targetPool name, SystemId = targetPool Url
-
-- VPC정보조회를 위해 INSTANCE 정보 조회 시 같은 region의 다른 zone은 가져오지 못함. getVPCInfoFromVM 으로 가져오도록 함.
-*/
+// ListNLB lists the NLBs. GCP has no load balancer at the API level, only its components:
+// load balancer => forwarding rule, listener => frontend, vmGroup => backend (target pool), health checker => HTTP health check.
+// A UI-like view is a list of the forwarding rules (global and regional).
+// VPC info comes from getVPCInfoFromVM, since an instance lookup cannot reach other zones of the region.
 func (nlbHandler *GCPNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	var nlbInfoList []*irs.NLBInfo
 
-	//projectID := nlbHandler.Credential.ProjectID
 	regionID := nlbHandler.Region.Region
-
-	//nlbMap := make(map[string]irs.NLBInfo)
-
-	// 외부 dns주소가 있는 경우 region/global에서 해당 주소를 가져온다.
-	//cblogger.Info("region address start: ", regionID)
-	//regionAddressList, err := nlbHandler.listRegionAddresses(regionID, "")
-	//if err != nil {
-	//	cblogger.Info("region address  list: ", err)
-	//}
-	//printToJson(regionAddressList)
-	//cblogger.Info("region address end: ")
-	//cblogger.Info("global address start: ")
-	//globalAddressList, err := nlbHandler.listGlobalAddresses("")
-	//if err != nil {
-	//	cblogger.Info("globalAddressList  list: ", err)
-	//}
-	//printToJson(globalAddressList)
-	//cblogger.Info("global address end: ")
-
-	// region forwarding rule 는 target pool 과 lb이름으로 엮임.
-	// map에 nb이름으로 nbInfo를 넣고 해당 값들 추가해서 조합
 
 	callogger := call.GetLogger("HISCALL")
 	callLogInfo := call.CLOUDLOGSCHEMA{
@@ -454,7 +401,7 @@ func (nlbHandler *GCPNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			targetLbValue := forwardingRule.Target[(targetLbIndex + 1):]
 			nlbInfo, err := nlbHandler.GetNLB(irs.IID{NameId: "", SystemId: targetLbValue})
 			if err != nil {
-				// 에러가 났어도 다음 nlb 조회
+				// Continue with the next NLB even if this one failed
 				cblogger.Error("getNLB error. targetPoolUrl = " + targetPoolUrl)
 				cblogger.Error(err)
 			} else {
@@ -463,93 +410,10 @@ func (nlbHandler *GCPNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		}
 	}
 
-	//if regionForwardingRuleList != nil { // dial tcp: lookup compute.googleapis.com: no such host 일 때, 	panic: runtime error: invalid memory address or nil pointer dereference
-	//	if len(regionForwardingRuleList.Items) > 0 {
-	//		for _, forwardingRule := range regionForwardingRuleList.Items {
-	//			targetPoolUrl := forwardingRule.Target
-	//			targetLbIndex := strings.LastIndex(targetPoolUrl, StringSeperator_Slash)
-	//			targetLbValue := forwardingRule.Target[(targetLbIndex + 1):]
-	//
-	//			// targetlink에서 lb 추출
-	//			//targetNlbInfo := nlbMap[targetLbValue]
-	//			newNlbInfo, exists := nlbMap[targetLbValue]
-	//			if exists {
-	//				// spider는 1개의 listener(forwardingrule)만 사용하므로 skip
-	//			} else {
-	//				listenerInfo := convertRegionForwardingRuleToNlbListener(forwardingRule)
-	//
-	//				createdTime, _ := time.Parse(
-	//					time.RFC3339,
-	//					forwardingRule.CreationTimestamp) // RFC3339형태이므로 해당 시간으로 다시 생성
-	//
-	//				loadBalancerType := forwardingRule.LoadBalancingScheme
-	//				if strings.EqualFold(loadBalancerType, GCP_ForwardingRuleScheme_EXTERNAL) { // PUBLIC/INTERNAL : extenel -> PUBLIC으로 변경
-	//					loadBalancerType = SPIDER_LoadBalancerType_PUBLIC
-	//				}
-	//
-	//				newNlbInfo = irs.NLBInfo{
-	//					//IId:         irs.IID{NameId: targetLbValue, SystemId: targetPoolUrl}, // NameId :Lb Name, poolName, SystemId : targetPool Url
-	//					IId:         irs.IID{NameId: targetLbValue, SystemId: targetLbValue},
-	//					VpcIID:      irs.IID{NameId: String_Empty, SystemId: String_Empty}, // VpcIID 는 Pool 안의 instance에 있는 값
-	//					Type:        loadBalancerType,                                      // PUBLIC/INTERNAL : extenel -> PUBLIC으로 변경하는 로직 적용해야함.
-	//					Scope:       SCOPE_REGION,
-	//					Listener:    listenerInfo,
-	//					CreatedTime: createdTime, //RFC3339 "creationTimestamp":"2022-05-24T01:20:40.334-07:00"
-	//					//KeyValueList  []KeyValue
-	//				}
-	//
-	//				newNlbInfo.VMGroup.Protocol = forwardingRule.IPProtocol
-	//				newNlbInfo.VMGroup.Port = forwardingRule.PortRange
-	//			}
-	//			nlbMap[targetLbValue] = newNlbInfo
-	//			printToJson(forwardingRule)
-	//		}
-	//	}
-	//}
-	//cblogger.Info("regionForwardingRule end: ")
-	//cblogger.Info("nlbMap end: ", nlbMap)
-	//
-	//cblogger.Info("Targetpool start: ")
-	//
-	//targetPoolList, err := nlbHandler.listTargetPools(regionID, String_Empty)
-	//if err != nil {
-	//	cblogger.Info("targetPoolList  list: ", err)
-	//	return nil, err
-	//}
-	//printToJson(targetPoolList)
-	//
-	////vpcInstanceName := "" // vpc를 갸져올 instance 이름
-	////vpcInstanceZone := "" // vpc를 가져올 instance zone
-	//
-	//for _, targetPool := range targetPoolList.Items {
-	//	//printToJson(targetPool)
-	//	newNlbInfo, exists := nlbMap[targetPool.Name] // lb name
-	//	if !exists {
-	//		// 없으면 안됨.
-	//		cblogger.Info("targetPool.Name does not exist in nlbMap ", targetPool.Name)
-	//		continue
-	//	}
-	//	err = nlbHandler.convertTargetPoolToNLBInfo(targetPool, &newNlbInfo)
-	//
-	//	if err != nil {
-	//		return nil, err
-	//	}
-	//	nlbMap[targetPool.Name] = newNlbInfo
-	//}
-	////printToJson(targetPoolList)
-	//
-	//cblogger.Info("Targetpool end: ")
-	//printToJson(nlbMap)
-	//
-	//for _, nlbInfo := range nlbMap {
-	//	cblogger.Info(nlbInfo)
-	//	nlbInfoList = append(nlbInfoList, &nlbInfo)
-	//}
 	return nlbInfoList, nil
 }
 
-// Load balancer 조회
-// nlbIID 에서 NameId = lbName, targetPoolName, forwardingRuleName
+// GetNLB returns the NLB; the lb name, target pool name and forwarding rule name are the same.
 func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	nlbInfo := irs.NLBInfo{}
 
@@ -559,12 +423,9 @@ func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	cblogger.Debug("projectID: ", projectID)
 	cblogger.Debug("regionID: ", regionID)
 	printToJson(nlbInfo)
-	// region forwarding rule 는 target pool 과 lb이름으로 엮임.
-	// map에 nb이름으로 nbInfo를 넣고 해당 값들 추가해서 조합
-	//nlbID := nlbIID.NameId
 	nlbID := nlbIID.SystemId
 
-	// forwardingRule 조회
+	// Look up the forwarding rule
 	listenerInfo, err := nlbHandler.getListenerByNlbSystemID(nlbIID)
 	if err != nil {
 		cblogger.Error(err)
@@ -572,7 +433,7 @@ func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	}
 
 	nlbInfo.IId = nlbIID
-	nlbInfo.VpcIID = irs.IID{NameId: String_Empty, SystemId: String_Empty} // VpcIID 는 Pool 안의 instance에 있는 값
+	nlbInfo.VpcIID = irs.IID{NameId: String_Empty, SystemId: String_Empty} // VpcIID comes from an instance in the pool
 	nlbInfo.Scope = SCOPE_REGION
 	nlbInfo.Listener = listenerInfo
 
@@ -580,7 +441,7 @@ func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 		if strings.EqualFold(keyValue.Key, "createdTime") {
 			createdTime, _ := time.Parse(
 				time.RFC3339,
-				keyValue.Value) // RFC3339형태이므로 해당 시간으로 다시 생성
+				keyValue.Value) // Parse the RFC3339 timestamp
 			nlbInfo.CreatedTime = createdTime //RFC3339 "creationTimestamp":"2022-05-24T01:20:40.334-07:00"
 		}
 		if strings.EqualFold(keyValue.Key, "loadBalancerType") {
@@ -588,53 +449,6 @@ func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 		}
 	}
 
-	//cblogger.Info("region forwardingRules start: ", regionID)
-	//callogger := call.GetLogger("HISCALL")
-	//callLogInfo := call.CLOUDLOGSCHEMA{
-	//	CloudOS:      call.GCP,
-	//	RegionZone:   nlbHandler.Region.Zone,
-	//	ResourceType: call.NLB,
-	//	ResourceName: nlbID,
-	//	CloudOSAPI:   "GetNLB()",
-	//	ElapsedTime:  "",
-	//	ErrorMSG:     "",
-	//}
-	//callLogStart := call.Start()
-	//regionForwardingRule, err := nlbHandler.getRegionForwardingRules(regionID, nlbID)
-	//callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	//if err != nil {
-	//	cblogger.Info("regionForwardingRule  list: ", err)
-	//	callLogInfo.ErrorMSG = err.Error()
-	//	callogger.Info(call.String(callLogInfo))
-	//	cblogger.Error(err)
-	//	return irs.NLBInfo{}, err
-	//}
-	//if regionForwardingRule != nil { // dial tcp: lookup compute.googleapis.com: no such host 일 때, 	panic: runtime error: invalid memory address or nil pointer dereference
-	//
-	//	listenerInfo := convertRegionForwardingRuleToNlbListener(regionForwardingRule)
-	//
-	//	createdTime, _ := time.Parse(
-	//		time.RFC3339,
-	//		regionForwardingRule.CreationTimestamp) // RFC3339형태이므로 해당 시간으로 다시 생성
-	//
-	//	loadBalancerType := regionForwardingRule.LoadBalancingScheme
-	//	if strings.EqualFold(loadBalancerType, GCP_ForwardingRuleScheme_EXTERNAL) {
-	//		loadBalancerType = SPIDER_LoadBalancerType_PUBLIC
-	//	}
-	//
-	//	nlbInfo = irs.NLBInfo{
-	//		IId:         nlbIID,
-	//		VpcIID:      irs.IID{NameId: String_Empty, SystemId: String_Empty}, // VpcIID 는 Pool 안의 instance에 있는 값
-	//		Type:        loadBalancerType,                                      // PUBLIC/INTERNAL : extenel -> PUBLIC으로 변경하는 로직 적용해야함.
-	//		Scope:       SCOPE_REGION,
-	//		Listener:    listenerInfo,
-	//		CreatedTime: createdTime, //RFC3339 "creationTimestamp":"2022-05-24T01:20:40.334-07:00"
-	//		//KeyValueList  []KeyValue
-	//	}
-	//	printToJson(regionForwardingRule)
-	//}
-
-	//cblogger.Info("forwardingRules result size  : ", len(regionForwardingRuleList.Items))
 	cblogger.Debug("regionForwardingRule end: ")
 
 	cblogger.Debug("Targetpool start: ")
@@ -660,25 +474,14 @@ func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	return nlbInfo, nil
 }
 
-/*
-// NLB 삭제.
-// delete 는 forwardingRule -> targetPool순으로 삭제. (healthchecker는 어디에 있어도 상관없음.)
-// targetPool을 먼저 삭제하면 Error 400: The target_pool resource 'xxx' is already being used by 'yyy', resourceInUseByAnotherResource
-// 두 개가 transaction으로 묶이지 않기 때문에 비정상적인 상태로 존재 가능
-// 이 경우에 다시 삭제 요청이 들어 왔을 때 기존에 지워진 것은 skip하고 있는 것만 삭제
-
-// ex) frontend는 삭제되고 targetPool이 어떤이유에서 삭제가 되지 않았을 때,
-// 다음 시도에서 삭제
-
-		삭제 시도 시 404 Error인 경우는 이미 지워진 것일 수 있음.
-
-		3가지 resource가 모두 없으면 404 Error
-	    1가지라도 있어서 삭제하면 삭제처리.
-*/
+// DeleteNLB deletes the forwarding rule first and then the target pool; the health checker can be deleted at any point.
+// Deleting the target pool first fails with 400 resourceInUseByAnotherResource, as the forwarding rule still uses it.
+// The components are not deleted in one transaction, so an NLB can be left half deleted;
+// a repeated delete request skips what is already gone and deletes only the rest.
+// A 404 on delete may mean the resource is already deleted: if all three resources are gone it is a 404 error, otherwise the delete counts as done.
 func (nlbHandler *GCPNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
-	deleteResultMap := make(map[string]error) // 삭제가 정상이면 error == nil
+	deleteResultMap := make(map[string]error) // error == nil when the delete succeeded
 
-	//projectID := nlbHandler.Credential.ProjectID
 	regionID := nlbHandler.Region.Region
 	targetPoolName := nlbIID.SystemId
 
@@ -710,7 +513,6 @@ func (nlbHandler *GCPNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 		callogger.Info(call.String(callLogInfo))
 		cblogger.Error(err)
 		deleteResultMap[NLB_Component_TARGETPOOL] = err
-		//return false, err
 	}
 
 	// health checker
@@ -718,7 +520,6 @@ func (nlbHandler *GCPNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	if err != nil {
 		cblogger.Error("DeleteNLB removeHttpHealthCheck  err: ", err)
 		deleteResultMap[NLB_Component_HEALTHCHECKER] = err
-		//return false, err
 	}
 
 	return summarizeNLBDeleteResults(targetPoolName, deleteResultMap)
@@ -750,7 +551,7 @@ func summarizeNLBDeleteResults(targetPoolName string, deleteResultMap map[string
 	for errKey, errMsg := range deleteResultMap {
 		if errMsg != nil {
 			if isGCPNotFoundError(errMsg) {
-				// 404 면 이미 지워진 것일 수 있음
+				// A 404 may mean it was already deleted
 				resourceCount404++
 			} else {
 				cblogger.Error("DeleteNLB failed: ", errKey, errMsg)
@@ -764,7 +565,7 @@ func summarizeNLBDeleteResults(targetPoolName string, deleteResultMap map[string
 	if resourceCountTotal > 0 && resourceCountTotal == resourceCount404 {
 		return false, fmt.Errorf("the resource NLB %s was not found", targetPoolName)
 	}
-	if resourceIdx == 1 { // error 없으면
+	if resourceIdx == 1 { // No error
 		return true, nil
 	}
 	return false, errors.New(returnMsg)
@@ -772,117 +573,23 @@ func summarizeNLBDeleteResults(targetPoolName string, deleteResultMap map[string
 
 //------ Frontend Control
 
-/*
-Listener 정보 변경 -> 수정기능이 없으므로 Error return
-
-	수정 가능한 항목은 Protocol, IP, Port, DNSName(현재 버전에서는 사용x. 향후 사용가능)
-	: patch function이 있으나 현재는 NetworkTier만 수정가능하여 해당 function사용 못함
-
-	부하 분산기를 전환하려면 다음 단계를 따르세요.
-
-	프리미엄 등급 IP 주소를 사용하는 새로운 부하 분산기 전달 규칙을 만듭니다.
-	현재 표준 등급 IP 주소에서 새로운 프리미엄 등급 IP 주소로 트래픽을 천천히 마이그레이션하려면 DNS를 사용합니다.
-	마이그레이션이 완료되면 표준 등급 IP 주소 및 이와 연결된 리전 부하 분산기를 해제할 수 있습니다.
-	여러 부하 분산기가 동일한 백엔드를 가리키도록 할 수 있으므로 백엔드를 변경할 필요는 없습니다.
-
-	(참고) patch 사용하려던 로직
-	if !strings.EqualFold(listener.Protocol, "") {
-		patchRegionForwardingRule.IPProtocol = listener.Protocol
-	}
-
-	if !strings.EqualFold(listener.IP, "") {
-		patchRegionForwardingRule.IPAddress = listener.IP
-	}
-
-	if !strings.EqualFold(listener.Port, "") {
-		patchRegionForwardingRule.PortRange = listener.Port
-	}
-
-	patchRegionForwardingRule.NetworkTier = "STANDARD"
-	//networkTier :
-	//	. If this field is not specified, it is assumed to be PREMIUM.
-	//	. If IPAddress is specified, this value must be equal to the networkTier of the Address.
-	//	- Region forwording rule : PREMIUM and STANDARD
-	//	- Global forwording rule : PREMIUM only
-
-	nlbHandler.patchRegionForwardingRules(regionID, forwardingRuleName, &patchRegionForwardingRule)
-*/
+// ChangeListener is not supported: the forwarding rule patch API can only change NetworkTier,
+// so it cannot change protocol, IP or port, and an error is returned.
 func (nlbHandler *GCPNLBHandler) ChangeListener(nlbIID irs.IID, listener irs.ListenerInfo) (irs.ListenerInfo, error) {
 
 	return irs.ListenerInfo{}, errors.New("GCP_CANNOT_CHANGE_LISTENER")
-
-	//regionID := nlbHandler.Region.Region
-	//targetPoolName := nlbIID.NameId
-	////targetPoolUrl := nlbIID.SystemId
-	//
-	//// targetPool url이 forwarding rule에 필요하여 targetPool 조회
-	//targetPool, err := nlbHandler.getTargetPool(regionID, targetPoolName)
-	//if err != nil {
-	//	cblogger.Info("cannot find Backend Service : ", targetPoolName)
-	//	return irs.ListenerInfo{}, errors.New("cannot find Backend Service")
-	//}
-	//
-	//// 기존 forwardingRule 삭제
-	//err = nlbHandler.deleteRegionForwardingRule(regionID, targetPoolName)
-	//if err != nil {
-	//	return irs.ListenerInfo{}, err
-	//}
-	//
-	//// 새로운 forwarding Rule 등록
-	//regRegionForwardingRule := convertNlbInfoToForwardingRule(listener, targetPool)
-	//
-	//callogger := call.GetLogger("HISCALL")
-	//callLogInfo := call.CLOUDLOGSCHEMA{
-	//	CloudOS:      call.GCP,
-	//	RegionZone:   nlbHandler.Region.Zone,
-	//	ResourceType: call.NLB,
-	//	ResourceName: targetPoolName,
-	//	CloudOSAPI:   "ChangeListener()",
-	//	ElapsedTime:  "",
-	//	ErrorMSG:     "",
-	//}
-	//callLogStart := call.Start()
-	//err = nlbHandler.insertRegionForwardingRules(regionID, &regRegionForwardingRule)
-	//callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	//if err != nil {
-	//	// 등록 실패
-	//	callLogInfo.ErrorMSG = err.Error()
-	//	callogger.Info(call.String(callLogInfo))
-	//	cblogger.Error(err)
-	//	return irs.ListenerInfo{}, err
-	//}
-	//
-	//forwardingRule, err := nlbHandler.getRegionForwardingRules(regionID, targetPoolName)
-	//
-	//// set ListenerInfo
-	//listenerInfo := irs.ListenerInfo{
-	//	Protocol: forwardingRule.IPProtocol,
-	//	IP:       forwardingRule.IPAddress,
-	//	Port:     forwardingRule.PortRange,
-	//	//DNSName:  forwardingRule., // 향후 사용할 때 Adderess에서 가져올 듯
-	//	CspID: forwardingRule.Name, // forwarding rule name 전체
-	//	//KeyValueList:
-	//}
-	//
-	//return listenerInfo, nil
 }
 
-/*
-VM Group 변경에서는 VMs 는 제외임.
-GCP의 경우 frontend와 backend를 protocol, ip로 연결하지 않으므로 해당 기능은 제외한다.
-*/
+// ChangeVMGroupInfo is not supported: VMs are excluded from VM group changes,
+// and GCP does not connect the frontend and backend by protocol and IP.
 func (nlbHandler *GCPNLBHandler) ChangeVMGroupInfo(nlbIID irs.IID, vmGroup irs.VMGroupInfo) (irs.VMGroupInfo, error) {
 
 	return irs.VMGroupInfo{}, errors.New("GCP_CANNOT_CHANGE_VMGroupINFO")
 }
 
-/*
-		targetPool에 vm 추가
-	    필요한 parameter는 instanceUrl이며 vmIID.SystemID에서 vm을 조회하여 사용해야 함.
-		수정 후 해당 vmGroupInfo(instance 들) return
-*/
+// AddVMs adds VMs to the target pool. The instance URL is needed, so each VM is looked up from vmIID.SystemID.
+// It returns the updated vmGroupInfo (the instances).
 func (nlbHandler *GCPNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (irs.VMGroupInfo, error) {
-	//
 	regionID := nlbHandler.Region.Region
 	targetPoolName := nlbIID.NameId
 
@@ -914,7 +621,7 @@ func (nlbHandler *GCPNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (irs.
 
 	nlbInfo := irs.NLBInfo{}
 
-	// protocol, port는 listener 에 있는 값으로 set
+	// Protocol and port come from the listener
 	listenerInfo, err := nlbHandler.getListenerByNlbSystemID(nlbIID)
 	nlbInfo.VMGroup.Protocol = listenerInfo.Protocol
 	nlbInfo.VMGroup.Port = listenerInfo.Port
@@ -922,19 +629,12 @@ func (nlbHandler *GCPNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (irs.
 	if err != nil {
 		return irs.VMGroupInfo{}, err
 	}
-	//vmGroup := extractVmGroup(targetPool)
-	//printToJson(vmGroup)
-	//return vmGroup, nil
 	return nlbInfo.VMGroup, nil
 }
 
-/*
-		targetPool에 vm 삭제
-	    필요한 parameter는 instanceUrl이며 vmIID.SystemID에 들어있음.
-		수정 성공여부 return
-*/
+// RemoveVMs removes VMs from the target pool. The instance URL is needed (it is in vmIID.SystemID).
+// It returns whether the update succeeded.
 func (nlbHandler *GCPNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (bool, error) {
-	//
 	regionID := nlbHandler.Region.Region
 	targetPoolName := nlbIID.NameId
 
@@ -961,11 +661,10 @@ func (nlbHandler *GCPNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (b
 	return true, nil
 }
 
-// get HealthCheckerInfo
-// VMGroup의 healthcheckResult
+// GetVMGroupHealthInfo returns the health check result of the VM group.
 func (nlbHandler *GCPNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.HealthInfo, error) {
 	var returnHealthInfo irs.HealthInfo
-	// vmgroup의 instance 목록 조회
+	// List the instances of the vm group
 	regionID := nlbHandler.Region.Region
 	targetPoolName := nlbIID.NameId
 
@@ -989,16 +688,11 @@ func (nlbHandler *GCPNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.Healt
 		cblogger.Error("targetPoolList  list: ", err)
 	}
 
-	//vmGroup := extractVmGroup(targetPool)
-
 	allVmIIDs := []irs.IID{}
 	healthyVmIIDs := []irs.IID{}
 	unHealthyVmIIDs := []irs.IID{}
 
 	for _, instanceUrl := range targetPool.Instances {
-		//for _, instance := range *vmGroup.VMs {
-		//instanceUrl := instance.SystemId
-
 		targetPoolInstanceArr := strings.Split(instanceUrl, StringSeperator_Slash)
 		instanceID := targetPoolInstanceArr[len(targetPoolInstanceArr)-1]
 		instanceIID := irs.IID{SystemId: instanceID}
@@ -1016,7 +710,7 @@ func (nlbHandler *GCPNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.Healt
 		healthStatusInfo := instanceHealthStatusList.HealthStatus
 		allVmIIDs = append(allVmIIDs, instanceIID)
 
-		// healthStatus 가 배열형태이고 0번째만 취함. A just-added member has no health result yet (empty list).
+		// healthStatus is an array and only element 0 is used. A just-added member has no health result yet (empty list).
 		if len(healthStatusInfo) == 0 {
 			continue
 		}
@@ -1036,19 +730,13 @@ func (nlbHandler *GCPNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.Healt
 	return returnHealthInfo, nil
 }
 
-/*
-// HealthCheckerInfo 변경
-
-	cspId = selfLink
-	healthCheckerName = nbl name
-
-	다른 health checker로 변경은 기존 health checker 삭제 후 추가 됨.
-*/
+// ChangeHealthCheckerInfo changes the health checker (cspId = selfLink, healthCheckerName = NLB name).
+// Switching to a different health checker deletes the old one and adds the new one.
 func (nlbHandler *GCPNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthChecker irs.HealthCheckerInfo) (irs.HealthCheckerInfo, error) {
 	regionID := nlbHandler.Region.Region
 	targetPoolName := nlbIID.NameId
 
-	// health checker 수정
+	// Update the health checker
 	callogger := call.GetLogger("HISCALL")
 	callLogInfo := call.CLOUDLOGSCHEMA{
 		CloudOS:      call.GCP,
@@ -1094,292 +782,11 @@ func (nlbHandler *GCPNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, healthC
 // regionHealthCheck     -> regionHealthCheck
 // targetPools           -> ... : AddVms, RemoveVms
 
-// instance template 등록 : 미사용
-//func (nlbHandler *GCPNLBHandler) insertInstanceTemplate(instanceTemplateReq compute.InstanceTemplate) error {
-//	//POST https://compute.googleapis.com/compute/v1/projects/PROJECT_ID/global/instanceTemplates
-//	//{
-//	//	"name": "INSTANCE_TEMPLATE_NAME",
-//	//	"sourceInstance": "zones/SOURCE_INSTANCE_ZONE/instances/SOURCE_INSTANCE",
-//	//	"sourceInstanceParams": {
-//	//		"diskConfigs": [
-//	//			{
-//	//			"deviceName": "SOURCE_DISK",
-//	//			"instantiateFrom": "INSTANTIATE_OPTIONS",
-//	//			"autoDelete": false
-//	//			}
-//	//		]
-//	//	}
-//	//}
-//
-//	// path param
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	//instanceTemplate := compute.InstanceTemplate{}
-//	req, err := nlbHandler.Client.InstanceTemplates.Insert(projectID, &instanceTemplateReq).Do()
-//	if err != nil {
-//
-//	}
-//
-//	err = WaitUntilComplete(nlbHandler.Client, projectID, "", req.Name, true)
-//	if err != nil {
-//
-//	}
-//
-//	id := req.Id
-//	name := req.Name
-//	cblogger.Info("id = ", id, " : name = ", name)
-//	instanceTemplate, err := nlbHandler.getInstanceTemplate(name)
-//	if err != nil {
-//		//return nil, err
-//	}
-//
-//	cblogger.Info("instanceTemplate ", instanceTemplate)
-//	return nil
-//	//if err != nil {
-//	//	return irs.VPCInfo{}, err
-//	//}
-//	//errWait := vVPCHandler.WaitUntilComplete(req.Name, true)
-//
-//	//compute.NewInstanceTemplatesService()
-//	//result, err := nlbHandler.Client.
-//	//fireWall := compute.Firewall{
-//	//	Name:      firewallName,
-//	//	Allowed:   firewallAllowed,
-//	//	Denied:    firewallDenied,
-//	//	Direction: firewallDirection,
-//	//	Network:   networkURL,
-//	//	TargetTags: []string{
-//	//		securityGroupName,
-//	//	},
-//	//}
-//	//type InstanceTemplatesInsertCall struct {
-//	//	s                *Service
-//	//	project          string
-//	//	instancetemplate *InstanceTemplate
-//	//	urlParams_       gensupport.URLParams
-//	//	ctx_             context.Context
-//	//	header_          http.Header
-//	//}
-//}
-
-// instanceTemplate 조회 : 미사용
-//func (nlbHandler *GCPNLBHandler) getInstanceTemplate(resourceId string) (*compute.InstanceTemplate, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	instanceTemplateInfo, err := nlbHandler.Client.InstanceTemplates.Get(projectID, resourceId).Do()
-//	if err != nil {
-//		return &compute.InstanceTemplate{}, err
-//	}
-//
-//	//
-//	cblogger.Info(instanceTemplateInfo)
-//	return instanceTemplateInfo, nil
-//}
-
-// instanceTemplate 목록 조회 : 미사용
-// InstanceTemplateList 객체를 넘기고 사용은 InstanceTemplateList.Item에서 꺼내서 사용
-//func (nlbHandler *GCPNLBHandler) listInstanceTemplate(filter string) (*compute.InstanceTemplateList, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	//if strings.EqualFold(filter, "") {
-//	//	req := nlbHandler.Client.InstanceTemplates.List(projectID)
-//	//	//req.Filter()
-//	//	if err := req.Pages(nlbHandler.Ctx, func(page *compute.InstanceTemplateList) error {
-//	//		for _, instanceTemplate := range page.Items {
-//	//			cblogger.Info("%#v\n", instanceTemplate)
-//	//		}
-//	//		return nil
-//	//	}); err != nil {
-//	//		//log.Fatal(err)
-//	//	}
-//	//}
-//	result, err := nlbHandler.Client.InstanceTemplates.List(projectID).Do()
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	//
-//
-//	cblogger.Info(result)
-//	cblogger.Info(" len ", len(result.Items))
-//	return result, nil
-//}
-
-// Region instance group 등록 : 미사용
-//func (nlbHandler *GCPNLBHandler) insertRegionInstanceGroup(regionID string, reqInstanceGroupManager compute.InstanceGroupManager) (*compute.InstanceGroupManager, error) {
-//	// path param
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	req, err := nlbHandler.Client.RegionInstanceGroupManagers.Insert(projectID, regionID, &reqInstanceGroupManager).Do()
-//	if err != nil {
-//
-//	}
-//
-//	err = WaitUntilComplete(nlbHandler.Client, projectID, regionID, req.Name, true)
-//	if err != nil {
-//
-//	}
-//
-//	id := req.Id
-//	name := req.Name
-//	cblogger.Info("id = ", id, " : name = ", name)
-//	result, err := nlbHandler.getRegionInstanceGroupManager(regionID, name)
-//	if err != nil {
-//		//return nil, err
-//	}
-//
-//	cblogger.Info("RegionInstanceGroup ", result)
-//	return result, nil
-//}
-
-// Region InstanceGroup 조회 : 미사용
-//func (nlbHandler *GCPNLBHandler) getRegionInstanceGroupManager(regionID string, resourceId string) (*compute.InstanceGroupManager, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	result, err := nlbHandler.Client.RegionInstanceGroupManagers.Get(projectID, regionID, resourceId).Do()
-//	if err != nil {
-//		return &compute.InstanceGroupManager{}, err
-//	}
-//
-//	//
-//	cblogger.Info(result)
-//	return result, nil
-//}
-
-// Region InstanceGroup 목록 조회 : 미사용
-// InstanceGroupList 객체를 넘기고 사용은 InstanceGroupList.Item에서 꺼내서 사용
-// return 객체가 RegionInstanceGroupManagerList 임. 다른것들은 Region 구분 없는 객체로 return
-//func (nlbHandler *GCPNLBHandler) listRegionInstanceGroupManager(regionID string, filter string) (*compute.RegionInstanceGroupManagerList, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	result, err := nlbHandler.Client.RegionInstanceGroupManagers.List(projectID, regionID).Do()
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	//
-//
-//	cblogger.Info(result)
-//	cblogger.Info(" len ", len(result.Items))
-//	return result, nil
-//}
-
-// regionInstanceGroups는 이기종 또는 직접관리하는 경우 사용 but, get, list, listInstances, setNamedPoers  만 있음. insert없음
-// InstanceGroup 조회 : 미사용
-//func (nlbHandler *GCPNLBHandler) getRegionInstanceGroup(regionID string, resourceId string) (*compute.InstanceGroup, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	result, err := nlbHandler.Client.RegionInstanceGroups.Get(projectID, regionID, resourceId).Do()
-//	if err != nil {
-//		return &compute.InstanceGroup{}, err
-//	}
-//
-//	//
-//	cblogger.Info(result)
-//	return result, nil
-//}
-
-// InstanceGroup 목록 조회 : 미사용
-// regionInstanceGroups는 이기종 또는 직접관리하는 경우 사용 but, get, list, listInstances, setNamedPoers  만 있음. insert없음
-// RegionInstanceGroupList 객체를 넘기고 사용은 RegionInstanceGroupList.Item에서 꺼내서 사용
-//func (nlbHandler *GCPNLBHandler) listRegionInstanceGroups(regionID string, filter string) (*compute.RegionInstanceGroupList, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	cblogger.Info(filter)
-//	result, err := nlbHandler.Client.RegionInstanceGroups.List(projectID, regionID).Do()
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	//
-//
-//	cblogger.Info(result)
-//	cblogger.Info(" len ", len(result.Items))
-//	return result, nil
-//}
-
-// 호출하는 api가 listInstances 여서 listInstances + RegionInstanceGroups : 미사용
-// RegionInstanceGroupsListInstances 객체를 넘기고 사용은 RegionInstanceGroupsListInstances.Item에서 꺼내서 사용
-//func (nlbHandler *GCPNLBHandler) listInstancesRegionInstanceGroups(regionID string, regionInstanceGroupName string, reqListInstance compute.RegionInstanceGroupsListInstancesRequest) (*compute.RegionInstanceGroupsListInstances, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	cblogger.Info(regionInstanceGroupName)
-//	result, err := nlbHandler.Client.RegionInstanceGroups.ListInstances(projectID, regionID, regionInstanceGroupName, &reqListInstance).Do()
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	//
-//
-//	cblogger.Info(result)
-//	cblogger.Info(" len ", len(result.Items))
-//	return result, nil
-//}
-
-// global instance group 등록 : 미사용
-//func (nlbHandler *GCPNLBHandler) insertGlobalInstanceGroup(zoneID string, reqInstanceGroup compute.InstanceGroup) error {
-//	// path param
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	//instanceTemplate := compute.InstanceTemplate{}
-//	req, err := nlbHandler.Client.InstanceGroups.Insert(projectID, zoneID, &reqInstanceGroup).Do()
-//	if err != nil {
-//
-//	}
-//
-//	err = WaitUntilComplete(nlbHandler.Client, projectID, "", req.Name, true)
-//	if err != nil {
-//
-//	}
-//
-//	id := req.Id
-//	name := req.Name
-//	cblogger.Info("id = ", id, " : name = ", name)
-//	instanceTemplate, err := nlbHandler.getInstanceTemplate(name)
-//	if err != nil {
-//		//return nil, err
-//	}
-//
-//	cblogger.Info("instanceTemplate ", instanceTemplate)
-//	return nil
-//}
-
-// global InstanceGroup 조회 : 미사용
-//func (nlbHandler *GCPNLBHandler) getGlobalInstanceGroup(zoneID string, instanceGroupName string) (*compute.InstanceGroup, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	instanceGroupInfo, err := nlbHandler.Client.InstanceGroups.Get(projectID, zoneID, instanceGroupName).Do()
-//	if err != nil {
-//		return &compute.InstanceGroup{}, err
-//	}
-//
-//	//
-//	cblogger.Info(instanceGroupInfo)
-//	return instanceGroupInfo, nil
-//}
-
-// global InstanceGroup 목록 조회 : 미사용
-// In용tanceGroupList 객체를 넘기고 사용은 InstanceGroupList.Item에서 꺼내서 사용
-//func (nlbHandler *GCPNLBHandler) listGlobalInstanceGroup(zoneID string, filter string) (*compute.InstanceGroupList, error) {
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	cblogger.Info(filter)
-//	result, err := nlbHandler.Client.InstanceGroups.List(projectID, zoneID).Do()
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	cblogger.Info(result)
-//	cblogger.Info(" len ", len(result.Items))
-//	return result, nil
-//}
-
-// Address 등록
+// Register a region address
 func (nlbHandler *GCPNLBHandler) insertRegionAddresses(regionID string, reqAddress compute.Address) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
 
-	//instanceTemplate := compute.InstanceTemplate{}
 	req, err := nlbHandler.Client.Addresses.Insert(projectID, regionID, &reqAddress).Do()
 	if err != nil {
 
@@ -1390,19 +797,10 @@ func (nlbHandler *GCPNLBHandler) insertRegionAddresses(regionID string, reqAddre
 		return err
 	}
 
-	// TODO : 조회로직을 넣어야하나?
-	//id := req.Id
-	//name := req.Name
-	//cblogger.Info("id = ", id, " : name = ", name)
-	//addressInfo, err := nlbHandler.getAddresses(regionID, name)
-	//if err != nil {
-	//	return err
-	//}
-	//cblogger.Info("addressInfo ", addressInfo)
 	return nil
 }
 
-// Address 삭제
+// Delete an address
 func (nlbHandler *GCPNLBHandler) removeRegionAddresses(regionID string, addressName string) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -1420,7 +818,7 @@ func (nlbHandler *GCPNLBHandler) removeRegionAddresses(regionID string, addressN
 	return nil
 }
 
-// Address 수집목록
+// Aggregated list of addresses
 func (nlbHandler *GCPNLBHandler) aggregatedListRegionAddresses(filter string) (*compute.AddressAggregatedList, error) {
 
 	// path param
@@ -1436,12 +834,11 @@ func (nlbHandler *GCPNLBHandler) aggregatedListRegionAddresses(filter string) (*
 	return resp, nil
 }
 
-// Address 조회
+// Get an address
 func (nlbHandler *GCPNLBHandler) getRegionAddresses(regionID string, addressName string) (*compute.Address, error) {
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
-	//region := nlbHandler.Region.Region
 
 	addressInfo, err := nlbHandler.Client.Addresses.Get(projectID, regionID, addressName).Do()
 	if err != nil {
@@ -1450,7 +847,7 @@ func (nlbHandler *GCPNLBHandler) getRegionAddresses(regionID string, addressName
 	return addressInfo, nil
 }
 
-// Address 목록조회
+// List addresses
 func (nlbHandler *GCPNLBHandler) listRegionAddresses(regionID string, filter string) (*compute.AddressList, error) {
 
 	// path param
@@ -1470,12 +867,11 @@ func (nlbHandler *GCPNLBHandler) listRegionAddresses(regionID string, filter str
 	return &compute.AddressList{Items: allItems}, nil
 }
 
-// Address 등록 : LB의 시작점
+// Register a global address (the LB entry point)
 func (nlbHandler *GCPNLBHandler) insertGlobalAddresses(reqAddress compute.Address) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
 
-	//instanceTemplate := compute.InstanceTemplate{}
 	req, err := nlbHandler.Client.GlobalAddresses.Insert(projectID, &reqAddress).Do()
 	if err != nil {
 
@@ -1486,19 +882,10 @@ func (nlbHandler *GCPNLBHandler) insertGlobalAddresses(reqAddress compute.Addres
 		return err
 	}
 
-	// TODO : 조회로직을 넣어야하나?
-	//id := req.Id
-	//name := req.Name
-	//cblogger.Info("id = ", id, " : name = ", name)
-	//addressInfo, err := nlbHandler.getAddresses(regionID, name)
-	//if err != nil {
-	//	return err
-	//}
-	//cblogger.Info("addressInfo ", addressInfo)
 	return nil
 }
 
-// Address 삭제
+// Delete an address
 func (nlbHandler *GCPNLBHandler) removeGlobalAddresses(addressName string) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -1516,12 +903,11 @@ func (nlbHandler *GCPNLBHandler) removeGlobalAddresses(addressName string) error
 	return nil
 }
 
-// Address 조회
+// Get an address
 func (nlbHandler *GCPNLBHandler) getGlobalAddresses(addressName string) (*compute.Address, error) {
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
-	//region := nlbHandler.Region.Region
 
 	addressInfo, err := nlbHandler.Client.GlobalAddresses.Get(projectID, addressName).Do()
 	if err != nil {
@@ -1530,7 +916,7 @@ func (nlbHandler *GCPNLBHandler) getGlobalAddresses(addressName string) (*comput
 	return addressInfo, nil
 }
 
-// Address 목록조회
+// List addresses
 func (nlbHandler *GCPNLBHandler) listGlobalAddresses(filter string) (*compute.AddressList, error) {
 
 	// path param
@@ -1550,30 +936,25 @@ func (nlbHandler *GCPNLBHandler) listGlobalAddresses(filter string) (*compute.Ad
 	return &compute.AddressList{Items: allItems}, nil
 }
 
-// Region ForwardingRule 등록
+// Register a region forwarding rule
 func (nlbHandler *GCPNLBHandler) insertRegionForwardingRules(regionID string, reqRegionForwardingRule *compute.ForwardingRule) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
-	//region := nlbHandler.Region.Region
 
-	//reqForwardingRule := &compute.ForwardingRule{}
 	req, err := nlbHandler.Client.ForwardingRules.Insert(projectID, regionID, reqRegionForwardingRule).Do()
 	if err != nil {
-		//return &compute.ForwardingRule{}, err
 		return err
 	}
 
 	err = WaitUntilComplete(nlbHandler.Client, projectID, regionID, req.Name, false)
 	if err != nil {
-		//	return &compute.ForwardingRule{}, err
 		return err
 	}
 
 	return nil
 }
 
-// deleteRegionForwardingRule
-// 특정 forwarding rule만 삭제
+// deleteRegionForwardingRule deletes a single forwarding rule.
 func (nlbHandler *GCPNLBHandler) deleteRegionForwardingRule(regionID string, forwardingRuleName string) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -1592,11 +973,10 @@ func (nlbHandler *GCPNLBHandler) deleteRegionForwardingRule(regionID string, for
 	return nil
 }
 
-// nlb에 종속 된 forwarding rule 모두 삭제 : nlb 삭제시 사용
-// return : 삭제 총 갯수 / 전체 갯수, error
+// deleteRegionForwardingRules deletes all forwarding rules of the NLB (used when deleting the NLB).
+// It returns the deleted count / total count, and an error.
 func (nlbHandler *GCPNLBHandler) deleteRegionForwardingRules(regionID string, nlbIID irs.IID) (string, error) {
 	// path param
-	//targetPoolUrl := nlbIID.SystemId
 	targetPoolId := nlbIID.SystemId
 
 	forwardingRuleList, err := nlbHandler.listRegionForwardingRules(regionID, String_Empty, targetPoolId)
@@ -1624,7 +1004,6 @@ func (nlbHandler *GCPNLBHandler) patchRegionForwardingRules(regionID string, for
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
-	//region := nlbHandler.Region.Region
 
 	req, err := nlbHandler.Client.ForwardingRules.Patch(projectID, regionID, forwardingRuleName, patchRegionForwardingRule).Do()
 	if err != nil {
@@ -1644,19 +1023,17 @@ func (nlbHandler *GCPNLBHandler) patchRegionForwardingRules(regionID string, for
 	forwardingRule, err := nlbHandler.getRegionForwardingRules(regionID, patchRegionForwardingRule.Name)
 	if err != nil {
 		return &compute.ForwardingRule{}, err
-		//return nil, err
 	}
 
 	cblogger.Info("ForwardingRule ", forwardingRule)
 	return forwardingRule, nil
 }
 
-// Region ForwardingRule 조회
+// Get a region forwarding rule
 func (nlbHandler *GCPNLBHandler) getRegionForwardingRules(regionID string, regionForwardingRuleName string) (*compute.ForwardingRule, error) {
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
-	//region := nlbHandler.Region.Region
 	regionForwardingRule, err := nlbHandler.Client.ForwardingRules.Get(projectID, regionID, regionForwardingRuleName).Do()
 	if err != nil {
 		return nil, err
@@ -1664,9 +1041,9 @@ func (nlbHandler *GCPNLBHandler) getRegionForwardingRules(regionID string, regio
 	return regionForwardingRule, nil
 }
 
-// Region ForwardingRule 목록 조회
-// FordingRuleList 객체를 넘기고 사용은 fordingRuleList.Item에서 꺼내서 사용
-// 특정 targetPoolName을 넘겨주면 해당 targetPool내 forwardingRule목록을 넘김
+// listRegionForwardingRules lists region forwarding rules.
+// Pass the returned list object and use its Items.
+// With a targetPoolName, only the forwarding rules of that target pool are listed.
 func (nlbHandler *GCPNLBHandler) listRegionForwardingRules(regionID string, filter string, forwardingRuleName string) (*compute.ForwardingRuleList, error) {
 
 	// path param
@@ -1704,14 +1081,12 @@ func (nlbHandler *GCPNLBHandler) listRegionForwardingRules(regionID string, filt
 
 }
 
-// Global ForwardingRule 등록
+// Register a global forwarding rule
 func (nlbHandler *GCPNLBHandler) insertGlobalForwardingRules(regionID string, reqGlobalForwardingRule *compute.ForwardingRule) (*compute.ForwardingRule, error) {
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
-	//region := nlbHandler.Region.Region
 
-	//reqForwardingRule := &compute.ForwardingRule{}
 	req, err := nlbHandler.Client.GlobalForwardingRules.Insert(projectID, reqGlobalForwardingRule).Do()
 	if err != nil {
 		return &compute.ForwardingRule{}, err
@@ -1728,19 +1103,17 @@ func (nlbHandler *GCPNLBHandler) insertGlobalForwardingRules(regionID string, re
 	globalForwardingRule, err := nlbHandler.getGlobalForwardingRules(reqGlobalForwardingRule.Name)
 	if err != nil {
 		return &compute.ForwardingRule{}, err
-		//return nil, err
 	}
 
 	cblogger.Info("backendService ", globalForwardingRule)
 	return globalForwardingRule, nil
 }
 
-// Global ForwardingRule 조회
+// Get a global forwarding rule
 func (nlbHandler *GCPNLBHandler) getGlobalForwardingRules(forwardingRuleName string) (*compute.ForwardingRule, error) {
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
-	//region := nlbHandler.Region.Region
 
 	forwardingRule, err := nlbHandler.Client.GlobalForwardingRules.Get(projectID, forwardingRuleName).Do()
 	if err != nil {
@@ -1749,8 +1122,8 @@ func (nlbHandler *GCPNLBHandler) getGlobalForwardingRules(forwardingRuleName str
 	return forwardingRule, nil
 }
 
-// Global ForwardingRule 목록 조회
-// FordingRuleList 객체를 넘기고 사용은 fordingRuleList.Item에서 꺼내서 사용
+// List global forwarding rules
+// Pass the returned list object and use its Items.
 func (nlbHandler *GCPNLBHandler) listGlobalForwardingRules(filter string) (*compute.ForwardingRuleList, error) {
 
 	// path param
@@ -1771,13 +1144,12 @@ func (nlbHandler *GCPNLBHandler) listGlobalForwardingRules(filter string) (*comp
 	return &compute.ForwardingRuleList{Items: allItems}, nil
 }
 
-// Region BackendService 등록
+// Register a region backend service
 func (nlbHandler *GCPNLBHandler) insertRegionBackendServices(regionID string, reqRegionBackendService compute.BackendService) (*compute.BackendService, error) {
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
 
-	//instanceTemplate := compute.InstanceTemplate{}
 	req, err := nlbHandler.Client.RegionBackendServices.Insert(projectID, regionID, &reqRegionBackendService).Do()
 	if err != nil {
 
@@ -1794,14 +1166,13 @@ func (nlbHandler *GCPNLBHandler) insertRegionBackendServices(regionID string, re
 	backendService, err := nlbHandler.getRegionBackendServices(regionID, reqRegionBackendService.Name)
 	if err != nil {
 		return &compute.BackendService{}, err
-		//return nil, err
 	}
 
 	cblogger.Info("backendService ", backendService)
 	return backendService, nil
 }
 
-// Region BackendService 조회
+// Get a region backend service
 func (nlbHandler *GCPNLBHandler) getRegionBackendServices(region string, regionBackendServiceName string) (*compute.BackendService, error) {
 	projectID := nlbHandler.Credential.ProjectID
 
@@ -1817,13 +1188,11 @@ func (nlbHandler *GCPNLBHandler) getRegionBackendServices(region string, regionB
 		//if strings.EqualFold(item.Group,   // instance group or network endpoint group(NEG)
 	}
 	//// item.group // instance group or network endpoint group
-	//cblogger.Info(backServices)
-	//return backServices, nil
 	return resp, nil
 }
 
-// Region BackendService 목록 조회
-// FordingRuleList 객체를 넘기고 사용은 fordingRuleList.Item에서 꺼내서 사용
+// List region backend services
+// Pass the returned list object and use its Items.
 func (nlbHandler *GCPNLBHandler) listRegionBackendServices(region string, filter string) (*compute.BackendServiceList, error) {
 	projectID := nlbHandler.Credential.ProjectID
 
@@ -1837,25 +1206,21 @@ func (nlbHandler *GCPNLBHandler) listRegionBackendServices(region string, filter
 	}
 
 	resp := &compute.BackendServiceList{Items: allItems}
-	//cblogger.Info(resp)
 	printToJson(resp)
 	for _, item := range allItems {
 		cblogger.Debug(item)
 		//if strings.EqualFold(item.Group,   // instance group or network endpoint group(NEG)
 	}
 	//// item.group // instance group or network endpoint group
-	//cblogger.Info(backServices)
-	//return backServices, nil
 	return resp, nil
 }
 
-// Global BackendService 등록
+// Register a global backend service
 func (nlbHandler *GCPNLBHandler) insertGlobalBackendServices(reqBackendService compute.BackendService) (*compute.BackendService, error) {
 
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
 
-	//instanceTemplate := compute.InstanceTemplate{}
 	req, err := nlbHandler.Client.BackendServices.Insert(projectID, &reqBackendService).Do()
 	if err != nil {
 
@@ -1872,14 +1237,13 @@ func (nlbHandler *GCPNLBHandler) insertGlobalBackendServices(reqBackendService c
 	backendService, err := nlbHandler.getGlobalBackendServices(reqBackendService.Name)
 	if err != nil {
 		return &compute.BackendService{}, err
-		//return nil, err
 	}
 
 	cblogger.Info("backendService ", backendService)
 	return backendService, nil
 }
 
-// Global BackendService 조회
+// Get a global backend service
 // func (nlbHandler *GCPNLBHandler) getBackendServices(resourceId string) (*compute.InstanceTemplate, error) {
 func (nlbHandler *GCPNLBHandler) getGlobalBackendServices(backendServiceName string) (*compute.BackendService, error) {
 	projectID := nlbHandler.Credential.ProjectID
@@ -1900,8 +1264,8 @@ func (nlbHandler *GCPNLBHandler) getGlobalBackendServices(backendServiceName str
 	return resp, nil
 }
 
-// Global BackendService 목록 조회
-// BackendServiceList 객체를 넘기고 사용은 BackendServiceList.Item에서 꺼내서 사용
+// List global backend services
+// Pass the returned list object and use its Items.
 func (nlbHandler *GCPNLBHandler) listGlobalBackendServices(filter string) (*compute.BackendServiceList, error) {
 	projectID := nlbHandler.Credential.ProjectID
 
@@ -1919,102 +1283,11 @@ func (nlbHandler *GCPNLBHandler) listGlobalBackendServices(filter string) (*comp
 		//if strings.EqualFold(item.Group,   // instance group or network endpoint group(NEG)
 	}
 	//// item.group // instance group or network endpoint group
-	//cblogger.Info(backServices)
-	//return backServices, nil
 	return &compute.BackendServiceList{Items: allItems}, nil
 }
 
-// RegionalHealthCheck 등록 : 미사용
-//func (nlbHandler *GCPNLBHandler) insertRegionHealthChecks(region string, healthCheckerInfo irs.HealthCheckerInfo) {
-//	// path param
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	// queryParam
-//	// 4개 중 1개 : TCP, SSL, HTTP, HTTP2
-//	//tcpHealthCheck := &compute.TCPHealthCheck{
-//	//	Port:              80, // default value:80, 1~65535
-//	//	PortName:          "", // InstanceGroup#NamedPort#name
-//	//	PortSpecification: "", //USE_FIXED_PORT, USE_NAMED_PORT, USE_SERVING_PORT
-//	//	Request:           "", // default value is empty
-//	//	Response:          "", // default value is empty
-//	//	ProxyHeader:       "", // NONE, PROXY_V1
-//	//}
-//	//sslHealthCheck := &compute.SSLHealthCheck{
-//	//	Port:              443, // default value is 443n 1~65535
-//	//	PortName:          "",  // InstanceGroup#NamedPort#name
-//	//	PortSpecification: "",  //USE_FIXED_PORT, USE_NAMED_PORT, USE_SERVING_PORT
-//	//	Request:           "",  // default value is empty
-//	//	Response:          "",  // default value is empty
-//	//	ProxyHeader:       "",  // NONE, PROXY_V1
-//	//}
-//	//httpHealthCheck := &compute.HTTPHealthCheck{
-//	//	Port:              80, // default value:80, 1~65535
-//	//	PortName:          "", // InstanceGroup#NamedPort#name
-//	//	PortSpecification: "", //USE_FIXED_PORT, USE_NAMED_PORT, USE_SERVING_PORT
-//	//	Host:              "", // default value is empty. IP
-//	//	RequestPath:       "", // default value is "/"
-//	//	Response:          "", // default value is empty
-//	//	ProxyHeader:       "", // NONE, PROXY_V1
-//	//}
-//	//
-//	//http2HealthCheck := &compute.HTTP2HealthCheck{
-//	//	Port:              443, // default value is 443n 1~65535
-//	//	PortName:          "",  // InstanceGroup#NamedPort#name
-//	//	PortSpecification: "",  //USE_FIXED_PORT, USE_NAMED_PORT, USE_SERVING_PORT
-//	//	Host:              "",  // default value is empty
-//	//	RequestPath:       "",  // default value is "/"
-//	//	Response:          "",  // default value is empty
-//	//	ProxyHeader:       "",  // default value is NONE,  NONE, PROXY_V1
-//	//}
-//
-//	//healthCheckPort :=	&
-//	regionHealthCheck := &compute.HealthCheck{
-//
-//	}
-//
-//	// requestBody
-//	nlbHandler.Client.RegionHealthChecks.Insert(projectID, region, regionHealthCheck)
-//
-//}
-
-// RegionHealthCheck 조회 : 미사용
-// Inteal Http(S) load balancer : region health check => compute.v1.regionHealthCheck
-// Traffic Director : global health check => compute.v1.HealthCheck
-//func (nlbHandler *GCPNLBHandler) getRegionHealthChecks(region string, regionHealthCheckName string) (*compute.HealthCheck, error) {
-//
-//	// path param
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	resp, err := nlbHandler.Client.RegionHealthChecks.Get(projectID, region, regionHealthCheckName).Do()
-//	if err != nil {
-//		return nil, err
-//	}
-//	return resp, nil
-//}
-
-// Global BackendService 목록 조회
-// HealthCheckList 객체를 넘기고 사용은 HealthCheckList.Item에서 꺼내서 사용
-//func (nlbHandler *GCPNLBHandler) listRegionHealthChecks(region string, filter string) (*compute.HealthCheckList, error) {
-//
-//	// path param
-//	projectID := nlbHandler.Credential.ProjectID
-//
-//	resp, err := nlbHandler.Client.RegionHealthChecks.List(projectID, region).Do()
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	for _, item := range resp.Items {
-//		cblogger.Info(item)
-//	}
-//
-//	return resp, nil
-//
-//}
-
-// HttpHealthChecker Insert
-// cspId는 url형태임( url끝에 healthChecker Name 있음) . 생성시에는 url이 없으므로 name을 그대로 사용
-// httpHealthcheck insert : LB의 healthcheck는 이거 사용
+// insertHttpHealthChecks inserts an HTTP health check (the health check used by the LB).
+// cspId is a URL ending with the health checker name. There is no URL at creation, so the name is used as is.
 func (nlbHandler *GCPNLBHandler) insertHttpHealthChecks(healthCheckType string, healthCheckerInfo irs.HealthCheckerInfo) (*compute.HttpHealthCheck, error) {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2036,7 +1309,7 @@ func (nlbHandler *GCPNLBHandler) insertHttpHealthChecks(healthCheckType string, 
 		return &compute.HttpHealthCheck{}, err
 	}
 
-	// cspId는 url형태임( url끝에 healthChecker Name 있음) . 생성시에는 url이 없으므로 name을 그대로 사용
+	// cspId is a URL ending with the health checker name. There is no URL at creation, so the name is used as is.
 	httpHealthCheck := &compute.HttpHealthCheck{
 		Name: healthCheckerInfo.CspID,
 		//Description              string `json:"description,omitempty"`
@@ -2059,7 +1332,6 @@ func (nlbHandler *GCPNLBHandler) insertHttpHealthChecks(healthCheckType string, 
 
 	err = WaitUntilComplete(nlbHandler.Client, projectID, String_Empty, req.Name, true)
 	if err != nil {
-		//	return &compute.ForwardingRule{}, err
 		return &compute.HttpHealthCheck{}, err
 	}
 
@@ -2069,14 +1341,13 @@ func (nlbHandler *GCPNLBHandler) insertHttpHealthChecks(healthCheckType string, 
 	healthCheck, err := nlbHandler.getHttpHealthChecks(healthCheckerInfo.CspID)
 	if err != nil {
 		return healthCheck, err
-		//return nil, err
 	}
 
 	cblogger.Info("healthCheck ", healthCheck)
 	return nil, nil
 }
 
-// HttpHealthcheck 조회
+// Get an HTTP health check
 func (nlbHandler *GCPNLBHandler) getHttpHealthChecks(healthCheckName string) (*compute.HttpHealthCheck, error) {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2089,8 +1360,8 @@ func (nlbHandler *GCPNLBHandler) getHttpHealthChecks(healthCheckName string) (*c
 	return resp, nil
 }
 
-// HttpHealthcheck 목록 조회
-// HttpHealthCheckList 객체를 넘기고 사용은 HealthCheckList.Item에서 꺼내서 사용
+// List HTTP health checks
+// Pass the returned list object and use its Items.
 func (nlbHandler *GCPNLBHandler) listHttpHealthChecks(filter string) (*compute.HttpHealthCheckList, error) {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2113,8 +1384,8 @@ func (nlbHandler *GCPNLBHandler) listHttpHealthChecks(filter string) (*compute.H
 
 // TargetPool Insert
 // Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
-// 넘어온 값으로 덮었는지. update가 되는지 확인
-// AddVMs, RemoveVMs 에서 사용 예정
+// TODO: verify that the passed values overwrite the existing ones (update)
+// To be used by AddVMs and RemoveVMs
 func (nlbHandler *GCPNLBHandler) insertTargetPool(regionID string, reqTargetPool compute.TargetPool) (*compute.TargetPool, error) {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2142,7 +1413,7 @@ func (nlbHandler *GCPNLBHandler) insertTargetPool(regionID string, reqTargetPool
 	return result, nil
 }
 
-// TargetPool 조회
+// Get a target pool
 // Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
 func (nlbHandler *GCPNLBHandler) getTargetPool(regionID string, targetPoolName string) (*compute.TargetPool, error) {
 
@@ -2151,13 +1422,12 @@ func (nlbHandler *GCPNLBHandler) getTargetPool(regionID string, targetPoolName s
 
 	resp, err := nlbHandler.Client.TargetPools.Get(projectID, regionID, targetPoolName).Do()
 	if err != nil {
-		//cblogger.Error("TargetPools.Get ", err)
 		return nil, err
 	}
 	return resp, nil
 }
 
-// TargetPool 목록 조회
+// List target pools
 // Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
 func (nlbHandler *GCPNLBHandler) listTargetPools(regionID string, filter string) (*compute.TargetPoolList, error) {
 
@@ -2182,17 +1452,10 @@ func (nlbHandler *GCPNLBHandler) listTargetPools(regionID string, filter string)
 	return result, nil
 }
 
-// nlbHandler.Client.TargetPools.AggregatedList(projectID) : 해당 project의 모든 region 에 대해 region별  target pool 목록
+// TargetPools.AggregatedList(projectID) lists the target pools of every region of the project
 
-/*
-	getHealth : Instance의 가장 최근의 health check result
-
-// instanceReference 는 instarce의 url을 인자로 갖는다.
-// targetPools.get(targetPoolName)  을 통해 instalces[]을 알 수 있음. 배열에서 하나씩 꺼내서 instanceReference에 넣고 사용.
-// Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
-
-	//https://www.googleapis.com/compute/v1/projects/myproject/zones/zoneName/instances/lbname
-*/
+// getTargetPoolHealth returns the latest health check result of an instance in the target pool.
+// instanceReference takes the instance URL; the instance list comes from targetPools.get(targetPoolName).
 func (nlbHandler *GCPNLBHandler) getTargetPoolHealth(regionID string, targetPoolName string, instanceUrl string) (*compute.TargetPoolInstanceHealth, error) {
 
 	// path param
@@ -2209,12 +1472,8 @@ func (nlbHandler *GCPNLBHandler) getTargetPoolHealth(regionID string, targetPool
 	return resp, nil
 }
 
-/*
-health checker 생성
-targetPoolName = health checker name
-health checker는 독립적임. HttpHealthChecks의 insert
-TimeoutSec should be less than checkIntervalSec
-*/
+// insertHealthCheck creates the health checker (HttpHealthChecks insert). It is independent of the target pool;
+// targetPoolName is used as the health checker name. TimeoutSec should be less than checkIntervalSec.
 func (nlbHandler *GCPNLBHandler) insertHealthCheck(regionID string, targetPoolName string, healthCheckerInfo *irs.HealthCheckerInfo) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2259,24 +1518,9 @@ func (nlbHandler *GCPNLBHandler) insertHealthCheck(regionID string, targetPoolNa
 	return nil
 }
 
-/*
-	등록된 healthchecker 수정
-	health checker는 독립적임. HttpHealthChecks의 patch
-	patch 가 맞는지, update 가 맞는지 확인 필요
-
-Updates a HttpHealthCheck resource in the specified project using the data included in the request.
-This method supports PATCH semantics and uses the JSON merge patch format and processing rules.
-
-	default 설정 : targetPoolName = healthCheckerName
-	healthCheckInfo.CspID = healthChecker의 URL
-		- URL의 마지막이 healthCheckerName임.
-
-port : default 80, (0은 수정안함)
-checkIntervalSec : default 5, (0은 수정안함)
-timeoutSec : default 5 . checkIntervalSec보다 커야 함. 같아도 됨. (0은 수정안함)
-unhealthyThreshold : default 2. (0은 수정안함)
-healthThreshold : default 2. (0은 수정안함)
-*/
+// patchHealthCheck updates the registered health checker (HttpHealthChecks patch, JSON merge patch semantics).
+// The default name is the targetPoolName; when healthCheckInfo.CspID (URL) is set, its last element is the name.
+// A value of 0 leaves the field unchanged. Defaults: port 80, checkIntervalSec 5, timeoutSec 5 (not above checkIntervalSec), unhealthyThreshold 2, healthThreshold 2.
 func (nlbHandler *GCPNLBHandler) patchHealthCheck(regionID string, targetPoolName string, healthCheckerInfo *irs.HealthCheckerInfo) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2316,24 +1560,20 @@ func (nlbHandler *GCPNLBHandler) patchHealthCheck(regionID string, targetPoolNam
 		if err != nil {
 			return err
 		}
-	} // 이미 있는 경우 : Invalid value for field 'resource.healthCheck': 'https://www.googleapis.com/compute/v1/projects/yhnoh-335705/global/httpHealthChecks/test-lb-seoul-healthchecker'. Target pools have a healthCheck limit of 1
+	}
 
 	return nil
 }
 
-/*
-등록된 healthchecker 삭제
-health checker는 독립적임.
-
-health checker Url 이 있으면 해당값이 제일 정확하므로 url에서 이름을 추충하여 사용
-*/
+// removeHttpHealthCheck deletes the registered health checker. It is independent of the target pool;
+// a given health checker URL is the most accurate, so the name is taken from it.
 func (nlbHandler *GCPNLBHandler) removeHttpHealthCheck(targetPoolName string, healthCheckUrl string) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
 	regionID := nlbHandler.Region.Region
 
-	// TargetPool 조회하여 그 안에 있는 값 사용
-	// TargetPool이 없으면 targetPool이름으로 삭제 시도
+	// Look up the target pool and use its values;
+	// if there is no target pool, try to delete by the target pool name
 	targetPool, err := nlbHandler.getTargetPool(regionID, targetPoolName)
 	if err != nil {
 		cblogger.Debug("targetPoolList  list for removeHttpHealthCheck: ", err)
@@ -2376,14 +1616,7 @@ func (nlbHandler *GCPNLBHandler) removeHttpHealthCheck(targetPoolName string, he
 	return nil
 }
 
-/*
-// Target Pool에 health check 추가 : url만 주면 됨.
-// health check는 instance url이 있어야 하므로 갖고 있는 곳에서 목록조회
-// add는 성공여부만
-// Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
-
-	health check를 추가하면 해당 health checker가 선택되는가
-*/
+// addTargetPoolHealthCheck adds a health check to the target pool; only the URL is needed.
 func (nlbHandler *GCPNLBHandler) addTargetPoolHealthCheck(regionID string, targetPoolName string, healthCheckerName string) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2403,16 +1636,14 @@ func (nlbHandler *GCPNLBHandler) addTargetPoolHealthCheck(regionID string, targe
 		if err != nil {
 			return err
 		}
-	} // 이미 있는 경우 : Invalid value for field 'resource.healthCheck': 'https://www.googleapis.com/compute/v1/projects/yhnoh-335705/global/httpHealthChecks/test-lb-seoul-healthchecker'. Target pools have a healthCheck limit of 1
+	}
 
 	return nil
 }
 
-/*
-	 TargetPool에 등록되어 있는 health checker 제거(링크만 제거)
-		TargetPool에 healthChecker는 없을 수도 있음. 없어도 오류가 아님.
-		실제 healthCheck는 살아있음. httpHealthCheck 제거는 nlbHandler.removeHealthCheck
-*/
+// removeTargetPoolHealthCheck detaches the health checker from the target pool (the link only).
+// The target pool may have no health checker, which is not an error.
+// The health check itself stays alive; delete it with nlbHandler.removeHttpHealthCheck.
 func (nlbHandler *GCPNLBHandler) removeTargetPoolHealthCheck(regionID string, targetPoolName string, healthCheckerName string) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2436,13 +1667,7 @@ func (nlbHandler *GCPNLBHandler) removeTargetPoolHealthCheck(regionID string, ta
 	return nil
 }
 
-/*
-// TargetPool 에 Instance bind추가
-
-	parameter instance = The URL for a specific instance
-
-// Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
-*/
+// addTargetPoolInstance binds instances to the target pool; the instance parameter is the instance URL.
 func (nlbHandler *GCPNLBHandler) addTargetPoolInstance(regionID string, targetPoolName string, instanceIIDs *[]irs.IID) error {
 	// Path parameter
 	projectID := nlbHandler.Credential.ProjectID
@@ -2522,10 +1747,7 @@ func (nlbHandler *GCPNLBHandler) addTargetPoolInstance(regionID string, targetPo
 	return nil
 }
 
-/*
-TargetPool에서 instance bind 삭제
-parameter instance = The URL for a specific instance
-*/
+// removeTargetPoolInstances unbinds instances from the target pool; the instance parameter is the instance URL.
 func (nlbHandler *GCPNLBHandler) removeTargetPoolInstances(regionID string, targetPoolName string, deleteInstanceIIDs *[]irs.IID) error {
 	// Path parameter
 	projectID := nlbHandler.Credential.ProjectID
@@ -2605,9 +1827,8 @@ func (nlbHandler *GCPNLBHandler) removeTargetPoolInstances(regionID string, targ
 	return nil
 }
 
-// slice 제거
+// Remove the element at index from the slice
 func removeElementByIndex(slice []string, index int) []string {
-	//func removeElementByIndex[T string](slice []T, index int) []T {
 	sliceLen := len(slice)
 	sliceLastIndex := sliceLen - 1
 
@@ -2618,16 +1839,8 @@ func removeElementByIndex(slice []string, index int) []string {
 	return slice[:sliceLastIndex]
 }
 
-/*
-	TargetPool 삭제
-	: 꼬였을 때 강제 삭제용
-	ex) Targetpool 생성 후 forwardingRule 생성중 오류발생 시, Targetpool을 console에서 삭제가 안됨.
-
-	remove : 일부 삭제
-	delete : 전체 삭제
-
-// Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
-*/
+// removeTargetPool deletes the target pool, to force-delete when things are tangled.
+// E.g. if the forwarding rule creation fails after the target pool was created, the console cannot delete the target pool.
 func (nlbHandler *GCPNLBHandler) removeTargetPool(regionID string, targetPoolName string) error {
 	// path param
 	projectID := nlbHandler.Credential.ProjectID
@@ -2650,18 +1863,7 @@ func (nlbHandler *GCPNLBHandler) removeTargetPool(regionID string, targetPoolNam
 	return nil
 }
 
-// Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
-//func (nlbHandler *GCPNLBHandler) aggregatedTargetPoolsList() (*compute.TargetPoolList, error) {
-//
-//}
-
-// Target pools are used for network TCP/UDP load balancing. A target pool references member instances, an associated legacy HttpHealthCheck resource, and, optionally, a backup target poo
-//func (nlbHandler *GCPNLBHandler) setTargetpoolBackup(healthCheckerInfo irs.HealthCheckerInfo) {
-//	// path param
-//	projectID := nlbHandler.Credential.ProjectID
-//}
-
-// toString 용
+// printToJson logs the value as JSON
 func printToJson(class interface{}) {
 	e, err := json.Marshal(class)
 	if err != nil {
@@ -2670,52 +1872,12 @@ func printToJson(class interface{}) {
 	cblogger.Info(string(e))
 }
 
-/*
-// lister 정보를 gcp의 forwardingRule에 맞게 변경
-
-		ipProtocol // TCP, UDP, ESP, AH, SCTP, ICMP and L3_DEFAULT
-		allPorts : ports/portRange/allPorts 세가지 중 1가지만 사용가능
-		  - TCP, UDP and SCTP traffic, packets addressed to any ports will be forwarded to the target or backendService.
-		portRange
-	      - load balancing scheme 가 EXTERNAL, INTERNAL_SELF_MANAGED or INTERNAL_MANAGED 일 때,
-	      - IPProtocol 가 TCP, UDP or SCTP 일 떄 사용가능
-	      - targetPool이나 backendService로 전달
-		ports[] : backendService로 직접전달 시 사용
-		allowGlobalAccess :
-		  - If the field is set to TRUE, clients can access ILB from all regions.
-		  - Otherwise only allows access from clients in the same region as the internal load balancer.
-
-		target
-		subnetwork : custom mode 또는 ipv6로 external forwarding rule 생성 시 필요
-		network : external load balancing 에서 사용 안함.
-		networkTier :
-		  . If this field is not specified, it is assumed to be PREMIUM.
-		  . If IPAddress is specified, this value must be equal to the networkTier of the Address.
-		  - Region forwording rule : PREMIUM and STANDARD
-		  - Global forwording rule : PREMIUM only
-		backendService : Required for Internal TCP/UDP Load Balancing and Network Load Balancing; must be omitted for all other load balancer types.
-		ipVersion : IPV4 or IPV6. This can only be specified for an external global forwarding rule.
-*/
+// convertNlbInfoToForwardingRule converts the listener info to a GCP forwarding rule.
+// ports, portRange and allPorts are mutually exclusive. portRange applies to TCP, UDP or SCTP and forwards to a target pool or backend service.
+// networkTier defaults to PREMIUM; with an IPAddress it must equal the Address tier. Region forwarding rules allow PREMIUM and STANDARD, global ones only PREMIUM.
+// subnetwork is needed for custom-mode or IPv6 external forwarding rules; network is not used for external load balancing.
 func convertNlbInfoToForwardingRule(nlbListener irs.ListenerInfo, targetPool *compute.TargetPool) compute.ForwardingRule {
-	//ipProtocol // TCP, UDP, ESP, AH, SCTP, ICMP and L3_DEFAULT
-	//portRange
 	loadBalancerScheme := GCP_ForwardingRuleScheme_EXTERNAL
-
-	//{
-	//	"IPAddress":"34.64.173.241",
-	//	"IPProtocol":"TCP",
-	//	"creationTimestamp":"2022-05-23T23:13:06.742-07:00",
-	//	"fingerprint":"7ciRJbD4Ht8=","id":"2343947829076150685",
-	//	"kind":"compute#forwardingRule","loadBalancingScheme":"EXTERNAL",
-	//	"name":"test-lb-seoul-frontend",
-	//	"networkTier":"PREMIUM",
-	//	"portRange":"80-80",
-	//	"region":"https://www.googleapis.com/compute/v1/projects/yhnoh-335705/regions/asia-northeast3",
-	//	"selfLink":"https://www.googleapis.com/compute/v1/projects/yhnoh-335705/regions/asia-northeast3/forwardingRules/test-lb-seoul-frontend",
-	//	"target":"https://www.googleapis.com/compute/v1/projects/yhnoh-335705/regions/asia-northeast3/targetPools/test-lb-seoul"
-	//	}
-
-	//nlbListener := nlbInfo.Listener
 	newForwardingRule := compute.ForwardingRule{
 		Name:                targetPool.Name, // forwardingRule Name == targetPool Name
 		LoadBalancingScheme: loadBalancerScheme,
@@ -2724,37 +1886,13 @@ func convertNlbInfoToForwardingRule(nlbListener irs.ListenerInfo, targetPool *co
 		PortRange:           nlbListener.Port,
 
 		Target: targetPool.SelfLink, //Must be either a valid In-Project Forwarding Rule Target URL, a valid Service Attachment URL, or a supported Google API bundle
-		/// from listener
-		//DNSName      string
-		//KeyValueList []KeyValue
-
-		/// to forwardingRule
-		//Description              string            `json:"description,omitempty"`
-
 	}
 	return newForwardingRule
 }
 
-/*
-//
-
-		NLB 생성을 위해 요청받은 nlbInfo 정보를 gcp의 TargetPool에 맞게 변경
-		FailoverRatio : 설정 시 backupPool도 설정해야 함.
-		vmID 는 url형태가 아니므로 vm을 조회하여 selflink를 set
-		Instances[] : resource URLs
-		HealthChecks[] : resource URLs
-
-	  vmGroup = TargetPool
-	  vmGroup.cspId = targetPoolName, lbName
-
-		ex)
-		//"healthChecks":[
-		//					"https://www.googleapis.com/compute/v1/projects/myproject/global/httpHealthChecks/test-lb-seoul-healthchecker"
-		//					],
-		//"instances":[
-		//					"https://www.googleapis.com/compute/v1/projects/myproject/zones/asia-northeast3-a/instances/test-lb-seoul-01"
-		//					]
-*/
+// convertNlbInfoToTargetPool converts the NLB request info to a GCP TargetPool.
+// FailoverRatio requires a backup pool. The vmID is not a URL, so the VM is looked up to set its selfLink.
+// Instances[] and HealthChecks[] are resource URLs. vmGroup = TargetPool, vmGroup.cspId = targetPoolName (lbName).
 func (nlbHandler *GCPNLBHandler) convertNlbInfoToTargetPool(nlbInfo *irs.NLBInfo) (compute.TargetPool, error) {
 	vmList := nlbInfo.VMGroup.VMs
 
@@ -2826,27 +1964,24 @@ func isNotFoundError(err error) bool {
 	return false
 }
 
-/*
-가져온 TargetPool정보를 Spider 의 NLBInfo로 변환
-extractVmGroup 은 추출만 하면 됨.
-extractHealthChecker는 health checker 정보를 조회해야 하므로 nlbHandler 필요
-*/
+// convertTargetPoolToNLBInfo converts the fetched TargetPool to a Spider NLBInfo.
+// extractVmGroup only extracts; extractHealthChecker needs the nlbHandler to look up the health checker.
 func (nlbHandler *GCPNLBHandler) convertTargetPoolToNLBInfo(targetPool *compute.TargetPool, nlbInfo *irs.NLBInfo) error {
 	regionID := nlbHandler.Region.Region
 
-	// VM Group 정보 추출
+	// Extract the VM group info
 	nlbInfo.VMGroup = extractVmGroup(targetPool, nlbInfo)
 
-	// health checker 정보 추출
-	// health checker에 대한 ID는 가지고 있으나 내용은 갖고 있지 않아 정보 조회 필요.
+	// Extract the health checker info
+	// Only the health checker ID is held, so look up its details
 	healthChecker, err := nlbHandler.extractHealthChecker(regionID, targetPool)
 	if err != nil {
 		return err
 	}
 	nlbInfo.HealthChecker = healthChecker
 
-	// vpc 정보 추출
-	// VM이 있는 경우에만 VPC 정보를 추출
+	// Extract the VPC info
+	// Extract the VPC info only when there are VMs
 	if len(targetPool.Instances) > 0 {
 		for _, instanceUrl := range targetPool.Instances {
 			targetPoolInstanceArr := strings.Split(instanceUrl, StringSeperator_Slash)
@@ -2863,16 +1998,15 @@ func (nlbHandler *GCPNLBHandler) convertTargetPoolToNLBInfo(targetPool *compute.
 			break
 		}
 	} else {
-		// VM이 없는 경우 VPC 정보는 비워둠
+		// Leave the VPC info empty when there are no VMs
 		nlbInfo.VpcIID = irs.IID{NameId: String_Empty, SystemId: String_Empty}
 	}
 
 	return nil
 }
 
-/*
-forwarding rule의 Port가 Range 이나 Spider에서는 1개만 사용하므로 첫번째 값만 사용
-*/
+// convertRegionForwardingRuleToNlbListener converts the forwarding rule to a listener;
+// the port can be a range but Spider uses only one, so only the first value is used.
 func convertRegionForwardingRuleToNlbListener(forwardingRule *compute.ForwardingRule) irs.ListenerInfo {
 	portRange := forwardingRule.PortRange
 	portArr := strings.Split(portRange, StringSeperator_Hypen)
@@ -2880,26 +2014,20 @@ func convertRegionForwardingRuleToNlbListener(forwardingRule *compute.Forwarding
 		Protocol: forwardingRule.IPProtocol,
 		IP:       forwardingRule.IPAddress,
 		Port:     portArr[0],
-		//DNSName:  forwardingRule., // 향후 사용할 때 Adderess에서 가져올 듯
-		CspID: forwardingRule.Name, // forwarding rule name 전체
-		//KeyValueList:
+		CspID:    forwardingRule.Name, // the full forwarding rule name
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	listenerInfo.KeyValueList = irs.StructToKeyValueList(forwardingRule)
 	return listenerInfo
 }
 
-// Listener 만 조회
+// getListenerByNlbSystemID looks up the listener (forwarding rule) only
 func (nlbHandler *GCPNLBHandler) getListenerByNlbSystemID(nlbIID irs.IID) (irs.ListenerInfo, error) {
 	listenerInfo := irs.ListenerInfo{}
 	regionID := nlbHandler.Region.Region
 
-	// region forwarding rule 는 target pool 과 lb이름으로 엮임.
-	// map에 nb이름으로 nbInfo를 넣고 해당 값들 추가해서 조합
-	//nlbID := nlbIID.NameId
 	nlbID := nlbIID.SystemId
-	// forwardingRule 조회
+	// Look up the forwarding rule
 
 	cblogger.Info("region forwardingRules start: ", regionID)
 	callogger := call.GetLogger("HISCALL")
@@ -2922,7 +2050,7 @@ func (nlbHandler *GCPNLBHandler) getListenerByNlbSystemID(nlbIID irs.IID) (irs.L
 		cblogger.Error(err)
 		return irs.ListenerInfo{}, err
 	}
-	if regionForwardingRule != nil { // dial tcp: lookup compute.googleapis.com: no such host 일 때, 	panic: runtime error: invalid memory address or nil pointer dereference
+	if regionForwardingRule != nil { // Guard against nil, e.g. a "no such host" dial error would otherwise panic on the nil result
 		listenerInfo = convertRegionForwardingRuleToNlbListener(regionForwardingRule)
 
 		loadBalancerType := regionForwardingRule.LoadBalancingScheme
@@ -2930,36 +2058,15 @@ func (nlbHandler *GCPNLBHandler) getListenerByNlbSystemID(nlbIID irs.IID) (irs.L
 			loadBalancerType = SPIDER_LoadBalancerType_PUBLIC
 		}
 
-		// createTimeKeyValue := irs.KeyValue{Key: "createdTime", Value: regionForwardingRule.CreationTimestamp}
-		// loadBalancerTypeKeyValue := irs.KeyValue{Key: "loadBalancerType", Value: loadBalancerType}
-		// keyValueList := []irs.KeyValue{}
-		// keyValueList = append(keyValueList, createTimeKeyValue)
-		// keyValueList = append(keyValueList, loadBalancerTypeKeyValue)
-		// listenerInfo.KeyValueList = keyValueList
 	}
 
 	return listenerInfo, nil
 }
 
-/*
-// TargetPool = backend = vmGroup 이며
-
-	가져온 targetPool을 spider에서 사용하는 vmGroup으로 변환하여 return
-
-	ex) vmGroup
-	//"name":"lb-test-seoul-03",
-	//"selfLink":"https://www.googleapis.com/compute/v1/projects/yhnoh-335705/regions/asia-northeast3/targetPools/lb-test-seoul-03",
-	//targetPoolIndex := strings.LastIndex(targetPool.SelfLink, "/")
-	//targetPoolValue := targetPool.SelfLink[(targetPoolIndex + 1):]
-*/
+// extractVmGroup converts the fetched TargetPool (TargetPool = backend = vmGroup) to Spider's vmGroup.
 func extractVmGroup(targetPool *compute.TargetPool, nlbInfo *irs.NLBInfo) irs.VMGroupInfo {
-	//vmGroup := irs.VMGroupInfo{}
 	vmGroup := nlbInfo.VMGroup
 
-	//targetPool, err := nlbHandler.getTargetPool(regionID, targetPoolName)
-	//if err != nil {
-	//	cblogger.Info("targetPoolList  list: ", err)
-	//}
 	if targetPool.Instances != nil && len(targetPool.Instances) > 0 {
 		printToJson(targetPool)
 
@@ -2971,20 +2078,18 @@ func extractVmGroup(targetPool *compute.TargetPool, nlbInfo *irs.NLBInfo) irs.VM
 			targetPoolInstanceValue := instanceUrl[(targetPoolInstanceIndex + 1):]
 
 			instanceIID := irs.IID{SystemId: targetPoolInstanceValue}
-			//instanceIID := irs.IID{NameId: targetPoolInstanceValue, SystemId: instanceUrl}
 			instanceIIDs = append(instanceIIDs, instanceIID)
 		}
 
-		//네트워크 부하 분산기는 주소, 포트, 프로토콜 유형과 같은 수신 IP 프로토콜 데이터를 기준으로 부하를 시스템에 분산합니다.
-		//네트워크 부하 분산기는 패스스루 부하 분산기이므로 백엔드는 원래 클라이언트 요청을 수신합니다.
-		//네트워크 부하 분산기는 전송 계층 보안(TLS) 오프로드 또는 프록시를 수행하지 않습니다. 트래픽은 VM으로 직접 라우팅됩니다.
+		// A network load balancer distributes load by incoming IP protocol data such as address, port and protocol.
+		// It is a pass-through load balancer: the backends receive the original client request.
+		// It does not offload or proxy TLS: traffic is routed directly to the VMs.
 		vmGroup.CspID = targetPool.Name
 		vmGroup.VMs = &instanceIIDs
 
-		// 2025-03-13 StructToKeyValueList 사용으로 변경
 		vmGroup.KeyValueList = irs.StructToKeyValueList(targetPool.Instances)
 	} else {
-		// VM이 없는 경우 빈 슬라이스로 초기화
+		// No VMs: initialize with an empty slice
 		emptyVMs := make([]irs.IID, 0)
 		vmGroup.VMs = &emptyVMs
 		vmGroup.CspID = targetPool.Name
@@ -2992,30 +2097,20 @@ func extractVmGroup(targetPool *compute.TargetPool, nlbInfo *irs.NLBInfo) irs.VM
 	return vmGroup
 }
 
-/*
-targetPool에서 healthcheker를 가져와서 spider의 HealthCheckerInfo 로 return
-*/
+// extractHealthChecker returns the health checker of the target pool as Spider's HealthCheckerInfo.
 func (nlbHandler *GCPNLBHandler) extractHealthChecker(regionID string, targetPool *compute.TargetPool) (irs.HealthCheckerInfo, error) {
 	returnHealthChecker := irs.HealthCheckerInfo{}
-	//targetPoolName := targetPool.Name
-	//targetPool, err := nlbHandler.getTargetPool(regionID, targetPoolName)
-	//if err != nil {
-	//	cblogger.Info("targetPoolList  list: ", err)
-	//}
 
 	if targetPool.Instances != nil {
 		printToJson(targetPool)
 
-		// health checker에 대한 ID는 가지고 있으나 내용은 갖고 있지 않아 정보 조회 필요.
+		// Only the health checker ID is held, so look up its details
 		for _, healthChecker := range targetPool.HealthChecks {
 			printToJson(healthChecker)
 			targetHealthCheckerIndex := strings.LastIndex(healthChecker, StringSeperator_Slash)
 			targetHealthCheckerValue := healthChecker[(targetHealthCheckerIndex + 1):]
 
-			//cblogger.Info("GlobalHttpHealthChecks start: ", regionID, " : "+targetHealthCheckerValue)
-			//targetHealthCheckerInfo, err := nlbHandler.getRegionHealthChecks(regionID, targetHealthCheckerValue)
 			targetHealthCheckerInfo, err := nlbHandler.getHttpHealthChecks(targetHealthCheckerValue)
-			//targetHealthCheckerInfo, err := nlbHandler.getHttpHealthChecks(targetPoolName) // healthchecker는 전역
 			if err != nil {
 				cblogger.Error("targetHealthCheckerInfo : ", err)
 				return returnHealthChecker, err
@@ -3024,25 +2119,21 @@ func (nlbHandler *GCPNLBHandler) extractHealthChecker(regionID string, targetPoo
 				printToJson(targetHealthCheckerInfo)
 
 				returnHealthChecker.CspID = targetHealthCheckerInfo.SelfLink
-				returnHealthChecker.Protocol = HealthCheck_Http // 고정
+				returnHealthChecker.Protocol = HealthCheck_Http // Fixed
 				returnHealthChecker.Port = strconv.FormatInt(targetHealthCheckerInfo.Port, 10)
 				returnHealthChecker.Interval = int(targetHealthCheckerInfo.CheckIntervalSec)
 				returnHealthChecker.Timeout = int(targetHealthCheckerInfo.TimeoutSec)
 				returnHealthChecker.Threshold = int(targetHealthCheckerInfo.HealthyThreshold)
-				//healthChecker.KeyValueList[], KeyValue
 			}
 			cblogger.Info("GlobalHttpHealthChecks end: ")
 		}
-		// 2025-03-13 StructToKeyValueList 사용으로 변경
 		returnHealthChecker.KeyValueList = irs.StructToKeyValueList(targetPool.HealthChecks)
 	}
 	return returnHealthChecker, nil
 }
 
-/*
-vpc를 가져오기 위해 vm 정보를 조회.
-zone은 다를 수 있으므로 VMHandler의 GetVM을 사용하지 않고 zone을 parameter로 받는 function을 따로 만듬
-*/
+// getVPCInfoFromVM looks up the VM to get the VPC. The zone can differ, so it takes the zone as a parameter
+// instead of using VMHandler's GetVM.
 func (nlbHandler *GCPNLBHandler) getVPCInfoFromVM(zoneID string, vmID irs.IID) (irs.IID, error) {
 	projectID := nlbHandler.Credential.ProjectID
 
@@ -3066,34 +2157,17 @@ func (nlbHandler *GCPNLBHandler) getVPCInfoFromVM(zoneID string, vmID irs.IID) (
 		cblogger.Error(err)
 		return irs.IID{}, err
 	}
-	//callogger.Info(call.String(callLogInfo))
 
-	////Network: (string) (len=87) "https://www.googleapis.com/compute/v1/projects/[projectID]/global/networks/[vpcName]",
-	////NetworkIP: (string) (len=8) "10.0.0.6",
-	////Subnetwork: (string) (len=110) "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/subnetworks/[subnetName]",
 	vpcUrl := vm.NetworkInterfaces[0].Network
-	////subnetUrl := (func() string { if len(vm.NICs) > 0 { return vm.NICs[0].SystemId }; return "" })()s[0].Subnetwork
 	vpcArr := strings.Split(vpcUrl, StringSeperator_Slash)
-	////subnetArr := strings.Split(subnetUrl, StringSeperator_Slash)
 	vpcName := vpcArr[len(vpcArr)-1]
-	////subnetName := subnetArr[len(subnetArr)-1]
-	//vpcIID := irs.IID{NameId: vpcName, SystemId: vpcUrl}
 	vpcIID := irs.IID{NameId: vpcName, SystemId: vpcName}
-
-	//infoVPC, err := nlbHandler.Client.Networks.Get(projectID, vm.Name).Do()
-	//if err != nil {
-	//	cblogger.Error(err)
-	//	return irs.IID{}, err
-	//}
-	//return irs.IID{NameId: infoVPC.Name, SystemId: infoVPC.Name	}
 
 	return vpcIID, nil
 }
 
-/*
-vm의 url 조회
-zone은 다를 수 있으므로 VMHandler의 GetVM을 사용하지 않고 zone을 parameter로 받는 function을 따로 만듬
-*/
+// getVmUrl looks up the VM URL. The zone can differ, so it takes the zone as a parameter
+// instead of using VMHandler's GetVM.
 func (nlbHandler *GCPNLBHandler) getVmUrl(zoneID string, vmID irs.IID) (string, error) {
 	projectID := nlbHandler.Credential.ProjectID
 
@@ -3123,11 +2197,7 @@ func (nlbHandler *GCPNLBHandler) getVmUrl(zoneID string, vmID irs.IID) (string, 
 	return vm.SelfLink, nil
 }
 
-/*
-// CreateNLB validation check
-
-	nlb이름이 같은 resource가 있는지 check
-*/
+// validateCreateNLB checks that no resource with the same NLB name exists and that the health check timeout is valid.
 func (nlbHandler *GCPNLBHandler) validateCreateNLB(nlbReqInfo irs.NLBInfo) error {
 	//// validation check area
 	cblogger.Debug("validateCreateNLB")
@@ -3136,42 +2206,42 @@ func (nlbHandler *GCPNLBHandler) validateCreateNLB(nlbReqInfo irs.NLBInfo) error
 	nlbName := nlbReqInfo.IId.NameId
 
 	// targetPool
-	_, err := nlbHandler.getTargetPool(regionID, nlbName) // 없으면 error
+	_, err := nlbHandler.getTargetPool(regionID, nlbName) // Error when it does not exist
 	if err != nil {
-		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404 : not found면 pass
-		if !is404 || !checkErr {                                   // 하나라도 false 면 error return
+		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404 (not found): pass
+		if !is404 || !checkErr {                                   // Any other failure returns an error
 			cblogger.Error("existsTargetPoolChecks : ", err)
 			return err
 		}
 
 	} else {
-		// 이미 있으므로 Error
+		// Already exists: error
 		return errors.New("Load Balancer already exists ")
 	}
 
 	// healthCheck
 	_, err = nlbHandler.getHttpHealthChecks(nlbName)
 	if err != nil {
-		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404 : not found면 pass
-		if !is404 || !checkErr {                                   // 하나라도 false 면 error return
+		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404 (not found): pass
+		if !is404 || !checkErr {                                   // Any other failure returns an error
 			cblogger.Error("existsHealthChecks : ", err)
 			return err
 		}
 	} else {
-		// 이미 있으므로 Error
+		// Already exists: error
 		return errors.New("Load Balancer health checker already exists ")
 	}
 
 	// forwarding rule
 	_, err = nlbHandler.getRegionForwardingRules(regionID, nlbName)
 	if err != nil {
-		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404 : not found면 pass
-		if !is404 || !checkErr {                                   // 하나라도 false 면 error return
+		is404, checkErr := checkErrorCode(ErrorCode_NotFound, err) // 404 (not found): pass
+		if !is404 || !checkErr {                                   // Any other failure returns an error
 			cblogger.Error("existsListener : ", err)
 			return err
 		}
 	} else {
-		// 이미 있으므로 Error
+		// Already exists: error
 		return errors.New("Load Balancer listener already exists ")
 	}
 
@@ -3191,15 +2261,8 @@ func (nlbHandler *GCPNLBHandler) validateCreateNLB(nlbReqInfo irs.NLBInfo) error
 	return nil
 }
 
-/*
-// DeleteNLB validation check
-
-	체크하면서 validation이 실패하면 errors.New("message ")로 map에 추가
-
-	삭제 전 대상 resource가 없는지 checkeck. 셋 다 있으면 OK.
-	없으면 없는 항목 return
-	모두 없으면 error
-*/
+// validateDeleteNLB checks that the target resources exist before deleting.
+// It returns the per-component errors, and nil when all three are missing.
 func (nlbHandler *GCPNLBHandler) validateDeleteNLB(nlbIID irs.IID) (map[string]error, error) {
 	//// validation check area
 
@@ -3210,60 +2273,19 @@ func (nlbHandler *GCPNLBHandler) validateDeleteNLB(nlbIID irs.IID) (map[string]e
 
 	nlbName := nlbIID.NameId
 
-	//existTargetPool := false
-	//existForwardingRule := false
-	//existHealthChecker := false
-
 	// targetPool
-	_, targetPoolErr := nlbHandler.getTargetPool(regionID, nlbName) // 없으면 not found error
+	_, targetPoolErr := nlbHandler.getTargetPool(regionID, nlbName) // Not-found error when it does not exist
 	validationMap[NLB_Component_TARGETPOOL] = targetPoolErr
-	//if targetPoolErr != nil {
-	//
-	//	// notFound 든 뭐든 따질 필요 없이 Error면 Error이네.
-	//	//is404, checkErr := checkErrorCode(ErrorCode_NotFound, targetPoolErr) // 404 : not found면 안됨
-	//	//if is404 && checkErr {
-	//	//	cblogger.Info("existsListener : ", targetPoolErr)
-	//	//}
-	//	//cblogger.Info("TargetPool not found : ", targetPoolErr)
-	//	// 없네?
-	//} else {
-	//	existTargetPool = true
-	//}
 
 	// healthCheck
 	_, healthCheckErr := nlbHandler.getHttpHealthChecks(nlbName)
 	validationMap[NLB_Component_FORWARDINGRULE] = healthCheckErr
-	//if healthCheckErr != nil {
-	//	cblogger.Info("HealthChecks not found : ", healthCheckErr)
-	//} else {
-	//	existHealthChecker = true
-	//}
 
 	// forwarding rule
 	_, forwardingRuleErr := nlbHandler.getRegionForwardingRules(regionID, nlbName)
 	validationMap[NLB_Component_HEALTHCHECKER] = forwardingRuleErr
-	//if forwardingRuleErr != nil {
-	//	cblogger.Info("Listener not found : ", forwardingRuleErr)
-	//} else {
-	//	existForwardingRule = true
-	//}
 
-	//for key, errResult := range validationMap {
-	//	cblogger.Info(key, errResult)
-	//	if errResult != nil {
-	//		if strings.EqualFold(NLB_Component_TARGETPOOL, key){
-	//
-	//		}
-	//		if strings.EqualFold(NLB_Component_TARGETPOOL, key){
-	//
-	//		}
-	//		if strings.EqualFold(NLB_Component_TARGETPOOL, key){
-	//
-	//		}
-	//	}
-	//}
-
-	// 셋 다 없으면 없는 resource 삭제 요청임.
+	// If all three are missing, the request targets a resource that does not exist
 	countMap := 0
 	count404 := 0
 	for validKey, validErr := range validationMap {
@@ -3283,55 +2305,25 @@ func (nlbHandler *GCPNLBHandler) validateDeleteNLB(nlbIID irs.IID) (map[string]e
 	return validationMap, nil
 }
 
-/*
-GCP의 Error는 String이기 때문에 안에 있는 Code, Message를 겍체로 변환한 후 비교하는 function
-예상하는 ErrorCode면 true, 아니면 false
-return param1 : 같은지 비교
-return param2 : Error 변환 에러 여부
-
-	if err != nil {
-			if ee, ok := err.(*googleapi.Error); ok {
-					cblogger.Debug("Error Code %v", ee.Code)
-					cblogger.Debug("Error Message %v", ee.Message)
-					cblogger.Debug("Error Details %v", ee.Details)
-					cblogger.Debug("Error Body %v", ee.Body)
-			}
-	}
-
-return 결과 : 비교결과, 비교성공 여부.   비교성공여부가 false면 error자체가 GCP의 에러가 아님.
-같으면 true, true
-다르면 false, true
-예외면 false, false
-*/
+// checkErrorCode compares the code of a GCP error (a googleapi.Error) with the expected code.
+// The second return value is false when err is not a GCP error.
 func checkErrorCode(expectErrorCode int, err error) (bool, bool) {
 	var errorCode int
-	//err = errors.New("TestTest ")
 
-	//var errorMessage string
-	errorDetail, ok := err.(*googleapi.Error) // casting이 정상이면 ok=true, 비정상이면 ok=false
+	errorDetail, ok := err.(*googleapi.Error) // ok is true when the cast succeeds
 	cblogger.Debug("errorDetail", errorDetail)
 	cblogger.Debug("ok", ok)
 	if ok {
 		cblogger.Debug("Error Code %v", errorDetail.Code)
 		cblogger.Debug("Error Message %v", errorDetail.Message)
 		errorCode = errorDetail.Code
-		//errorMessage = errorDetail.Message
 	}
 
 	return errorCode == expectErrorCode, ok
 }
 
-/*
-에러 발생 시 자원 회수(삭제)용
-map에 해당 자원의 경로가 들어 있음.
-healthChecker = url
-targetPool = url
-
-오류 메시지 예시
-(1) XXX deleted
-(2) YYY deleted
-(3) ~~~~~ error.... (= CSP 반환 메시지)
-*/
+// rollbackCreatedNlbResources deletes the created resources when an error occurs. The map holds the URL of each resource (healthChecker, targetPool).
+// The result message looks like: (1) XXX deleted, (2) YYY deleted, (3) the CSP error message.
 func (nlbHandler *GCPNLBHandler) rollbackCreatedNlbResources(regionID string, resourceMap map[string]string) string {
 	rollbackResult := String_Empty
 
@@ -3345,7 +2337,6 @@ func (nlbHandler *GCPNLBHandler) rollbackCreatedNlbResources(regionID string, re
 		if err != nil {
 			cblogger.Error("rollbackCreatedNlbResources removeHealthCheck  err: ", err)
 			rollbackResult = "(1) HealthChecker delete error : " + err.Error()
-			//return false, err
 		} else {
 			rollbackResult = "(1) HealthChecker deleted"
 		}
@@ -3361,13 +2352,12 @@ func (nlbHandler *GCPNLBHandler) rollbackCreatedNlbResources(regionID string, re
 			cblogger.Error("rollbackCreatedNlbResources removeTargetPool  err: ", err)
 			cblogger.Error(err)
 			rollbackResult = "(2) Targetpool delete error : " + err.Error()
-			//return false, err
 		} else {
 			rollbackResult = "(2) Targetpool deleted"
 		}
 	}
 
-	// forwarding rule 이 마지막이라. 굳이 삭제로직 태울 필요 없음.
+	// The forwarding rule is the last step, so it needs no rollback
 
 	return rollbackResult
 }

@@ -28,7 +28,7 @@ type TencentImageHandler struct {
 	Client *cvm.Client
 }
 
-// @TODO - 이미지 생성에 따른 구조체 정의 필요 - 현재는 IID뿐이 없어서 이미지 이름으로만 생성하도록 했음.(인스턴스Id가 없어서 에러 발생함.)
+// TODO: define a request struct for image creation. Currently only the IID exists, so the image is created by name only, which fails without an instance ID.
 func (imageHandler *TencentImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo) (irs.ImageInfo, error) {
 	cblogger.Debug(imageReqInfo)
 
@@ -46,9 +46,6 @@ func (imageHandler *TencentImageHandler) CreateImage(imageReqInfo irs.ImageReqIn
 	request := cvm.NewCreateImageRequest()
 	request.ImageName = common.StringPtr(imageReqInfo.IId.NameId)
 	request.ImageDescription = common.StringPtr(imageReqInfo.IId.NameId)
-	//request.InstanceId = common.StringPtr("InstanceId") //필수 - 이미지로 만들 인스턴스 Id
-
-	//request.ForcePoweroff = common.StringPtr("ForcePoweroff")	//옵션
 
 	// // Whether to enable Sysprep when creating a Windows image. Click here to learn more about Sysprep.
 	// // https://intl.cloud.tencent.com/document/product/213/35876
@@ -65,15 +62,10 @@ func (imageHandler *TencentImageHandler) CreateImage(imageReqInfo irs.ImageReqIn
 		cblogger.Error(err)
 		return irs.ImageInfo{}, err
 	}
-	//cblogger.Debug(response)
 	cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
-	// imageInfo := irs.ImageInfo{
-	// 	IId: irs.IID{NameId: imageReqInfo.IId.NameId, SystemId: *response.Response.ImageId},
-	// }
-
-	//OS등의 정보 확인을 위해 GetImage를 호출 함.
+	// call GetImage to fetch OS info
 	imageInfo, errGetImage := imageHandler.GetImage(irs.IID{SystemId: *response.Response.ImageId})
 	if errGetImage != nil {
 		cblogger.Error(errGetImage)
@@ -134,12 +126,10 @@ func (imageHandler *TencentImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		imageInfoList = append(imageInfoList, &imageInfo)
 	}
 
-	//cblogger.Debug(imageInfoList)
 	return imageInfoList, nil
 }
 
 func ExtractImageDescribeInfo(image *cvm.Image) irs.ImageInfo {
-	//cblogger.Debug(image)
 	imageInfo := irs.ImageInfo{
 		//IId: irs.IID{*image.Name, *image.ImageId},
 		IId: irs.IID{NameId: *image.ImageId, SystemId: *image.ImageId},
@@ -191,7 +181,6 @@ func (imageHandler *TencentImageHandler) GetImage(imageIID irs.IID) (irs.ImageIn
 		return irs.ImageInfo{}, err
 	}
 
-	//cblogger.Debug(response)
 	cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
@@ -232,14 +221,13 @@ func (imageHandler *TencentImageHandler) DeleteImage(imageIID irs.IID) (bool, er
 		cblogger.Error(err)
 		return false, err
 	}
-	//cblogger.Debug(response)
 	cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
 	return true, nil
 }
 
-// windows 여부 return
+// reports whether the image is Windows
 // imate-type : PUBLIC_IMAGE, SHARED_IMAGE, PRIVATE_IMAGE
 func (imageHandler *TencentImageHandler) CheckWindowsImage(imageIID irs.IID) (bool, error) {
 	isWindow := false

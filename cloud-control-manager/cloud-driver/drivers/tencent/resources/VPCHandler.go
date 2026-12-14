@@ -33,7 +33,7 @@ func (VPCHandler *TencentVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	cblogger.Debug(vpcReqInfo)
 
 	//=================================================
-	// 동일 이름 생성 방지 추가(cb-spider 요청 필수 기능)
+	// Prevent duplicate names (required by cb-spider)
 	//=================================================
 	isExist, errExist := VPCHandler.isExist(vpcReqInfo.IId.NameId)
 	if errExist != nil {
@@ -46,10 +46,6 @@ func (VPCHandler *TencentVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 
 	zoneId := VPCHandler.Region.Zone // default
 	cblogger.Infof("Zone : %s", zoneId)
-	// if zoneId == "" { // vpc 자체는 region dependency임.
-	// 	cblogger.Error("Connection information does not contain Zone information.")
-	// 	return irs.VPCInfo{}, errors.New("Connection information does not contain Zone information.")
-	// }
 
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -64,7 +60,7 @@ func (VPCHandler *TencentVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	}
 
 	//=========================
-	// VPC 생성
+	// Create the VPC
 	//=========================
 	request := vpc.NewCreateVpcRequest()
 	request.VpcName = common.StringPtr(vpcReqInfo.IId.NameId)
@@ -85,7 +81,6 @@ func (VPCHandler *TencentVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
 	cblogger.Debug(response.ToJsonString())
-	//cblogger.Debug(result)
 	if err != nil {
 		callLogInfo.ErrorMSG = err.Error()
 		callogger.Error(call.String(callLogInfo))
@@ -94,10 +89,10 @@ func (VPCHandler *TencentVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	newVpcId := *response.Response.Vpc.VpcId // Subnet이 포함된 정보를 전달해야 하기 때문에 생성된 VPC Id를 보관함.
+	newVpcId := *response.Response.Vpc.VpcId // keep the VPC ID to return info that includes the subnets
 
 	//=========================
-	// Subnet 생성
+	// Create the subnet
 	//========================
 	requestSubnet := vpc.NewCreateSubnetsRequest()
 
@@ -145,7 +140,7 @@ func (VPCHandler *TencentVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 		cblogger.Error(errVpc)
 		return irs.VPCInfo{}, VPCHandler.rollbackCreateVPC(newVpcId, errVpc)
 	}
-	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // 생성 시에는 NameId는 cb-spider를 위해 요청 받은 값을 그대로 리턴해야 함.
+	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // on creation, return the requested NameId as is (required by cb-spider)
 
 	return retVpcInfo, nil
 }
@@ -194,12 +189,10 @@ func (VPCHandler *TencentVPCHandler) rollbackCreateVPC(vpcId string, cause error
 	return fmt.Errorf("%v; the created VPC %s was rolled back", cause, vpcId)
 }
 
-// VPC 정보를 추출함
+// Extract the VPC info
 func ExtractVpcDescribeInfo(vpcInfo *vpc.Vpc) irs.VPCInfo {
-	// cblogger.Debug("전달 받은 내용")
-	// cblogger.Debug(vpcInfo)
 	resVpcInfo := irs.VPCInfo{
-		//NameId는 사용되지 않기 때문에 전달할 필요가 없지만 Tencent는 Name도 필수로 들어가니 전달함.
+		// NameId is not used here, but Tencent requires a name, so pass it
 		IId:       irs.IID{SystemId: *vpcInfo.VpcId, NameId: *vpcInfo.VpcName},
 		IPv4_CIDR: *vpcInfo.CidrBlock,
 	}
@@ -215,7 +208,6 @@ func ExtractVpcDescribeInfo(vpcInfo *vpc.Vpc) irs.VPCInfo {
 		resVpcInfo.TagList = tagList
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	resVpcInfo.KeyValueList = irs.StructToKeyValueList(vpcInfo)
 	return resVpcInfo
 }
@@ -270,8 +262,6 @@ func (VPCHandler *TencentVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	for _, curVpc := range vpcSet {
 		cblogger.Debugf("[%s] VPC Infomation reteive - [%s]", *curVpc.VpcId, *curVpc.VpcName)
 		vpcInfo, vpcErr := VPCHandler.GetVPC(irs.IID{SystemId: *curVpc.VpcId})
-		// cblogger.Info("==>조회 결과")
-		// cblogger.Debug(vpcInfo)
 		if vpcErr != nil {
 			cblogger.Error(vpcErr)
 			return nil, vpcErr
@@ -280,11 +270,10 @@ func (VPCHandler *TencentVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	}
 
 	cblogger.Debugf("Number of Return Results List : [%d]", len(vpcInfoList))
-	// cblogger.Debug(vpcInfoList)
 	return vpcInfoList, nil
 }
 
-// cb-spider 정책상 이름 기반으로 중복 생성을 막아야 함.
+// cb-spider policy: block duplicate creation by name
 func (VPCHandler *TencentVPCHandler) isExist(chkName string) (bool, error) {
 	cblogger.Debugf("chkName : %s", chkName)
 
@@ -349,7 +338,7 @@ func (VPCHandler *TencentVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 	cblogger.Debug(vpcInfo)
 
 	//=======================
-	// Subnet 처리
+	// Handle subnets
 	//=======================
 	var errSubnet error
 	vpcInfo.SubnetInfoList, errSubnet = VPCHandler.ListSubnet(vpcIID.SystemId)
@@ -593,20 +582,6 @@ func (VPCHandler *TencentVPCHandler) ListSubnet(reqVpcId string) ([]irs.SubnetIn
 	cblogger.Infof("reqVpcId : [%s]", reqVpcId)
 	var arrSubnetInfoList []irs.SubnetInfo
 
-	/*
-		// logger for HisCall
-		callogger := call.GetLogger("HISCALL")
-		callLogInfo := call.CLOUDLOGSCHEMA{
-			CloudOS:      call.TENCENT,
-			RegionZone:   VPCHandler.Region.Zone,
-			ResourceType: call.VPCSUBNET,
-			ResourceName: "ListSubnet - VpcId:" + reqVpcId,
-			CloudOSAPI:   "DescribeSubnets()",
-			ElapsedTime:  "",
-			ErrorMSG:     "",
-		}
-	*/
-
 	var subnetSet []*vpc.Subnet
 	var offset uint64 = 0
 	limit := uint64(100)
@@ -626,7 +601,6 @@ func (VPCHandler *TencentVPCHandler) ListSubnet(reqVpcId string) ([]irs.SubnetIn
 		response, err := VPCHandler.Client.DescribeSubnets(request)
 		// callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
-		//cblogger.Debug(response.ToJsonString())
 		cblogger.Debug(response)
 		if err != nil {
 			// callLogInfo.ErrorMSG = err.Error()
@@ -662,22 +636,15 @@ func (VPCHandler *TencentVPCHandler) ListSubnet(reqVpcId string) ([]irs.SubnetIn
 			resSubnetInfo.TagList = tagList
 		}
 
-		// 2025-03-13 StructToKeyValueList 사용으로 변경
 		resSubnetInfo.KeyValueList = irs.StructToKeyValueList(curSubnet)
-		// keyValueList := []irs.KeyValue{
-		// 	{Key: "VpcId", Value: *curSubnet.VpcId},
-		// 	{Key: "IsDefault", Value: strconv.FormatBool(*curSubnet.IsDefault)},
-		// 	{Key: "AvailabilityZone", Value: *curSubnet.Zone},
-		// }
-		// resSubnetInfo.KeyValueList = keyValueList
 		arrSubnetInfoList = append(arrSubnetInfoList, resSubnetInfo)
 	}
 
 	return arrSubnetInfoList, nil
 }
 
-// 동일 이름으로 생성되는 것을 막기 위해 중복 체크함.
-// reqSubnetNameId : 서브넷 Name
+// Check for duplicates to prevent creating the same name
+// reqSubnetNameId: subnet name
 func (VPCHandler *TencentVPCHandler) isExistSubnet(reqSubnetNameId string) (bool, error) {
 	cblogger.Infof("reqSubnetNameId : [%s]", reqSubnetNameId)
 
@@ -689,10 +656,7 @@ func (VPCHandler *TencentVPCHandler) isExistSubnet(reqSubnetNameId string) (bool
 		},
 	}
 
-	//cblogger.Debug(request)
 	response, err := VPCHandler.Client.DescribeSubnets(request)
-	//cblogger.Debug("서브넷 실행 결과")
-	//cblogger.Debug(response)
 	if err != nil {
 		cblogger.Error(err)
 		return false, err
@@ -784,8 +748,6 @@ func (VPCHandler *TencentVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.Su
 		cblogger.Error(errVpcInfo)
 		return irs.VPCInfo{}, err
 	}
-
-	//retVpcInfo.SubnetInfoList[0].IId.NameId = vpcReqInfo.IId.NameId // 생성 시에는 NameId는 요청 받은 값으로 리턴해야 함.
 
 	return retVpcInfo, nil
 }

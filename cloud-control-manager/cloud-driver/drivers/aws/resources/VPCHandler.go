@@ -26,7 +26,7 @@ import (
 type AwsVPCHandler struct {
 	Region     idrv.RegionInfo
 	Client     *ec2.EC2
-	TagHandler *AwsTagHandler // 2024-07-18 TagHandler add
+	TagHandler *AwsTagHandler
 }
 
 func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCInfo, error) {
@@ -51,7 +51,6 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 		TagSpecifications: tagSpecifications,
 	}
 
-	//cblogger.Debug(input)
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
 	callLogInfo := call.CLOUDLOGSCHEMA{
@@ -75,8 +74,6 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -86,26 +83,10 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 	callogger.Info(call.String(callLogInfo))
 
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 	retVpcInfo := ExtractVpcDescribeInfo(result.Vpc)
-	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // NameId는 요청 받은 값으로 리턴해야 함.
+	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // return the requested NameId
 
-	/*
-		// 2024.07.16 Delete with Tag support
-		if len(tagSpecifications) == 0 {
-			//IGW Name Tag 설정
-			if SetNameTag(VPCHandler.Client, *result.Vpc.VpcId, vpcReqInfo.IId.NameId) {
-				cblogger.Infof("set name %s to VPC", vpcReqInfo.IId.NameId)
-			} else {
-				cblogger.Errorf("set name  %s to VPC failed", vpcReqInfo.IId.NameId)
-			}
-		}
-	*/
-
-	//====================================
-	// PublicIP 할당을 위해 IGW 생성및 연결
-	//====================================
-	//IGW 생성
+	// create and attach an IGW so that public IPs can be assigned
 	resultIGW, errIGW := VPCHandler.Client.CreateInternetGateway(&ec2.CreateInternetGatewayInput{})
 	if errIGW != nil {
 		if aerr, ok := errIGW.(awserr.Error); ok {
@@ -114,8 +95,6 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(errIGW.Error())
 		}
 		return retVpcInfo, errIGW
@@ -123,14 +102,14 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 
 	cblogger.Info(resultIGW)
 
-	//IGW Name Tag 설정
+	// set the Name tag of the IGW
 	if SetNameTag(VPCHandler.Client, *resultIGW.InternetGateway.InternetGatewayId, vpcReqInfo.IId.NameId) {
 		cblogger.Infof("set Name %s to IGW", vpcReqInfo.IId.NameId)
 	} else {
 		cblogger.Errorf("set Name %s to IGW failed", vpcReqInfo.IId.NameId)
 	}
 
-	// VPC에 IGW연결
+	// attach the IGW to the VPC
 	inputIGW := &ec2.AttachInternetGatewayInput{
 		InternetGatewayId: aws.String(*resultIGW.InternetGateway.InternetGatewayId),
 		VpcId:             aws.String(retVpcInfo.IId.SystemId),
@@ -144,8 +123,6 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(errIGWAttach.Error())
 		}
 		return retVpcInfo, errIGWAttach
@@ -153,16 +130,13 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 
 	cblogger.Info(resultIGWAttach)
 
-	// 생성된 VPC의 기본 라우팅 테이블에 IGW 라우팅 정보 추가
+	// add the IGW route to the default route table of the new VPC
 	errRoute := VPCHandler.CreateRouteIGW(retVpcInfo.IId.SystemId, *resultIGW.InternetGateway.InternetGatewayId)
 	if errRoute != nil {
 		return retVpcInfo, errRoute
 	}
 
-	//==========================
-	// Subnet 생성
-	//==========================
-	//VPCHandler.CreateSubnet(retVpcInfo.IId.SystemId, vpcReqInfo.SubnetInfoList[0])
+	// create the subnets
 	var resSubnetList []irs.SubnetInfo
 	for _, curSubnet := range vpcReqInfo.SubnetInfoList {
 		cblogger.Infof("[%s] Subnet Create", curSubnet.IId.NameId)
@@ -180,7 +154,7 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 	return retVpcInfo, nil
 }
 
-// 생성된 VPC의 라우팅 테이블에 IGW(Internet Gateway) 라우팅 정보를 생성함 (AWS 콘솔의 라우팅 테이블의 [라우팅] Tab 처리)
+// CreateRouteIGW adds a 0.0.0.0/0 route to the IGW in the VPC route table (the [Routes] tab of the AWS console).
 func (VPCHandler *AwsVPCHandler) CreateRouteIGW(vpcId string, igwId string) error {
 	cblogger.Infof("VPC ID : [%s] / IGW ID : [%s]", vpcId, igwId)
 	routeTableId, errRoute := VPCHandler.GetDefaultRouteTable(vpcId)
@@ -221,8 +195,6 @@ func (VPCHandler *AwsVPCHandler) CreateRouteIGW(vpcId string, igwId string) erro
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -237,9 +209,9 @@ func (VPCHandler *AwsVPCHandler) CreateRouteIGW(vpcId string, igwId string) erro
 	return nil
 }
 
-// https://docs.aws.amazon.com/ko_kr/vpc/latest/userguide/VPC_Route_Tables.html
+// https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Route_Tables.html
 // https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeRouteTables.html
-// 자동 생성된 VPC의 기본 라우팅 테이블 정보를 찾음
+// GetDefaultRouteTable finds the default route table of the VPC.
 func (VPCHandler *AwsVPCHandler) GetDefaultRouteTable(vpcId string) (string, error) {
 	input := &ec2.DescribeRouteTablesInput{
 		Filters: []*ec2.Filter{
@@ -260,15 +232,12 @@ func (VPCHandler *AwsVPCHandler) GetDefaultRouteTable(vpcId string) (string, err
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return "", err
 	}
 
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 
 	if len(result.RouteTables) > 0 {
 		routeTableId := *result.RouteTables[0].RouteTableId
@@ -284,7 +253,7 @@ func (VPCHandler *AwsVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.Su
 
 	zoneId := VPCHandler.Region.Zone
 
-	// subnet에 zone 정보가 있으면 해당 zone 사용. default는 connection의 zone
+	// use the subnet zone if set, otherwise the connection zone
 	if reqSubnetInfo.Zone != "" {
 		zoneId = reqSubnetInfo.Zone
 	}
@@ -311,9 +280,8 @@ func (VPCHandler *AwsVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.Su
 
 	// Create subnet input with tag specifications
 	input := &ec2.CreateSubnetInput{
-		CidrBlock: aws.String(reqSubnetInfo.IPv4_CIDR),
-		VpcId:     aws.String(vpcId),
-		//AvailabilityZoneId: aws.String(zoneId),	//use1-az1, use1-az2, use1-az3, use1-az4, use1-az5, use1-az6
+		CidrBlock:         aws.String(reqSubnetInfo.IPv4_CIDR),
+		VpcId:             aws.String(vpcId),
 		AvailabilityZone:  aws.String(zoneId),
 		TagSpecifications: tagSpecifications,
 	}
@@ -343,8 +311,6 @@ func (VPCHandler *AwsVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.Su
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -353,24 +319,13 @@ func (VPCHandler *AwsVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.Su
 	}
 	callogger.Info(call.String(callLogInfo))
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 
-	//vNetworkInfo := irs.VNetworkInfo{}
 	vNetworkInfo := ExtractSubnetDescribeInfo(result.Subnet)
 	vNetworkInfo.TagList, _ = VPCHandler.TagHandler.ListTag(irs.SUBNET, vNetworkInfo.IId)
 
-	/*
-		//Subnet Name 태깅
-		if SetNameTag(VPCHandler.Client, *result.Subnet.SubnetId, reqSubnetInfo.IId.NameId) {
-			cblogger.Infof("set %s Name to subnet", reqSubnetInfo.IId.NameId)
-		} else {
-			cblogger.Errorf("set %s Name to subnet failed", reqSubnetInfo.IId.NameId)
-		}
-	*/
-
 	vNetworkInfo.IId.NameId = reqSubnetInfo.IId.NameId
 
-	// VPC의 라우팅 테이블에 생성된 Subnet 정보를 추가 함.
+	// associate the new subnet with the VPC route table
 	errSubnetRoute := VPCHandler.AssociateRouteTable(vpcId, vNetworkInfo.IId.SystemId)
 	if errSubnetRoute != nil {
 	} else {
@@ -380,7 +335,7 @@ func (VPCHandler *AwsVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.Su
 	return vNetworkInfo, nil
 }
 
-// VPC의 라우팅 테이블에 생성된 Subnet을 연결 함.
+// AssociateRouteTable associates the subnet with the default route table of the VPC.
 func (VPCHandler *AwsVPCHandler) AssociateRouteTable(vpcId string, subnetId string) error {
 	routeTableId, errRoute := VPCHandler.GetDefaultRouteTable(vpcId)
 	if errRoute != nil {
@@ -416,8 +371,6 @@ func (VPCHandler *AwsVPCHandler) AssociateRouteTable(vpcId string, subnetId stri
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -427,7 +380,6 @@ func (VPCHandler *AwsVPCHandler) AssociateRouteTable(vpcId string, subnetId stri
 
 	callogger.Info(call.String(callLogInfo))
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 	return nil
 }
 
@@ -455,8 +407,6 @@ func (VPCHandler *AwsVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		callLogInfo.ErrorMSG = err.Error()
@@ -511,8 +461,6 @@ func (VPCHandler *AwsVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -522,7 +470,6 @@ func (VPCHandler *AwsVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 	callogger.Info(call.String(callLogInfo))
 
 	cblogger.Debug(result)
-	//cblogger.Debug(result)
 
 	if len(result.Vpcs) == 0 {
 		return irs.VPCInfo{}, fmt.Errorf("VPC %s not found", vpcIID.SystemId)
@@ -539,26 +486,14 @@ func (VPCHandler *AwsVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 	return awsVpcInfo, nil
 }
 
-/*
-type VPCInfo struct {
-	IId   IID       // {NameId, SystemId}
-	IPv4_CIDR string
-	SubnetInfoList []SubnetInfo
-
-	KeyValueList []KeyValue
-}
-*/
-//VPC 정보를 추출함
+// ExtractVpcDescribeInfo converts an EC2 VPC into a VPCInfo.
 func ExtractVpcDescribeInfo(vpcInfo *ec2.Vpc) irs.VPCInfo {
 	awsVpcInfo := irs.VPCInfo{
 		IId:       irs.IID{SystemId: *vpcInfo.VpcId},
 		IPv4_CIDR: *vpcInfo.CidrBlock,
-		//IsDefault: *vpcInfo.IsDefault,
-		//State:     *vpcInfo.State,
 	}
 
-	//Name은 Tag의 "Name" 속성에만 저장됨
-	//NameId는 전달할 필요가 없음.
+	// Name is stored only in the "Name" tag; NameId is not set here
 
 	cblogger.Debug("retrieve Name Tag")
 	for _, t := range vpcInfo.Tags {
@@ -605,7 +540,6 @@ func (VPCHandler *AwsVPCHandler) DeleteSubnet(subnetIID irs.IID) (bool, error) {
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -625,9 +559,7 @@ func (VPCHandler *AwsVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		return false, errVpcInfo
 	}
 
-	//=================
-	// Subnet삭제
-	//=================
+	// delete the subnets
 	for _, curSubnet := range vpcInfo.SubnetInfoList {
 		cblogger.Infof("delete [%s] Subnet", curSubnet.IId.SystemId)
 		delSubnet, errSubnet := VPCHandler.DeleteSubnet(curSubnet.IId)
@@ -639,14 +571,14 @@ func (VPCHandler *AwsVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 			cblogger.Infof("  ==> [%s] Subnet deleted", curSubnet.IId.SystemId)
 		} else {
 			cblogger.Errorf("  ==> failed to delete [%s] Subnet", curSubnet.IId.SystemId)
-			return false, errors.New("Failed to delete VPC due to Subnet deletion failure.") //삭제 실패 이유를 모르는 경우
+			return false, errors.New("Failed to delete VPC due to Subnet deletion failure.") // unknown failure reason
 		}
 	}
 
 	cblogger.Infof("[%s] VPC deleted.", vpcInfo.IId.SystemId)
 	cblogger.Info("Starting the removal of IGWs / Routes created for VPC deletion")
 
-	// 라우팅 테이블에 추가한 IGW 라우터를 먼저 삭제함.
+	// delete the IGW route added to the route table first
 	errRoute := VPCHandler.DeleteRouteIGW(vpcInfo.IId.SystemId)
 	if errRoute != nil {
 		cblogger.Error("Failed to delete the 0.0.0.0/0 IGW router added to the routing table")
@@ -656,11 +588,9 @@ func (VPCHandler *AwsVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		} else {
 			return false, errRoute
 		}
-		//} else {
-		//	cblogger.Info("라우팅 테이블에 추가한 0.0.0.0/0 IGW 라우터 삭제 완료")
 	}
 
-	//VPC에 연결된 모든 IGW를 삭제함. (VPC에 할당된 모든 IGW조회후 삭제)
+	// delete all IGWs attached to the VPC
 	errIgw := VPCHandler.DeleteAllIGW(vpcInfo.IId.SystemId)
 	if errIgw != nil {
 		cblogger.Error("Failed to delete all IGWs : ", errIgw)
@@ -675,9 +605,8 @@ func (VPCHandler *AwsVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
 	callLogInfo := call.CLOUDLOGSCHEMA{
-		CloudOS:    call.AWS,
-		RegionZone: VPCHandler.Region.Zone,
-		//RegionZone:   curSubnet.Zone,
+		CloudOS:      call.AWS,
+		RegionZone:   VPCHandler.Region.Zone,
 		ResourceType: call.VPCSUBNET,
 		ResourceName: vpcInfo.IId.SystemId,
 		CloudOSAPI:   "DeleteVpc()",
@@ -697,7 +626,6 @@ func (VPCHandler *AwsVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -707,57 +635,11 @@ func (VPCHandler *AwsVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	callogger.Info(call.String(callLogInfo))
 
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 	return true, nil
 }
 
-/*
-// VPC에 설정된 0.0.0.0/0 라우터를 제거 함.
-func (VPCHandler *AwsVPCHandler) DeleteRouteIGWOld(vpcId string) error {
-	cblogger.Infof("VPC ID : [%s]", vpcId)
-	routeTableId, errRoute := VPCHandler.GetDefaultRouteTable(vpcId)
-	if errRoute != nil {
-		return errRoute
-	}
-
-	cblogger.Infof("RouteTable[%s]에 할당된 라우팅(0.0.0.0/0) 정보를 삭제합니다.", routeTableId)
-	input := &ec2.DeleteRouteInput{
-		DestinationCidrBlock: aws.String("0.0.0.0/0"),
-		RouteTableId:         aws.String(routeTableId),
-	}
-	cblogger.Info(input)
-
-	//https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DeleteRoute.html
-	result, err := VPCHandler.Client.DeleteRoute(input)
-	if err != nil {
-		cblogger.Errorf("RouteTable[%s]에 대한 라우팅(0.0.0.0/0) 정보 삭제 실패", routeTableId)
-		if aerr, ok := err.(awserr.Error); ok {
-			//InvalidRoute.NotFound
-			cblogger.Errorf("Error Code : [%s] - Error:[%s] - Message:[%s]", aerr.Code(), aerr.Error(), aerr.Message())
-			switch aerr.Code() {
-			case "InvalidRoute.NotFound": //NotFound에러는 무시하라고 해서 (예외#255)
-				return errors.New(aerr.Code())
-			default:
-				cblogger.Error(aerr.Error())
-			}
-		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
-			cblogger.Error(err.Error())
-		}
-		return err
-	}
-	cblogger.Infof("RouteTable[%s]에 대한 라우팅(0.0.0.0/0) 정보 삭제 완료", routeTableId)
-
-	cblogger.Info(result)
-	cblogger.Debug(result)
-	cblogger.Info("라우팅 테이블에 추가한 0.0.0.0/0 IGW 라우터 삭제 완료")
-	return nil
-}
-*/
-
-// VPC에 설정된 0.0.0.0/0 라우터를 제거 함.
-// #255예외 처리 보완에 따른 라우팅 정보 삭제전 0.0.0.0 조회후 삭제하도록 로직 변경
+// DeleteRouteIGW removes the 0.0.0.0/0 route of the VPC route table.
+// It looks the route up before deleting it (exception #255).
 func (VPCHandler *AwsVPCHandler) DeleteRouteIGW(vpcId string) error {
 	cblogger.Infof("VPC ID : [%s]", vpcId)
 	routeTableId := ""
@@ -779,7 +661,6 @@ func (VPCHandler *AwsVPCHandler) DeleteRouteIGW(vpcId string) error {
 	}
 
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 
 	if len(result.RouteTables) < 1 {
 		return errors.New("The routing table information assigned to the VPC could not be found.")
@@ -790,7 +671,6 @@ func (VPCHandler *AwsVPCHandler) DeleteRouteIGW(vpcId string) error {
 
 	cblogger.Infof("Querying routing information (0.0.0.0/0) assigned to RouteTable[%s", routeTableId)
 
-	//ec2.Route
 	findIgw := false
 	for _, curRoute := range result.RouteTables[0].Routes {
 		cblogger.Infof("DestinationCidrBlock[%s] Check", *curRoute.DestinationCidrBlock)
@@ -819,17 +699,14 @@ func (VPCHandler *AwsVPCHandler) DeleteRouteIGW(vpcId string) error {
 	if err != nil {
 		cblogger.Errorf("Failed to delete routing information (0.0.0.0/0) for RouteTable[%s", routeTableId)
 		if aerr, ok := err.(awserr.Error); ok {
-			//InvalidRoute.NotFound
 			cblogger.Errorf("Error Code : [%s] - Error:[%s] - Message:[%s]", aerr.Code(), aerr.Error(), aerr.Message())
 			switch aerr.Code() {
-			case "InvalidRoute.NotFound": //NotFound에러는 무시하라고 해서 (예외#255)
+			case "InvalidRoute.NotFound": // NotFound is ignored by the caller (exception #255)
 				return errors.New(aerr.Code())
 			default:
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return err
@@ -837,12 +714,11 @@ func (VPCHandler *AwsVPCHandler) DeleteRouteIGW(vpcId string) error {
 	cblogger.Infof("Completed deleting routing information (0.0.0.0/0) for RouteTable[%s]", routeTableId)
 
 	cblogger.Info(resultDel)
-	//cblogger.Debug(resultDel)
 	cblogger.Info("Completed deleting the 0.0.0.0/0 IGW router added to the routing table")
 	return nil
 }
 
-// VPC에 연결된 모든 IGW를 삭제함.
+// DeleteAllIGW detaches and deletes all IGWs attached to the VPC.
 func (VPCHandler *AwsVPCHandler) DeleteAllIGW(vpcId string) error {
 	input := &ec2.DescribeInternetGatewaysInput{
 		Filters: []*ec2.Filter{
@@ -863,8 +739,6 @@ func (VPCHandler *AwsVPCHandler) DeleteAllIGW(vpcId string) error {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return err
@@ -873,19 +747,18 @@ func (VPCHandler *AwsVPCHandler) DeleteAllIGW(vpcId string) error {
 	cblogger.Info(result)
 	cblogger.Debug(result)
 
-	// VPC 삭제를 위해 연결된 모든 IGW 제거
-	// 일단, 에러는 무시함.
+	// remove all attached IGWs so that the VPC can be deleted; errors are ignored
 	for _, curIgw := range result.InternetGateways {
-		//IGW 삭제전 연결된 IGW의 연결을 끊어야함.
+		// detach the IGW before deleting it
 		VPCHandler.DetachInternetGateway(vpcId, *curIgw.InternetGatewayId)
-		//IGW 삭제
+		// delete the IGW
 		VPCHandler.DeleteIGW(*curIgw.InternetGatewayId)
 	}
 
 	return nil
 }
 
-// VPC에 연결된 IGW의 연결을 해제함.
+// DetachInternetGateway detaches the IGW from the VPC.
 func (VPCHandler *AwsVPCHandler) DetachInternetGateway(vpcId string, igwId string) error {
 	cblogger.Infof("Disconnected the IGW[%s] connected to VPC[%s]", vpcId, igwId)
 
@@ -902,19 +775,16 @@ func (VPCHandler *AwsVPCHandler) DetachInternetGateway(vpcId string, igwId strin
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return err
 	}
 
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 	return nil
 }
 
-// IGW를 삭제 함.
+// DeleteIGW deletes the IGW.
 func (VPCHandler *AwsVPCHandler) DeleteIGW(igwId string) error {
 	input := &ec2.DeleteInternetGatewayInput{
 		InternetGatewayId: aws.String(igwId),
@@ -928,19 +798,16 @@ func (VPCHandler *AwsVPCHandler) DeleteIGW(igwId string) error {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return err
 	}
 
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 	return nil
 }
 
-// VPC의 하위 서브넷 목록을 조회함.
+// ListSubnet lists the subnets of the VPC.
 func (VPCHandler *AwsVPCHandler) ListSubnet(vpcId string) ([]irs.SubnetInfo, error) {
 	cblogger.Debug("Start")
 	var arrSubnetInfoList []irs.SubnetInfo
@@ -970,7 +837,6 @@ func (VPCHandler *AwsVPCHandler) ListSubnet(vpcId string) ([]irs.SubnetInfo, err
 	}
 	callLogStart := call.Start()
 
-	//cblogger.Debug(input)
 	result, err := VPCHandler.Client.DescribeSubnets(input)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
@@ -982,8 +848,6 @@ func (VPCHandler *AwsVPCHandler) ListSubnet(vpcId string) ([]irs.SubnetInfo, err
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -992,23 +856,14 @@ func (VPCHandler *AwsVPCHandler) ListSubnet(vpcId string) ([]irs.SubnetInfo, err
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	//cblogger.Debug(result)
 	for _, curSubnet := range result.Subnets {
 		cblogger.Infof("Retrieve [%s] Subnet info", *curSubnet.SubnetId)
 		arrSubnetInfo := ExtractSubnetDescribeInfo(curSubnet)
 		arrSubnetInfo.TagList, _ = VPCHandler.TagHandler.ListTag(irs.SUBNET, arrSubnetInfo.IId)
 
-		//arrSubnetInfo, errSubnet := VPCHandler.GetSubnet(*curSubnet.SubnetId)
-		/*
-			if errSubnet != nil {
-				return nil, errSubnet
-			}
-		*/
-		//arrSubnetInfoList = append(arrSubnetInfoList, arrSubnetInfo)
 		arrSubnetInfoList = append(arrSubnetInfoList, arrSubnetInfo)
 	}
 
-	//cblogger.Debug(arrSubnetInfoList)
 	return arrSubnetInfoList, nil
 }
 
@@ -1021,7 +876,6 @@ func (VPCHandler *AwsVPCHandler) GetSubnet(reqSubnetId string) (irs.SubnetInfo, 
 		},
 	}
 
-	//cblogger.Debug(input)
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
 
@@ -1038,7 +892,6 @@ func (VPCHandler *AwsVPCHandler) GetSubnet(reqSubnetId string) (irs.SubnetInfo, 
 	result, err := VPCHandler.Client.DescribeSubnets(input)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	cblogger.Info(result)
-	//cblogger.Debug(result)
 	if err != nil {
 		if aerr, ok := err.(awserr.Error); ok {
 			switch aerr.Code() {
@@ -1047,8 +900,6 @@ func (VPCHandler *AwsVPCHandler) GetSubnet(reqSubnetId string) (irs.SubnetInfo, 
 				callLogInfo.ErrorMSG = aerr.Error()
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 			callLogInfo.ErrorMSG = err.Error()
 		}
@@ -1067,40 +918,14 @@ func (VPCHandler *AwsVPCHandler) GetSubnet(reqSubnetId string) (irs.SubnetInfo, 
 	}
 }
 
-/*
-    IId        IID
-    IPv4_CIDR    string
-	KeyValueList    []KeyValue
-*/
-
-// Subnet 정보를 추출함
+// ExtractSubnetDescribeInfo converts an EC2 subnet into a SubnetInfo.
 func ExtractSubnetDescribeInfo(subnetInfo *ec2.Subnet) irs.SubnetInfo {
 	vNetworkInfo := irs.SubnetInfo{
 		IId:       irs.IID{SystemId: *subnetInfo.SubnetId},
 		IPv4_CIDR: *subnetInfo.CidrBlock,
-		//Status:    *subnetInfo.State,
-		Zone: *subnetInfo.AvailabilityZone,
+		Zone:      *subnetInfo.AvailabilityZone,
 	}
 
-	/*
-		cblogger.Debug("Name Tag 찾기")
-		for _, t := range subnetInfo.Tags {
-			if *t.Key == "Name" {
-				vNetworkInfo.IId.NameId = *t.Value
-				cblogger.Debug("Subnet Name : ", vNetworkInfo.IId.NameId)
-				break
-			}
-		}
-	*/
-
-	// keyValueList := []irs.KeyValue{
-	// 	{Key: "VpcId", Value: *subnetInfo.VpcId},
-	// 	{Key: "MapPublicIpOnLaunch", Value: strconv.FormatBool(*subnetInfo.MapPublicIpOnLaunch)},
-	// 	{Key: "AvailableIpAddressCount", Value: strconv.FormatInt(*subnetInfo.AvailableIpAddressCount, 10)},
-	// 	{Key: "AvailabilityZone", Value: *subnetInfo.AvailabilityZone},
-	// 	{Key: "Status", Value: *subnetInfo.State},
-	// }
-	// vNetworkInfo.KeyValueList = keyValueList
 	vNetworkInfo.KeyValueList = irs.StructToKeyValueList(subnetInfo)
 
 	return vNetworkInfo
@@ -1127,9 +952,8 @@ func (VPCHandler *AwsVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.Subnet
 		cblogger.Debugf("%d - [%s] Subnet", posSubnet, curSubnetInfo.IId.SystemId)
 		if resSubnet.IId.SystemId == curSubnetInfo.IId.SystemId {
 			cblogger.Infof("found the requested [%s] Subnet. - SystemID:[%s]", subnetInfo.IId.NameId, curSubnetInfo.IId.SystemId)
-			//for ~ range는 포인터가 아니라서 값 수정이 안됨. for loop으로 직접 서브넷을 체크하거나 vpcInfo의 배열의 값을 수정해야 함.
+			// range yields a copy, so set the NameId through the slice index
 			cblogger.Infof("index : %d", posSubnet)
-			//vpcInfo.SubnetInfoList[posSubnet].IId.NameId = "테스트~"
 			vpcInfo.SubnetInfoList[posSubnet].IId.NameId = subnetInfo.IId.NameId
 			findSubnet = true
 			break
@@ -1140,7 +964,6 @@ func (VPCHandler *AwsVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.Subnet
 		cblogger.Errorf("The subnet creation was successful, but the information [%s] for the requested [%s] subnet was not found in the VPC's subnet list.", subnetInfo.IId.NameId, resSubnet.IId.SystemId)
 		return irs.VPCInfo{}, errors.New("MismatchSubnet.NotFound: No SysmteId[" + resSubnet.IId.SystemId + "] found for newly created Subnet[" + subnetInfo.IId.NameId + "].")
 	}
-	//cblogger.Debug(vpcInfo)
 
 	return vpcInfo, nil
 }
@@ -1149,7 +972,6 @@ func (VPCHandler *AwsVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs.IID)
 	cblogger.Infof("remove [%s] Subnet from [%s] VPC", vpcIID.SystemId, subnetIID.SystemId)
 
 	return VPCHandler.DeleteSubnet(subnetIID)
-	//return false, nil
 }
 
 func (vpcHandler *AwsVPCHandler) ListIID() ([]*irs.IID, error) {

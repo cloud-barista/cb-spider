@@ -218,12 +218,6 @@ func getECSClient(connectionInfo idrv.ConnectionInfo) (*ecs.Client, error) {
 	*/
 
 	// Create a credential object
-	/* BaseCredential는 deprecated 되었음.
-	credential := &credentials.BaseCredential{
-		AccessKeyId:     connectionInfo.CredentialInfo.ClientId,
-		AccessKeySecret: connectionInfo.CredentialInfo.ClientSecret,
-	}
-	*/
 
 	credential := &credentials.AccessKeyCredential{
 		AccessKeyId:     connectionInfo.CredentialInfo.ClientId,
@@ -234,7 +228,6 @@ func getECSClient(connectionInfo idrv.ConnectionInfo) (*ecs.Client, error) {
 	config.Timeout = time.Duration(60) * time.Second //time.Millisecond
 	config.AutoRetry = true
 	config.MaxRetryTime = 2
-	//sdk.Timeout(1000)
 
 	//escClient, err := ecs.NewClientWithAccessKey(connectionInfo.RegionInfo.Region, credential.AccessKeyId, credential.AccessKeySecret)
 
@@ -271,12 +264,6 @@ func getVPCClient(connectionInfo idrv.ConnectionInfo) (*vpc.Client, error) {
 	*/
 
 	// Create a credential object
-	/* BaseCredential는 deprecated 되었음.
-	credential := &credentials.BaseCredential{
-		AccessKeyId:     connectionInfo.CredentialInfo.ClientId,
-		AccessKeySecret: connectionInfo.CredentialInfo.ClientSecret,
-	}
-	*/
 
 	credential := &credentials.AccessKeyCredential{
 		AccessKeyId:     connectionInfo.CredentialInfo.ClientId,
@@ -287,7 +274,6 @@ func getVPCClient(connectionInfo idrv.ConnectionInfo) (*vpc.Client, error) {
 	config.Timeout = time.Duration(60) * time.Second //time.Millisecond
 	config.AutoRetry = true
 	config.MaxRetryTime = 2
-	//sdk.Timeout(1000)
 
 	//vpcClient, err := vpc.NewClientWithAccessKey(connectionInfo.RegionInfo.Region, credential.AccessKeyId, credential.AccessKeySecret)
 	vpcClient, err := vpc.NewClientWithOptions(connectionInfo.RegionInfo.Region, config, credential)
@@ -313,7 +299,6 @@ func getNLBClient(connectionInfo idrv.ConnectionInfo) (*slb.Client, error) {
 	config.Timeout = time.Duration(60) * time.Second //time.Millisecond
 	config.AutoRetry = true
 	config.MaxRetryTime = 2
-	//sdk.Timeout(1000)
 
 	nlbClient, err := slb.NewClientWithOptions(connectionInfo.RegionInfo.Region, config, credential)
 	if err != nil {
@@ -338,13 +323,11 @@ func getBssClient(connectionInfo idrv.ConnectionInfo) (*bssopenapi.Client, error
 	config.AutoRetry = true
 	config.MaxRetryTime = 2
 
-	//sdk.Timeout(1000)
-
 	// https://api.alibabacloud.com/document/BssOpenApi/2017-12-14/DescribeResourcePackageProduct?spm=api-workbench-intl.api_explorer.0.0.777f813524Q25K
-	// API docs 상 가능 Region 명시되지 않음, 티켓에서도 별도 안내 없음.
-	// 모든 Region 테스트 결과 아래 6개 리전에서 bss API 권한을 가진 상태로 정상 결과 응답
-	// ++ QueryProductList 는 클라이언트에서 Region 정보를 가져오는 것이 아닌, 별도 Input 으로 리전 받음, 따라서 별도 Client 에 리전 셋팅 필요 없음.
-	// ++ 제공되는 Product 는 23.12.18 현재 123개로 모든 리전에서 동일한 응답을 확인
+	// The API docs do not list the available Regions, and the ticket gave no guidance either.
+	// Testing all Regions, the bss API responded normally from the six Regions below, which have bss API permission.
+	// ++ QueryProductList takes the Region as a separate input instead of from the client, so no Region needs to be set on the client.
+	// ++ The product list was identical in every Region.
 	// Tested request Region
 	// us-east-1, us-west-1, eu-west-1, eu-central-1, ap-south-1, me-east-1,
 

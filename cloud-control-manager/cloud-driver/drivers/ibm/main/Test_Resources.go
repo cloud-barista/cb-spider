@@ -512,7 +512,6 @@ Loop:
 				} else {
 					spew.Dump(security)
 				}
-				//securityGroupId = security.IId
 				fmt.Println("Finish CreateSecurity()")
 			case 4:
 				fmt.Println("Start DeleteSecurity() ...")
@@ -769,9 +768,6 @@ func testVPCHandler(config Config) {
 		},
 		IPv4_CIDR: addSubnet.IPv4CIDR,
 	}
-	//deleteVpcid := irs.IID{
-	//	NameId: "bcr02a.tok02.774",
-	//}
 Loop:
 
 	for {

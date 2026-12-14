@@ -278,8 +278,6 @@ func (vpcHandler *KTVpcVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs.II
 
 func (vpcHandler *KTVpcVPCHandler) mappingVpcInfo(nvpc *networks.VPC) (*irs.VPCInfo, error) {
 	cblogger.Info("KT Cloud VPC driver: called mappingVpcInfo()!!")
-	// cblogger.Info("\n### KTCloud VPC")
-	// spew.Dump(nvpc)
 
 	if strings.EqualFold(nvpc.VpcID, "") {
 		newErr := fmt.Errorf("Invalid VPC Info!!")
@@ -308,11 +306,8 @@ func (vpcHandler *KTVpcVPCHandler) mappingVpcInfo(nvpc *networks.VPC) (*irs.VPCI
 	// Get Subnet info list
 	var subnetInfoList []irs.SubnetInfo
 	for _, subnet := range subnets {
-		// if !strings.EqualFold(subnet.RefName, "Private") && !strings.EqualFold(subnet.RefName, "DMZ") && !strings.EqualFold(subnet.RefName, "external") {
-		// $$$ When apply filtering
 		subnetInfo := vpcHandler.mappingSubnetInfo(*subnet)
 		subnetInfoList = append(subnetInfoList, *subnetInfo)
-		// }
 	}
 	vpcInfo.SubnetInfoList = subnetInfoList
 	return &vpcInfo, nil
@@ -379,9 +374,6 @@ func (vpcHandler *KTVpcVPCHandler) createSubnet(subnetReqInfo *irs.SubnetInfo) (
 		IsCustom: true,                     // Required
 		Detail:   detailTierInfo,
 	}
-	// cblogger.Info("\n### Subnet createOpts : ")
-	// spew.Dump(createOpts)
-	// cblogger.Info("\n")
 
 	start := call.Start()
 	result, err := subnets.Create(vpcHandler.NetworkClient, createOpts).ExtractCreate()

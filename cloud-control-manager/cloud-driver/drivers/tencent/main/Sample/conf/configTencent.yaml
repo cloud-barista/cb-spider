@@ -11,7 +11,7 @@ tencent:
   #zone: ap-guangzhou-3
   #zone: ap-guangzhou-4
   #zone: ap-guangzhou-6
-  ###(Caution!!) ap-guangzhou-5 zone은 없음.
+  ###(Caution!!) there is no ap-guangzhou-5 zone, it does not exist.
 
   ### East China (Shanghai)
   #region: ap-shanghai

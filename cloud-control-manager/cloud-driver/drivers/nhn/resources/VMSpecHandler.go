@@ -78,7 +78,6 @@ func (vmSpecHandler *NhnCloudVMSpecHandler) GetVMSpec(specName string) (irs.VMSp
 		return irs.VMSpecInfo{}, rtnErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(flavor)
 
 	vmSpecInfo := vmSpecHandler.mappingVMSpecInfo(*flavor)
 	return *vmSpecInfo, nil

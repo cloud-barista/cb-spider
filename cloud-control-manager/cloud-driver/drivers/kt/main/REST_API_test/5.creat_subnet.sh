@@ -22,4 +22,4 @@ curl -v -s -X POST $OS_NETWORK_API/Network --header "X-Auth-Token: $OS_TOKEN" 'C
 }' ; echo 
 echo -e "\n"
 
-# String 입력시 양쪽에 [] 기호는 없이 입력해야함.
+# When entering a String, do not wrap it in [] brackets.

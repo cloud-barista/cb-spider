@@ -27,16 +27,16 @@ func init() {
 	cblog.SetLevel("debug")
 }
 
-// Region : 사용할 리전명 (ex) ap-northeast-2
-// ImageID : VM 생성에 사용할 AMI ID (ex) ami-047f7b46bd6dd5d84
-// BaseName : 다중 VM 생성 시 사용할 Prefix이름 ("BaseName" + "_" + "숫자" 형식으로 VM을 생성 함.) (ex) mcloud-barista
-// VmID : 라이프 사이트클을 테스트할 EC2 인스턴스ID
-// InstanceType : VM 생성시 사용할 인스턴스 타입 (ex) t2.micro
-// KeyName : VM 생성시 사용할 키페어 이름 (ex) mcloud-barista-keypair
+// Region : region name to use (ex) ap-northeast-2
+// ImageID : AMI ID used for VM creation (ex) ami-047f7b46bd6dd5d84
+// BaseName : prefix for multi-VM creation; VMs are named "BaseName" + "_" + number (ex) mcloud-barista
+// VmID : EC2 instance ID used for lifecycle tests
+// InstanceType : instance type used for VM creation (ex) t2.micro
+// KeyName : key pair name used for VM creation (ex) mcloud-barista-keypair
 // MinCount :
 // MaxCount :
-// SubnetId : VM이 생성될 VPC의 SubnetId (ex) subnet-cf9ccf83
-// SecurityGroupID : 생성할 VM에 적용할 보안그룹 ID (ex) sg-0df1c209ea1915e4b
+// SubnetId : SubnetId of the VPC where the VM is created (ex) subnet-cf9ccf83
+// SecurityGroupID : security group ID applied to the VM (ex) sg-0df1c209ea1915e4b
 type Config struct {
 	Ali struct {
 		AliAccessKeyID     string `yaml:"ali_access_key_id"`
@@ -60,8 +60,8 @@ type Config struct {
 	} `yaml:"ali"`
 }
 
-// 환경 설정 파일 읽기
-// 환경변수 CBSPIDER_PATH 설정 후 해당 폴더 하위에 /config/config.yaml 파일 생성해야 함.
+// Read the configuration file
+// Set the environment variable CBSPIDER_PATH and create /config/config.yaml under that folder.
 func ReadConfigFile() Config {
 	// Set Environment Value of Project Root Path
 	rootPath := os.Getenv("CBSPIDER_PATH")
@@ -85,13 +85,11 @@ func ReadConfigFile() Config {
 
 	cblogger.Info("Loaded ConfigFile...")
 	cblogger.Infof("AliAccessKeyID : [%s]", config.Ali.AliAccessKeyID)
-	//spew.Dump(config)
-	//cblogger.Info(config)
 	return config
 }
 
-// handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-// (예) ImageHandler.go -> "Image"
+// handlerType : the file name in the resources folder, xxxHandler.go, up to "Handler"
+// (e.g.) ImageHandler.go -> "Image"
 func GetResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(alidrv.AlibabaDriver)
@@ -119,18 +117,12 @@ func GetResourceHandler(handlerType string) (interface{}, error) {
 	switch handlerType {
 	case "Image":
 		resourceHandler, err = cloudConnection.CreateImageHandler()
-	//case "Publicip":
-	//resourceHandler, err = cloudConnection.CreatePublicIPHandler()
 	case "Security":
 		resourceHandler, err = cloudConnection.CreateSecurityHandler()
-		//	case "VNetwork":
-		//resourceHandler, err = cloudConnection.CreateVNetworkHandler()
 	case "KeyPair":
 		resourceHandler, err = cloudConnection.CreateKeyPairHandler()
 	case "VPC":
 		resourceHandler, err = cloudConnection.CreateVPCHandler()
-	//case "VNic":
-	//resourceHandler, err = cloudConnection.CreateVNicHandler()
 	case "VMSpec":
 		resourceHandler, err = cloudConnection.CreateVMSpecHandler()
 	case "VM":

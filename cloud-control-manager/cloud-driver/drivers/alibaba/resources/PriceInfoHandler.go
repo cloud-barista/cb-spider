@@ -413,7 +413,7 @@ func (priceInfoHandler *AlibabaPriceInfoHandler) GetPriceInfo(productFamily stri
 						break
 					}
 
-					// InvalidSystemDiskCategory.ValueNotSupported는 정상적인 상황이므로 info 로그로 처리
+					// InvalidSystemDiskCategory.ValueNotSupported is expected, so it is logged at info level
 					if strings.Contains(errMsg, "ErrorCode: InvalidSystemDiskCategory.ValueNotSupported") {
 						cblogger.Infof("Instance type %s does not support available disk categories in region %s, skipping", instanceType, regionName)
 					} else {

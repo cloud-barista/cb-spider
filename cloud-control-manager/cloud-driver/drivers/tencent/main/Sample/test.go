@@ -30,24 +30,6 @@ func parsePort() {
 		fmt.Printf("FromPort: %s / ToPort: %s", fromPort, toPort)
 	}
 
-	/*
-		if strings.EqualFold(*curPolicy.Port, "all") {
-			fromPort = "ALL"
-			toPort = ""
-		} else if strings.Contains(*curPolicy.Port, ",") {
-			cblogger.Error("Port 정보에 콤머가 섞여있음 - [" + *curPolicy.Port + "]")
-			//콤머 기반에서 다시 "-"도 처리해줘야 함.
-			return nil, errors.New("NotSupport Rules: The port policy with a comma is not implemented on the mcb tencent spider driver-port[" + *curPolicy.Port + "]")
-		} else {
-			portArr := strings.Split(*curPolicy.Port, "-")
-			fromPort = portArr[0]
-			if len(portArr) > 1 {
-				toPort = portArr[len(portArr)-1]
-			} else {
-				toPort = ""
-			}
-		}
-	*/
 }
 
 func main() {

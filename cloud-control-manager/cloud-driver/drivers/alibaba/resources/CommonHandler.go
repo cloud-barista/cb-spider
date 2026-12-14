@@ -23,11 +23,11 @@ import (
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 )
 
-//// Alibaba API 1:1로 대응
+// Thin wrappers mapping 1:1 to the Alibaba API
 
 /*
 *
-디스크 목록 조회
+List disks
 */
 func DescribeDisks(client *ecs.Client, regionInfo idrv.RegionInfo, instanceIID irs.IID, diskIIDs []irs.IID) ([]ecs.Disk, error) {
 	regionID := regionInfo.Region
@@ -77,7 +77,6 @@ func DescribeDisks(client *ecs.Client, regionInfo idrv.RegionInfo, instanceIID i
 	for {
 		result, err := client.DescribeDisks(request)
 		callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-		//cblogger.Debug(result) //출력 정보가 너무 많아서 생략
 		if err != nil {
 			callLogInfo.ErrorMSG = err.Error()
 			callogger.Error(call.String(callLogInfo))
@@ -108,7 +107,7 @@ func DescribeDisks(client *ecs.Client, regionInfo idrv.RegionInfo, instanceIID i
 
 /*
 *
-DiskID로 1개 Disk의 정보 조회
+Get a disk by DiskID
 */
 func DescribeDiskByDiskId(client *ecs.Client, regionInfo idrv.RegionInfo, diskIID irs.IID) (ecs.Disk, error) {
 
@@ -133,7 +132,7 @@ func DescribeDiskByDiskId(client *ecs.Client, regionInfo idrv.RegionInfo, diskII
 
 /*
 *
-디스크 목록 조회
+List disk IDs
 */
 func DescribeDisksIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo) ([]*irs.IID, error) {
 	regionID := regionInfo.Region
@@ -149,7 +148,6 @@ func DescribeDisksIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo) ([]*irs
 	var iidList []*irs.IID
 	for {
 		result, err := client.DescribeDisks(request)
-		//cblogger.Debug(result) //출력 정보가 너무 많아서 생략
 		if err != nil {
 			cblogger.Errorf("Unable to get Disks, %v", err)
 			return iidList, err
@@ -176,38 +174,31 @@ func DescribeDisksIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo) ([]*irs
 
 /*
 *
-InstanceID로 1개 Disk의 정보 조회
+Get a disk by InstanceID
 */
 func DescribeDisksByInstanceId(client *ecs.Client, regionInfo idrv.RegionInfo, instanceIID irs.IID) ([]ecs.Disk, error) {
 
 	diskList, err := DescribeDisks(client, regionInfo, instanceIID, nil)
-	//if err != nil {
-	//	return nil, err
-	//}
-	//
-	//if len(diskList) != 1 {
-	//	return nil, errors.New("search failed")
-	//}
 
 	return diskList, err
 }
 
 /*
 *
-해당 리소스가 사용가능한지 조회
+Check whether the resource is available
 
 	https://help.aliyun.com/document_detail/66186.html?spm=api-workbench.Troubleshoot.0.0.43651e0folUpip#doc-api-Ecs-DescribeAvailableResource
 	https://next.api.alibabacloud.com/api/Ecs/2014-05-26/DescribeAvailableResource?lang=GO&params={}
 
-필수 parameter
+Required parameters
 
 	RegionId
 	DestinationResource : "Zone", "IoOptimized", "InstanceType", "SystemDisk", "DataDisk", "Network", "ddh"
 
-결과 : AvailableZone 값이 들어있음. 배열형태임.
+Result: contains AvailableZone (array).
 
-	비정상 : requestID만 반환. ex) {"RequestId":"7F2E6252-7FF6-31AF-9067-1EECF1B6B3FA"}
-	정상 : requestID 외에 Available
+	Failure: only RequestId is returned. ex) {"RequestId":"7F2E6252-7FF6-31AF-9067-1EECF1B6B3FA"}
+	Success: AvailableZones is returned in addition to RequestId
 		ex) {"RequestId":"7F2E6252-7FF6-31AF-9067-1EECF1B6B3FA","AvailableZones":{"AvailableZone":[{"Status":"Available","StatusCategory":"WithStock","ZoneId":"ap-southeast-1b","AvailableResources":{"AvailableResource":[{"Type":"DataDisk","SupportedResources":{"SupportedResource":[{"Status":"Available","Min":20,"Max":32768,"Value":"cloud_efficiency","Unit":"GiB"}]}}]},"RegionId":"ap-southeast-1"}]}}
 */
 func DescribeAvailableResource(client *ecs.Client, regionId string, zoneId string, resourceType string, destinationResource string, categoryValue string) (ecs.AvailableZonesInDescribeAvailableResource, error) {
@@ -240,14 +231,11 @@ func DescribeAvailableResource(client *ecs.Client, regionId string, zoneId strin
 	case "ddh":
 		request.DedicatedHostId = categoryValue
 	}
-	//request.DataDiskCategory = "cloud"
-	//cblogger.Debug(request)
 	result, err := client.DescribeAvailableResource(request)
 	cblogger.Debug(result)
 	if err != nil {
 		cblogger.Errorf("DescribeAvailableResource %v.", err)
 	}
-	//cblogger.Debug(result)
 
 	metaValue := reflect.ValueOf(result).Elem()
 	fieldAvailableZones := metaValue.FieldByName("AvailableZones")
@@ -261,7 +249,7 @@ func DescribeAvailableResource(client *ecs.Client, regionId string, zoneId strin
 }
 
 /*
-리전별로 AvailableResource 중에서 InstanceType 별로 사용 가능한 SystemDisk 목록 조회
+List available SystemDisks per InstanceType from AvailableResource of a region
 */
 func DescribeAvailableSystemDisksByInstanceType(client *ecs.Client, regionId string, zoneId string, instanceChargeType string, destinationResource string, insTanceType string) (ecs.AvailableZonesInDescribeAvailableResource, error) {
 	request := ecs.CreateDescribeAvailableResourceRequest()
@@ -415,8 +403,7 @@ func checkInstanceTypeAvailability(client *ecs.Client, regionId string, zoneId s
 
 /*
 *
-Instance에 Disk Attach
-한번에 1개씩.
+Attach a disk to an instance, one at a time
 */
 func AttachDisk(client *ecs.Client, regionInfo idrv.RegionInfo, ownerVM irs.IID, diskIID irs.IID) error {
 
@@ -457,9 +444,9 @@ func AttachDisk(client *ecs.Client, regionInfo idrv.RegionInfo, ownerVM irs.IID,
 
 /*
 *
-Instance 목록 조회
+List instances
 
-	iid를 parameter로 주면 해당 iid들만 조회.
+	Only the given iids are listed when iid is passed.
 */
 func DescribeInstances(client *ecs.Client, regionInfo idrv.RegionInfo, vmIIDs []irs.IID) ([]ecs.Instance, error) {
 	request := ecs.CreateDescribeInstancesRequest()
@@ -518,7 +505,7 @@ func DescribeInstances(client *ecs.Client, regionInfo idrv.RegionInfo, vmIIDs []
 
 /*
 *
-인스턴스 1개만 조회
+Get a single instance
 */
 func DescribeInstanceById(client *ecs.Client, regionInfo idrv.RegionInfo, vmIID irs.IID) (ecs.Instance, error) {
 
@@ -537,7 +524,7 @@ func DescribeInstanceById(client *ecs.Client, regionInfo idrv.RegionInfo, vmIID 
 
 /*
 *
-Instance ID 목록 조회
+List instance IDs
 */
 func DescribeInstancesIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo) ([]*irs.IID, error) {
 	var iidList []*irs.IID
@@ -575,16 +562,15 @@ func DescribeInstancesIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo) ([]
 
 /*
 *
-Image 목록 조회
+List images
 
-imageOwnerAlias 종류 : self, system, others, marketplace
-myimage 는 imageOwnerAlias = self 로 isMyImage로 구분
-향후 system, others, marketplace 등이 추가되면 해당 구분자 변경필요.
+imageOwnerAlias values: self, system, others, marketplace
+MyImage is distinguished by imageOwnerAlias = self (isMyImage).
+Update the discriminator when system, others or marketplace are supported.
 */
 func DescribeImages(client *ecs.Client, regionInfo idrv.RegionInfo, imageIIDs []irs.IID, isMyImage bool) ([]ecs.Image, error) {
 	request := ecs.CreateDescribeImagesRequest()
 	request.Scheme = "https"
-	// 필수 Req Name
 	request.RegionId = regionInfo.Region
 
 	var imageIIDList []string
@@ -597,7 +583,7 @@ func DescribeImages(client *ecs.Client, regionInfo idrv.RegionInfo, imageIIDs []
 			request.ImageId = strings.Join(imageIIDList, ",")
 		}
 	}
-	// MyImage 여부
+	// MyImage filter
 	if isMyImage {
 		request.ImageOwnerAlias = "self"
 	}
@@ -630,9 +616,9 @@ func DescribeImagesIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo, isMyIm
 	request.Scheme = "https"
 	request.PageNumber = requests.NewInteger(1)
 	request.PageSize = requests.NewInteger(100)
-	request.RegionId = regionInfo.Region // 필수 Req Name
+	request.RegionId = regionInfo.Region
 
-	// MyImage 여부
+	// MyImage filter
 	if isMyImage {
 		request.ImageOwnerAlias = "self"
 	}
@@ -661,13 +647,12 @@ func DescribeImagesIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo, isMyIm
 		curPage++
 		request.PageNumber = requests.NewInteger(curPage)
 	}
-	//cblogger.Debug(result)
 	return iidList, nil
 }
 
 /*
 *
-ImageID로 1개 Image의 정보 조회
+Get an image by ImageID
 */
 func DescribeImageByImageId(client *ecs.Client, regionInfo idrv.RegionInfo, imageIID irs.IID, isMyImage bool) (ecs.Image, error) {
 
@@ -678,10 +663,6 @@ func DescribeImageByImageId(client *ecs.Client, regionInfo idrv.RegionInfo, imag
 	if err != nil {
 		return ecs.Image{}, err
 	}
-
-	//if len(imageList) != 1 {
-	//	return ecs.Image{}, errors.New("search failed")
-	//}
 
 	if len(imageList) == 0 {
 		return ecs.Image{}, errors.New("no result with request image IID(NameId/SystemId) : " + imageIID.NameId + "/" + imageIID.SystemId)
@@ -724,7 +705,7 @@ func listMyImagesAnyStatus(client *ecs.Client, regionInfo idrv.RegionInfo, image
 
 /*
 *
-ImageName으로 1개 Image의 정보 조회
+Get an image by ImageName
 */
 func DescribeImageByImageName(client *ecs.Client, regionInfo idrv.RegionInfo, imageName string, isMyImage bool) (ecs.Image, error) {
 
@@ -741,10 +722,6 @@ func DescribeImageByImageName(client *ecs.Client, regionInfo idrv.RegionInfo, im
 		return ecs.Image{}, err
 	}
 
-	//if len(imageList) != 1 {
-	//	return ecs.Image{}, errors.New("search failed")
-	//}
-
 	if len(imageList) == 0 {
 		// return ecs.Image{}, errors.New("no result with request image Name: " + imageName)
 	} else if len(imageList) > 1 {
@@ -756,23 +733,19 @@ func DescribeImageByImageName(client *ecs.Client, regionInfo idrv.RegionInfo, im
 
 /*
 *
-이미지의 상태 조회
-조회하고 싶은 상태값을 줘야 정상적으로 조회가 됨.(default = available )
-그래서 request 객체에 status를 set하고 DescribeImage를 직접호출함.
+Get the status of an image.
+DescribeImages returns only images in the given status (default: available),
+so set status on the request and call DescribeImages directly.
 */
 func DescribeImageStatus(client *ecs.Client, regionInfo idrv.RegionInfo, myImageIID irs.IID, aliImageStatus string) (string, error) {
 	request := ecs.CreateDescribeImagesRequest()
 	request.Scheme = "https"
-	// 필수 Req Name
 	request.RegionId = regionInfo.Region
 
 	request.ImageId = myImageIID.SystemId
 
-	//if aliImageStatus != "" {
-	//	request.Status = aliImageStatus
-	//}
 	if aliImageStatus == "" || aliImageStatus == "ALL" {
-		// 없는 상태를 넣으면 InvalidParameter오류가 나므로 Spider에서 정의한 Error 상태는 제외 함.
+		// An unknown status causes an InvalidParameter error, so Spider's Error status is excluded
 		request.Status = ALIBABA_IMAGE_STATE_CREATING + "," + ALIBABA_IMAGE_STATE_WAITING + "," + ALIBABA_IMAGE_STATE_AVAILABLE + "," + ALIBABA_IMAGE_STATE_UNAVAILABLE + "," + ALIBABA_IMAGE_STATE_CREATEFAILED + "," + ALIBABA_IMAGE_STATE_DEPRECATED
 	} else {
 		request.Status = aliImageStatus
@@ -783,17 +756,15 @@ func DescribeImageStatus(client *ecs.Client, regionInfo idrv.RegionInfo, myImage
 		return ALIBABA_IMAGE_STATE_ERROR, err
 	}
 
-	// 받아온 결과가 없으면 에러
-	if len(result.Images.Image) == 0 { // return을 empty string 으로 할까?
+	if len(result.Images.Image) == 0 {
 		return ALIBABA_IMAGE_STATE_ERROR, errors.New("no result")
 	}
-	//cblogger.Debug(result)
 	return result.Images.Image[0].Status, nil
 }
 
 /*
 *
-이미지의 크기 조회
+Get the size of an image
 */
 func DescribeImageSize(client *ecs.Client, regionInfo idrv.RegionInfo, myImageIID irs.IID) (int64, error) {
 	result, err := DescribeImageByImageId(client, regionInfo, myImageIID, false)
@@ -807,11 +778,11 @@ func DescribeImageSize(client *ecs.Client, regionInfo idrv.RegionInfo, myImageII
 
 /*
 *
-상태조회 처리 :
-DescribeImages에서 status값이 필수임. 없는 경우 default available이므로 다른 상태값이 조회되게 하려면
-콤마(,)를 구분자로 여러개 넣을 수 있음.
+Status handling:
+DescribeImages requires status and defaults to available. To list other statuses,
+pass several values separated by commas.
 
-요청시 상태 -> 원하는 상태 또는 실패상태를 Return
+Request status -> returns the wanted status or a failure status
 */
 // Waiting for a MyImage to be created: an image is Available only when the snapshot of the system disk is
 // complete, and that time depends on the region.
@@ -837,7 +808,6 @@ func myImageWaitTimeoutFor(region string) time.Duration {
 }
 
 func WaitForImageStatus(client *ecs.Client, regionInfo idrv.RegionInfo, imageIID irs.IID, requestStatus string) (irs.MyImageStatus, error) {
-	//cblogger.Info("======> MyImage 생성 직후에는 정보 조회가 안되기 때문에 원하는 상태(ex.Available) 될 때까지 대기함.")
 
 	targetStatus := ALIBABA_IMAGE_STATE_AVAILABLE
 	// a creation that failed (CreateFailed) is reported at once instead of waiting until the timeout
@@ -879,58 +849,9 @@ func WaitForImageStatus(client *ecs.Client, regionInfo idrv.RegionInfo, imageIID
 		time.Sleep(myImageWaitInterval)
 	}
 
-	// 현재상태가 Target상태인지(normal) 조회
-	//resultImageState, err := DescribeImageStatus(client, regionInfo, imageIID, targetStatus)
-	//if err != nil {
-	//	// 조회된 상태가 없으면 비정상 상태인지 조회
-	//	failImageState, failerr := DescribeImageStatus(client, regionInfo, imageIID, failStatus)
-	//	if failerr != nil {
-	//		return irs.MyImageStatus("Failed"), failerr
-	//	}
-	//	return irs.MyImageStatus(failImageState), nil
-	//}
-	//return irs.MyImageStatus(resultImageState), nil
-
-	//for {
-	//	aliImageState, err := DescribeImageStatus(client, regionInfo, imageIID, waitStatus)
-	//	if err != nil {
-	//		cblogger.Error(err.Error())
-	//	}
-	//
-	//	//cblogger.Info("===>image Status : ", image.Status)
-	//	//imageStatus := convertImageStateToMyImageStatus(&image.Status)
-	//
-	//	if targetStatus == aliImageState {
-	//		cblogger.Infof("===>Image 상태가 [%s]라서 대기를 중단합니다.", targetStatus)
-	//		break
-	//	}
-	//
-	//	curRetryCnt++
-	//	cblogger.Errorf("Image 상태가 [%s]이 아니라서 1초 대기후 조회합니다. 현재 [%s]", targetStatus, aliImageState)
-	//	time.Sleep(time.Second * 1)
-	//	if curRetryCnt > maxRetryCnt {
-	//		cblogger.Errorf("장시간(%d 초) 대기해도 Image의 Status 값이 [%s]으로 변경되지 않아서 강제로 중단합니다.", maxRetryCnt, targetStatus)
-	//		return irs.MyImageStatus("Failed"), errors.New("장시간 기다렸으나 생성된 Image의 상태가 [" + string(targetStatus) + "]으로 바뀌지 않아서 중단 합니다.")
-	//	}
-	//	//} else {
-	//	//break
-	//	//}
-	//}
-	//
-	//// 정상 status인지 확인
-	//aliImageState, err := DescribeImageStatus(client, regionInfo, imageIID, targetStatus)
-	//if err != nil {
-	//	// 비정상 status인지 확인
-	//	abnormalAliImageState, abnormalAliStatusErr := DescribeImageStatus(client, regionInfo, imageIID, failStatus)
-	//	if abnormalAliStatusErr != nil {
-	//		return irs.MyImageStatus("Failed"), errors.New("장시간 기다렸으나 생성된 Image의 상태가 [" + string(targetStatus) + "]으로 바뀌지 않아서 중단 합니다.")
-	//	}
-	//	return irs.MyImageStatus(abnormalAliImageState), nil
-	//}
-	//return irs.MyImageStatus(aliImageState), nil
 }
 
-// Image의 OS Type을 string으로 반환
+// DescribeImageOsType returns the OS type of an image as a string
 func DescribeImageOsType(client *ecs.Client, regionInfo idrv.RegionInfo, imageIID irs.IID, isMyImage bool) (string, error) {
 
 	result, err := DescribeImageByImageId(client, regionInfo, imageIID, isMyImage)
@@ -943,19 +864,19 @@ func DescribeImageOsType(client *ecs.Client, regionInfo idrv.RegionInfo, imageII
 	return osType, nil
 }
 
-// Image에서 OSTYPE 만 추출
+// Extract only the OS type from an image
 func GetOsType(ecsImage ecs.Image) string {
 	osType := ecsImage.OSType //"OSType": "windows"
 	cblogger.Info("osType = ", osType)
 	return osType
 }
 
-// Image에서 상태만 추출
+// Extract only the status from an image
 func GetImageStatus(ecsImage ecs.Image) string {
 	return ecsImage.Status
 }
 
-// Image에서 SnapShotID 목록 추출
+// Extract the snapshot ID list from an image
 func GetSnapShotIdList(ecsImage ecs.Image) []string {
 	var snapShotIdList []string
 
@@ -967,19 +888,7 @@ func GetSnapShotIdList(ecsImage ecs.Image) []string {
 	return snapShotIdList
 }
 
-// Region status : available, soldOut
-// deprecated : Region에 대한 Status는 따로 관리하지 않음.
-// func GetRegionStatus(status string) irs.ZoneStatus {
-// 	if status == "available" || status == "Available" {
-// 		return irs.ZoneAvailable
-// 	} else if status == "soldOut" || status == "soldout" {
-// 		return irs.ZoneUnavailable
-// 	} else {
-// 		return irs.NotSupported
-// 	}
-// }
-
-// Alibaba에서 Zone에 대한 status는 관리하고 있지 않음
+// GetZoneStatus returns NotSupported because Alibaba does not manage zone status
 func GetZoneStatus(status string) irs.ZoneStatus {
 	return irs.NotSupported
 }
@@ -1008,9 +917,6 @@ func DescribeRegions(client *ecs.Client) (*ecs.DescribeRegionsResponse, error) {
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	// request := ecs.CreateDescribeRegionsRequest()
-	// request.AcceptLanguage = "en-US" // Only Chinese (zh-CN : default), English (en-US), and Japanese (ja) are allowed
-
 	// callogger := call.GetLogger("HISCALL")
 	// callLogInfo := call.CLOUDLOGSCHEMA{
 	// 	CloudOS:      call.ALIBABA,
@@ -1022,15 +928,6 @@ func DescribeRegions(client *ecs.Client) (*ecs.DescribeRegionsResponse, error) {
 	// 	ErrorMSG:     "",
 	// }
 
-	// callLogStart := call.Start()
-	// result, err := client.DescribeRegions(request)
-	// callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	// if err != nil {
-	// 	callLogInfo.ErrorMSG = err.Error()
-	// 	callogger.Error(call.String(callLogInfo))
-	// 	return nil, err
-	// }
-	// callogger.Info(call.String(callLogInfo))
 	return result, nil
 }
 
@@ -1062,15 +959,13 @@ func DescribeZonesByRegion(client *ecs.Client, regionId string) (*ecs.DescribeZo
 	return result, nil
 }
 
-// Alibaba 가용한 모든 서비스 호출
+// QueryProductList lists all available Alibaba services
 func QueryProductList(bssClient *bssopenapi.Client) (*bssopenapi.QueryProductListResponse, error) {
 	request := bssopenapi.CreateQueryProductListRequest()
 	request.Scheme = "https"
-	// request.Language = "en" //
-	// request.Lang = "en"
-	request.QueryTotalCount = requests.Boolean("true") // 전체 서비스 카운트 리턴 옵션
+	request.QueryTotalCount = requests.Boolean("true")
 	request.PageNum = requests.NewInteger(1)
-	request.PageSize = requests.NewInteger(1) // 전체 서비스 카운트를 얻어오기 위해 PageNum과 PageSize를 1로 설정하여 QueryTotalCount 획득
+	request.PageSize = requests.NewInteger(1) // PageSize 1 to get QueryTotalCount cheaply
 
 	responseTotalcount, err := bssClient.QueryProductList(request)
 	if err != nil {
@@ -1078,7 +973,7 @@ func QueryProductList(bssClient *bssopenapi.Client) (*bssopenapi.QueryProductLis
 		return nil, err
 	}
 
-	// QueryTotalCount 설정. 23.12.18 : 123개
+	// Fetch all services using the total count
 	request.PageSize = requests.NewInteger(responseTotalcount.Data.TotalCount)
 	productListresponse, err := bssClient.QueryProductList(request)
 	if err != nil {
@@ -1101,10 +996,7 @@ func AddEcsTags(client *ecs.Client, regionInfo idrv.RegionInfo, resType irs.RSTy
 	cblogger.Info("Start Add EcsTag : ", tag)
 	hiscallInfo := GetCallLogScheme(regionInfo, call.TAG, resIID.NameId, apiName)
 
-	// 생성된 Tag 정보 획득 후, Tag 정보 리턴
-	//tagInfo := irs.TagInfo{}
-
-	// 지원하는 resource Type인지 확인
+	// Check that the resource type is supported
 	alibabaResourceType, err := GetAlibabaResourceType(resType)
 	if err != nil {
 		return nil, err
@@ -1127,7 +1019,7 @@ func AddEcsTags(client *ecs.Client, regionInfo idrv.RegionInfo, resType irs.RSTy
 	}
 	cblogger.Debug(response.GetHttpContentString())
 
-	expectStatus := true // 예상되는 상태 : 있어야 하므로 true
+	expectStatus := true // expected: the tag must exist
 	result, err := WaitForEcsTagExist(client, regionInfo, resType, resIID, tag.Key, expectStatus)
 	if err != nil {
 		return nil, err
@@ -1140,21 +1032,20 @@ func AddEcsTags(client *ecs.Client, regionInfo idrv.RegionInfo, resType irs.RSTy
 	return response, nil
 }
 
-// 해당 ECS Resource에 특정 tag가 있는지 조회 :
+// WaitForEcsTagExist waits until the tag existence matches expectStatus
 func WaitForEcsTagExist(client *ecs.Client, regionInfo idrv.RegionInfo, resType irs.RSType, resIID irs.IID, tag string, expectStatus bool) (bool, error) {
 
-	//waitStatus := false
 	curRetryCnt := 0
-	maxRetryCnt := 10 // 최대 10초 기다림
+	maxRetryCnt := 10 // wait up to 10 seconds
 	for {
 
-		// 해당 resource의 tag를 가져온다.
+		// Get the tags of the resource
 		response, err := DescribeDescribeEcsTags(client, regionInfo, resType, resIID, "") //tag.Key
 		if err != nil {
 			return false, err
 		}
 
-		// tag들 추출
+		// Extract the tags
 		resTags := ecs.DescribeTagsResponse{}
 		tagResponseStr := response.GetHttpContentString()
 		err = json.Unmarshal([]byte(tagResponseStr), &resTags)
@@ -1166,7 +1057,6 @@ func WaitForEcsTagExist(client *ecs.Client, regionInfo idrv.RegionInfo, resType 
 		// extract Tag
 		existTag := false
 		for _, aliTag := range resTags.Tags.Tag {
-			//cblogger.Info(aliTag)
 			cblogger.Info(aliTag.TagKey + ":" + tag)
 			if aliTag.TagKey == tag {
 				existTag = true
@@ -1174,8 +1064,8 @@ func WaitForEcsTagExist(client *ecs.Client, regionInfo idrv.RegionInfo, resType 
 			}
 		}
 
-		// expectStatus : 예상되는 상태.
-		if expectStatus == existTag { // tag가 존재할 때까지 반복
+		// expectStatus: expected existence
+		if expectStatus == existTag { // repeat until the tag exists
 			return true, nil
 		}
 
@@ -1232,7 +1122,7 @@ func DescribeDescribeEcsTags(client *ecs.Client, regionInfo idrv.RegionInfo, res
 	queryParams["ResourceType"] = alibabaResourceType //string(resType)
 	queryParams["ResourceId"] = resIID.SystemId
 	if key != "" {
-		queryParams["Tag.1.Key"] = key // 한번에 1개씩만 가져온다.
+		queryParams["Tag.1.Key"] = key // fetch one tag at a time
 	}
 	request.QueryParams = queryParams
 	callLogStart := call.Start()
@@ -1290,7 +1180,7 @@ func DescribeDescribeNlbTags(client *slb.Client, regionInfo idrv.RegionInfo, res
 	queryParams["ResourceType"] = alibabaResourceType //string(resType)
 	queryParams["ResourceId"] = resIID.SystemId
 	if key != "" {
-		queryParams["Tag.1.Key"] = key // 한번에 1개씩만 가져온다.
+		queryParams["Tag.1.Key"] = key // fetch one tag at a time
 	}
 	request.QueryParams = queryParams
 	callLogStart := call.Start()
@@ -1315,10 +1205,7 @@ func AddVpcTags(client *vpc.Client, regionInfo idrv.RegionInfo, resType irs.RSTy
 	cblogger.Info("Start Add EcsTag : ", tag)
 	hiscallInfo := GetCallLogScheme(regionInfo, call.TAG, resIID.NameId, apiName)
 
-	// 생성된 Tag 정보 획득 후, Tag 정보 리턴
-	//tagInfo := irs.TagInfo{}
-
-	// 지원하는 resource Type인지 확인
+	// Check that the resource type is supported
 	alibabaResourceType, err := GetAlibabaResourceType(resType)
 	if err != nil {
 		return nil, err
@@ -1341,7 +1228,7 @@ func AddVpcTags(client *vpc.Client, regionInfo idrv.RegionInfo, resType irs.RSTy
 	}
 	cblogger.Debug(response.GetHttpContentString())
 
-	expectStatus := true // 예상되는 상태 : 있어야 하므로 true
+	expectStatus := true // expected: the tag must exist
 	result, err := WaitForVpcTagExist(client, regionInfo, resType, resIID, tag.Key, expectStatus)
 	if err != nil {
 		return nil, err
@@ -1354,21 +1241,20 @@ func AddVpcTags(client *vpc.Client, regionInfo idrv.RegionInfo, resType irs.RSTy
 	return response, nil
 }
 
-// 해당 VPC Resource에 특정 tag가 있는지 조회 :
+// WaitForVpcTagExist waits until the tag existence matches expectStatus
 func WaitForVpcTagExist(client *vpc.Client, regionInfo idrv.RegionInfo, resType irs.RSType, resIID irs.IID, tag string, expectStatus bool) (bool, error) {
 
-	//waitStatus := false
 	curRetryCnt := 0
-	maxRetryCnt := 3 // 최대 10초 기다림
+	maxRetryCnt := 3 // wait up to 3 seconds
 	for {
 
-		// 해당 resource의 tag를 가져온다.
+		// Get the tags of the resource
 		response, err := DescribeDescribeVpcTags(client, regionInfo, resType, resIID, "") //tag.Key
 		if err != nil {
 			return false, err
 		}
 
-		// tag들 추출
+		// Extract the tags
 		resTags := ecs.DescribeTagsResponse{}
 		tagResponseStr := response.GetHttpContentString()
 		err = json.Unmarshal([]byte(tagResponseStr), &resTags)
@@ -1380,7 +1266,6 @@ func WaitForVpcTagExist(client *vpc.Client, regionInfo idrv.RegionInfo, resType 
 		// extract Tag
 		existTag := false
 		for _, aliTag := range resTags.Tags.Tag {
-			//cblogger.Info(aliTag)
 			cblogger.Info(aliTag.TagKey + ":" + tag)
 			if aliTag.TagKey == tag {
 				existTag = true
@@ -1388,8 +1273,8 @@ func WaitForVpcTagExist(client *vpc.Client, regionInfo idrv.RegionInfo, resType 
 			}
 		}
 
-		// expectStatus : 예상되는 상태.
-		if expectStatus == existTag { // tag가 존재할 때까지 반복
+		// expectStatus: expected existence
+		if expectStatus == existTag { // repeat until the tag exists
 			return true, nil
 		}
 
@@ -1446,7 +1331,7 @@ func DescribeDescribeVpcTags(client *vpc.Client, regionInfo idrv.RegionInfo, res
 	queryParams["ResourceType"] = alibabaResourceType //string(resType)
 	queryParams["ResourceId"] = resIID.SystemId
 	if key != "" {
-		queryParams["Tag.1.Key"] = key // 한번에 1개씩만 가져온다.
+		queryParams["Tag.1.Key"] = key // fetch one tag at a time
 	}
 
 	callLogStart := call.Start()
@@ -1465,7 +1350,6 @@ func DescribeDescribeVpcTags(client *vpc.Client, regionInfo idrv.RegionInfo, res
 
 ////////// VPC end /////////
 
-// //// Call 공통 ///////////
 // EcsRequest : Elastic Compute Service(ECS)
 func CallEcsRequest(resType irs.RSType, client *ecs.Client, regionInfo idrv.RegionInfo, apiName string, queryParams map[string]string) (*responses.CommonResponse, error) {
 	regionID := regionInfo.Region
@@ -1538,7 +1422,7 @@ func CallVpcRequest(resType irs.RSType, client *vpc.Client, regionInfo idrv.Regi
 	request.ApiName = apiName
 	request.QueryParams["RegionId"] = regionID
 
-	// Tag가 있으면
+	// With tag
 	if queryParams != nil {
 		request.QueryParams = queryParams
 	}
@@ -1582,7 +1466,7 @@ func CallNlbRequest(resType irs.RSType, client *slb.Client, regionInfo idrv.Regi
 	request.ApiName = apiName
 	request.QueryParams["RegionId"] = regionID
 
-	// Tag가 있으면
+	// With tag
 	if queryParams != nil {
 		request.QueryParams = queryParams
 	}
@@ -1600,9 +1484,7 @@ func CallNlbRequest(resType irs.RSType, client *slb.Client, regionInfo idrv.Regi
 	return response, nil
 }
 
-///// Call 공통 end /////////
-
-// Container service TagList : 원래는 ResourceIds이나 받는 Param이 1개이므로 1개Resource의 Tags
+// aliCsListTag returns the tags of one resource (ResourceIds is accepted, but only one is passed)
 func aliCsListTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RSType, resIID irs.IID) (*cs.ListTagResourcesResponseBodyTagResources, error) {
 	regionID := regionInfo.Region
 
@@ -1611,18 +1493,12 @@ func aliCsListTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.R
 		return nil, err2
 	}
 
-	// reqTag := &cs.Tag{
-	// 	Key: tea.String("tk"),
-	// 	Value: tea.String("tv"),
-	//   }
-
 	listTagResourcesRequest := &cs.ListTagResourcesRequest{
 		RegionId:     tea.String(regionID),
 		ResourceType: tea.String(alibabaResourceType),
 		ResourceIds:  []*string{tea.String(resIID.SystemId)}, // clusterId
 		//Tags:         []*cs.Tag{tag0},
 	}
-	//cblogger.Debug(describeClustersV1Request)
 	listTagResponse, err := csClient.ListTagResources(listTagResourcesRequest)
 	//describeClustersV1Response, err := csClient.ListTagResourcesWithOptions(listTagResourcesRequest, headers, runtime)
 	if err != nil {
@@ -1633,7 +1509,7 @@ func aliCsListTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.R
 	return listTagResponse.Body.TagResources, nil
 }
 
-// Container service Tag : 호출자체는 csListTag와 같으나 tagKey를 filter조건으로 추가
+// aliCsTag is like aliCsListTag, with tagKey added as a filter
 func aliCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RSType, resIID irs.IID, tagKey string) (*cs.ListTagResourcesResponseBodyTagResources, error) {
 	regionID := regionInfo.Region
 
@@ -1641,11 +1517,6 @@ func aliCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RSTyp
 	if err2 != nil {
 		return nil, err2
 	}
-
-	// reqTag := &cs.Tag{
-	// 	Key: tea.String("tk"),
-	// 	Value: tea.String("tv"),
-	//   }
 
 	listTagResourcesRequest := &cs.ListTagResourcesRequest{
 		RegionId:     tea.String(regionID),
@@ -1660,7 +1531,6 @@ func aliCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RSTyp
 		}
 		listTagResourcesRequest.Tags = []*cs.Tag{reqTag}
 	}
-	//cblogger.Debug(describeClustersV1Request)
 	listTagResponse, err := csClient.ListTagResources(listTagResourcesRequest)
 	//describeClustersV1Response, err := csClient.ListTagResourcesWithOptions(listTagResourcesRequest, headers, runtime)
 	if err != nil {
@@ -1671,7 +1541,7 @@ func aliCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RSTyp
 	return listTagResponse.Body.TagResources, nil
 }
 
-// Container service Tag : TagResources를 호출하면 PUT으로 추가 됨
+// aliAddCsTag adds a tag (TagResources adds it with PUT)
 func aliAddCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RSType, resIID irs.IID, tag irs.KeyValue) (string, error) {
 	regionID := regionInfo.Region
 
@@ -1679,11 +1549,6 @@ func aliAddCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RS
 	if err2 != nil {
 		return "", err2
 	}
-
-	// reqTag := &cs.Tag{
-	// 	Key: tea.String("tk"),
-	// 	Value: tea.String("tv"),
-	//   }
 
 	tagResourcesRequest := &cs.TagResourcesRequest{
 		RegionId:     tea.String(regionID),
@@ -1698,7 +1563,6 @@ func aliAddCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs.RS
 	}
 	tagResourcesRequest.Tags = []*cs.Tag{reqTag}
 
-	//cblogger.Debug(describeClustersV1Request)
 	tagResourcesResponse, err := csClient.TagResources(tagResourcesRequest)
 	//describeClustersV1Response, err := csClient.ListTagResourcesWithOptions(listTagResourcesRequest, headers, runtime)
 	if err != nil {
@@ -1717,11 +1581,6 @@ func aliRemoveCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs
 		return false, err2
 	}
 
-	// reqTag := &cs.Tag{
-	// 	Key: tea.String("tk"),
-	// 	Value: tea.String("tv"),
-	//   }
-
 	tagResourcesRequest := &cs.UntagResourcesRequest{
 		RegionId:     tea.String(regionID),
 		ResourceType: tea.String(alibabaResourceType),        // CLUSTER"
@@ -1739,8 +1598,8 @@ func aliRemoveCsTag(csClient *cs.Client, regionInfo idrv.RegionInfo, resType irs
 	return true, nil
 }
 
-// ALibaba tag 검색 for ecs
-// myimage는 aliMyImageTag() 사용
+// aliEcsTagList searches tags for ECS
+// use aliMyImageTag() for MyImage
 func aliEcsTagList(Client *ecs.Client, regionInfo idrv.RegionInfo, alibabaResourceType string, resType irs.RSType, keyword string) ([]*irs.TagInfo, error) {
 	hiscallInfo := GetCallLogScheme(regionInfo, call.TAG, keyword, "FindTag()")
 	regionID := regionInfo.Region
@@ -1826,12 +1685,11 @@ func aliEcsTagList(Client *ecs.Client, regionInfo idrv.RegionInfo, alibabaResour
 
 func aliMyImageTagList(Client *ecs.Client, regionInfo idrv.RegionInfo, keyword string) ([]*irs.TagInfo, error) {
 	var tagInfo []*irs.TagInfo
-	// TODO: keyword tag 검색 기능
+	// TODO: keyword tag search
 	res, err := DescribeImages(Client, regionInfo, nil, true)
 
 	cblogger.Info("resresresresres", err)
 	cblogger.Info("resresresresres", res)
-	// spew.Dump(res)
 
 	return tagInfo, nil
 }
@@ -1968,13 +1826,10 @@ func aliClusterTagList(CsClient *cs.Client, regionInfo idrv.RegionInfo, resType 
 		return nil, err
 	}
 	//cblogger.Debug("clusters ", clusters)
-	// 모든 cluster를 돌면서 Tag 찾기
+	// Look for the tag in every cluster
 	for _, cluster := range clusters {
 		cblogger.Debug("inCluster ")
 		for _, aliTag := range cluster.Tags {
-			//cblogger.Debug("aliTag ", aliTag)
-			//cblogger.Debug("keyword ", keyword)
-			//cblogger.Debug("aliTag.Key ", *(aliTag.Key))
 			if *(aliTag.Key) == keyword {
 				var aTagInfo irs.TagInfo
 				aTagInfo.ResIId = irs.IID{SystemId: *cluster.ClusterId}
@@ -1984,8 +1839,6 @@ func aliClusterTagList(CsClient *cs.Client, regionInfo idrv.RegionInfo, resType 
 				tagList = append(tagList, irs.KeyValue{Key: "TagKey", Value: *aliTag.Key})
 				tagList = append(tagList, irs.KeyValue{Key: "TagValue", Value: *aliTag.Value})
 				aTagInfo.TagList = tagList
-				//cblogger.Debug("append Tag ", &tagInfo)
-				// tagInfo = &aTagInfo
 			}
 		}
 	}
@@ -2014,8 +1867,6 @@ func GetSubnet(VpcClient *vpc.Client, reqSubnetId string, zone string) (irs.Subn
 
 	result, err := VpcClient.DescribeVSwitches(request)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	//cblogger.Debug(result)
-	//cblogger.Info(result)
 	if err != nil {
 		callLogInfo.ErrorMSG = err.Error()
 		callogger.Info(call.String(callLogInfo))
@@ -2043,11 +1894,9 @@ func aliAddSlbTag(Client *slb.Client, regionInfo idrv.RegionInfo, resType irs.RS
 	cblogger.Info("Start Add NlbTag : ", tag)
 	hiscallInfo := GetCallLogScheme(regionInfo, call.TAG, resIID.NameId, apiName)
 
-	// 생성된 Tag 정보 획득 후, Tag 정보 리턴
-	//tagInfo := irs.TagInfo{}
 	tagJson := fmt.Sprintf(`[{"TagKey":"%s","TagValue":"%s"}]`, tag.Key, tag.Value)
 
-	// 지원하는 resource Type인지 확인
+	// Check that the resource type is supported
 	alibabaResourceType, err := GetAlibabaResourceType(resType)
 	if err != nil {
 		return nil, err
@@ -2069,7 +1918,7 @@ func aliAddSlbTag(Client *slb.Client, regionInfo idrv.RegionInfo, resType irs.RS
 	}
 	cblogger.Debug(response.GetHttpContentString())
 
-	expectStatus := true // 예상되는 상태 : 있어야 하므로 true
+	expectStatus := true // expected: the tag must exist
 	result, err := WaitForNlbTagExist(Client, regionInfo, resType, resIID, tag.Key, expectStatus)
 	if err != nil {
 		return nil, err
@@ -2082,21 +1931,20 @@ func aliAddSlbTag(Client *slb.Client, regionInfo idrv.RegionInfo, resType irs.RS
 	return response, nil
 }
 
-// 해당 NLB Resource에 특정 tag가 있는지 조회 :
+// WaitForNlbTagExist waits until the tag existence matches expectStatus
 func WaitForNlbTagExist(client *slb.Client, regionInfo idrv.RegionInfo, resType irs.RSType, resIID irs.IID, tag string, expectStatus bool) (bool, error) {
 
-	//waitStatus := false
 	curRetryCnt := 0
-	maxRetryCnt := 15 // 최대 10초 기다림
+	maxRetryCnt := 15 // wait up to 15 seconds
 	for {
 
-		// 해당 resource의 tag를 가져온다.
+		// Get the tags of the resource
 		response, err := DescribeDescribeNlbTags(client, regionInfo, resType, resIID, "") //tag.Key
 		if err != nil {
 			return false, err
 		}
 
-		// tag들 추출
+		// Extract the tags
 		resTags := slb.DescribeTagsResponse{}
 		tagResponseStr := response.GetHttpContentString()
 		err = json.Unmarshal([]byte(tagResponseStr), &resTags)
@@ -2108,7 +1956,6 @@ func WaitForNlbTagExist(client *slb.Client, regionInfo idrv.RegionInfo, resType 
 		// extract Tag
 		existTag := false
 		for _, aliTag := range resTags.TagSets.TagSet {
-			//cblogger.Info(aliTag)
 			cblogger.Info(aliTag.TagKey + ":" + tag)
 			if aliTag.TagKey == tag {
 				existTag = true
@@ -2116,8 +1963,8 @@ func WaitForNlbTagExist(client *slb.Client, regionInfo idrv.RegionInfo, resType 
 			}
 		}
 
-		// expectStatus : 예상되는 상태.
-		if expectStatus == existTag { // tag가 존재할 때까지 반복
+		// expectStatus: expected existence
+		if expectStatus == existTag { // repeat until the tag exists
 			return true, nil
 		}
 

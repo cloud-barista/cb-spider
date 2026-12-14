@@ -81,7 +81,6 @@ func handleVMSpec() {
 					fmt.Println("\n==================================================================================================================")
 					cblogger.Debug("VMSpec list 조회 성공!!")
 					spew.Dump(result)
-					//cblogger.Debug(result)
 					cblogger.Infof("전체 VMSpec list 개수 : [%d]", len(result))
 				}
 
@@ -98,7 +97,6 @@ func handleVMSpec() {
 					cblogger.Debugf("VMSpec[%s] 정보 조회 성공!!", reqVMSpec)
 					spew.Dump(result)
 					cblogger.Debug(result)
-					//cblogger.Infof(result)
 				}
 
 				fmt.Println("\nGetVMSpec() Test Finished")
@@ -113,10 +111,6 @@ func handleVMSpec() {
 					cblogger.Debug("VMSpec Org list 조회 성공")
 					spew.Dump(result)
 					cblogger.Debug(result)
-					//spew.Dump(result)
-					//fmt.Println(result)
-					//fmt.Println("=========================")
-					//fmt.Println(result)
 					cblogger.Infof("전체 목록 개수 : [%d]", len(result))
 				}
 
@@ -132,7 +126,6 @@ func handleVMSpec() {
 					cblogger.Debugf("VMSpec[%s] Org 정보 조회 성공", reqVMSpec)
 					spew.Dump(result)
 					cblogger.Debug(result)
-					//fmt.Println(result)
 				}
 
 				fmt.Println("\nGetOrgVMSpec() Test Finished")
@@ -151,14 +144,13 @@ func main() {
 	handleVMSpec()
 }
 
-//handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-//(예) ImageHandler.go -> "Image"
+// handlerType : the part of the file name before "Handler" in resources/xxxHandler.go
+// (e.g.) ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ktvpcdrv.KTCloudVpcDriver)
 
 	config := readConfigFile()
-	// spew.Dump(config)
 
 	connectionInfo := idrv.ConnectionInfo{
 		CredentialInfo: idrv.CredentialInfo{
@@ -203,16 +195,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	return resourceHandler, nil
 }
 
-// Region : 사용할 리전명 (ex) ap-northeast-2
-// ImageID : VM 생성에 사용할 AMI ID (ex) ami-047f7b46bd6dd5d84
-// BaseName : 다중 VM 생성 시 사용할 Prefix이름 ("BaseName" + "_" + "숫자" 형식으로 VM을 생성 함.) (ex) mcloud-barista
-// VmID : 라이프 사이트클을 테스트할 EC2 인스턴스ID
-// InstanceType : VM 생성시 사용할 인스턴스 타입 (ex) t2.micro
-// KeyName : VM 생성시 사용할 키페어 이름 (ex) mcloud-barista-keypair
-// MinCount :
-// MaxCount :
-// SubnetId : VM이 생성될 VPC의 SubnetId (ex) subnet-cf9ccf83
-// SecurityGroupID : 생성할 VM에 적용할 보안그룹 ID (ex) sg-0df1c209ea1915e4b
 type Config struct {
 	KT struct {
 		IdentityEndpoint string `yaml:"identity_endpoint"`

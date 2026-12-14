@@ -1,6 +1,5 @@
 package resources
 
-//20211104 개선안 I에 의해 Region 파라메터 사용 로직 제거 - AWS는 Region이 아닌 Zone 기반으로 검색되며 Region은 로그용으로만 사용하고 있어서 세션 정보로 대체함.
 import (
 	"context"
 	"errors"
@@ -74,16 +73,6 @@ func (vmSpecHandler *AwsVmSpecHandler) describeInstanceTypes(instanceTypes []str
 
 func ExtractGpuInfo(gpuDeviceInfo typesv2.GpuDeviceInfo) irs.GpuInfo {
 	cblogger.Debug(gpuDeviceInfo)
-	//cblogger.Info("================")
-	//cblogger.Debug(gpuDeviceInfo)
-
-	// gpuInfo := irs.GpuInfo{
-	// 	Count: strconv.FormatInt(*gpuDeviceInfo.Count, 10),
-	// 	Mfr:   strings.ToUpper(*gpuDeviceInfo.Manufacturer),
-	// 	Model: strings.ToUpper(*gpuDeviceInfo.Name),
-	// 	Mem:   strconv.FormatInt(*gpuDeviceInfo.MemoryInfo.SizeInMiB, 10),
-	// }
-
 	// GPU Struct
 	gpuInfo := irs.GpuInfo{}
 
@@ -128,14 +117,14 @@ func ExtractGpuInfo(gpuDeviceInfo typesv2.GpuDeviceInfo) irs.GpuInfo {
 	return gpuInfo
 }
 
-// 인스턴스 스펙 정보를 추출함
+// ExtractVMSpecInfo converts an EC2 instance type into a VMSpecInfo.
 func ExtractVMSpecInfo(Region string, instanceTypeInfo typesv2.InstanceTypeInfo) irs.VMSpecInfo {
 	cblogger.Debugf("ExtractVMSpecInfo : Region:[%s] / SpecName:[%s]", Region, instanceTypeInfo.InstanceType)
 
 	vCpuInfo := irs.VCpuInfo{}
 	gpuInfoList := []irs.GpuInfo{}
 
-	//리전 정보는 없기 때문에 조회한 리전 정보를 전달 받아서 처리함.
+	// the instance type has no region, so the caller's region is used
 	vmSpecInfo := irs.VMSpecInfo{
 		Region: Region,
 	}
@@ -158,7 +147,7 @@ func ExtractVMSpecInfo(Region string, instanceTypeInfo typesv2.InstanceTypeInfo)
 	}
 	vmSpecInfo.VCpu = vCpuInfo
 
-	//GPU 정보가 있는 인스터스는 GPU 처리
+	// GPU instances carry additional GPU info
 	if instanceTypeInfo.GpuInfo != nil {
 		for _, curGpu := range instanceTypeInfo.GpuInfo.Gpus {
 			cblogger.Debugf("[%s] Gpu Retrieve Specification Information", aws.StringValue(curGpu.Name))
@@ -258,7 +247,7 @@ func newAcceleratorInfo(accType irs.AcceleratorType, mfr, model *string, count, 
 	return accInfo
 }
 
-// 해당 Zone의 스펙 ID 목록을 조회함.
+// ListVMSpecAZ lists the instance type IDs offered in the given zone.
 func (vmSpecHandler *AwsVmSpecHandler) ListVMSpecAZ(ZoneName string) (map[string]string, error) {
 	cblogger.Infof("Start ListVMSpecAZ(ZoneName:[%s])", ZoneName)
 	if ZoneName == "" {
@@ -271,7 +260,6 @@ func (vmSpecHandler *AwsVmSpecHandler) ListVMSpecAZ(ZoneName string) (map[string
 
 	//https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypeOfferings.html
 	input := &ec2.DescribeInstanceTypeOfferingsInput{
-		//[]*string
 		LocationType: aws.String("availability-zone"),
 		Filters: []*ec2.Filter{
 			{
@@ -300,13 +288,10 @@ func (vmSpecHandler *AwsVmSpecHandler) ListVMSpecAZ(ZoneName string) (map[string
 	err := vmSpecHandler.Client.DescribeInstanceTypeOfferingsPages(input,
 		func(page *ec2.DescribeInstanceTypeOfferingsOutput, lastPage bool) bool {
 			pageNum++
-			//fmt.Println(page)
 			cblogger.Infof("PageNum : [%d] / Count : [%d] / lastPage : [%v]", pageNum, len(page.InstanceTypeOfferings), lastPage)
-			//totCnt = totCnt + len(page.InstanceTypeOfferings)
 
 			for _, specInfo := range page.InstanceTypeOfferings {
 				totCnt++
-				//cblogger.Infof("===> [%s]", *specInfo.InstanceType)
 				mapVmSpecIds[*specInfo.InstanceType] = ""
 			}
 			return !lastPage
@@ -322,7 +307,6 @@ func (vmSpecHandler *AwsVmSpecHandler) ListVMSpecAZ(ZoneName string) (map[string
 	callogger.Info(call.String(callLogInfo))
 
 	cblogger.Infof("===> Total Check AZ Spec Count : [%d]", totCnt)
-	//cblogger.Debug(mapVmSpecIds)
 
 	return mapVmSpecIds, nil
 }
@@ -415,7 +399,7 @@ func (vmSpecHandler *AwsVmSpecHandler) GetVMSpec(Name string) (irs.VMSpecInfo, e
 	return ExtractVMSpecInfo(vmSpecHandler.Region.Region, instanceTypes[0]), nil
 }
 
-// AWS의 정보 그대로를 가공 없이 JSON으로 리턴 함.
+// ListOrgVMSpec returns the raw AWS response as JSON.
 func (vmSpecHandler *AwsVmSpecHandler) ListOrgVMSpec() (string, error) {
 	cblogger.Infof("Start ListOrgVMSpec(Region:[%s])", vmSpecHandler.Region.Region)
 
@@ -473,13 +457,11 @@ func (vmSpecHandler *AwsVmSpecHandler) ListOrgVMSpec() (string, error) {
 	return jsonString, errJson
 }
 
-// AWS의 정보 그대로를 가공 없이 JSON으로 리턴 함.
+// ListOrgVMSpecOld returns the raw AWS response as JSON (v1 SDK).
 func (vmSpecHandler *AwsVmSpecHandler) ListOrgVMSpecOld() (string, error) {
 	cblogger.Infof("Start ListOrgVMSpec(Region:[%s])", vmSpecHandler.Region.Region)
 
-	input := &ec2.DescribeInstanceTypesInput{
-		//MaxResults: aws.Int64(5),
-	}
+	input := &ec2.DescribeInstanceTypesInput{}
 
 	req, resp := vmSpecHandler.Client.DescribeInstanceTypesRequest(input)
 	err := req.Send()
@@ -488,10 +470,6 @@ func (vmSpecHandler *AwsVmSpecHandler) ListOrgVMSpecOld() (string, error) {
 		return "", err
 	}
 
-	//cblogger.Info(resp)
-	//fmt.Println(resp)
-
-	//00, errJson := ConvertJsonString(resp.InstanceTypes[0])
 	jsonString, errJson := ConvertJsonString(resp)
 	if errJson != nil {
 		cblogger.Error(errJson)
@@ -499,7 +477,7 @@ func (vmSpecHandler *AwsVmSpecHandler) ListOrgVMSpecOld() (string, error) {
 	return jsonString, errJson
 }
 
-// AWS의 정보 그대로를 가공 없이 JSON으로 리턴 함.
+// GetOrgVMSpec returns the raw AWS response as JSON.
 func (vmSpecHandler *AwsVmSpecHandler) GetOrgVMSpec(Name string) (string, error) {
 	cblogger.Infof("Start GetOrgVMSpec(Region:[%s], Name:[%s])", vmSpecHandler.Region.Region, Name)
 

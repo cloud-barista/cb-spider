@@ -432,21 +432,6 @@ func (filesystemHandler *NcpVpcFileSystemHandler) RemoveAccessSubnet(fsIID irs.I
 func (filesystemHandler *NcpVpcFileSystemHandler) ListAccessSubnet(fsIID irs.IID) ([]irs.IID, error) {
 	cblogger.Info("NCP VPC Driver: called ListAccessSubnet()")
 
-	// var subnetList []irs.IID
-	// if share.ShareNetworkID != "" {
-	// 	shareNetwork, err := sharenetworks.Get(filesystemHandler.SharedFileSystemClient, share.ShareNetworkID).Extract()
-	// 	if err == nil && shareNetwork.NeutronSubnetID != "" {
-	// 		subnet, err := filesystemHandler.findSubnetByID(shareNetwork.NeutronSubnetID)
-	// 		if err == nil {
-	// 			subnetIID := irs.IID{
-	// 				NameId:   subnet.Name,
-	// 				SystemId: subnet.ID,
-	// 			}
-	// 			subnetList = append(subnetList, subnetIID)
-	// 		}
-	// 	}
-	// }
-
 	// return subnetList, nil
 
 	return nil, nil

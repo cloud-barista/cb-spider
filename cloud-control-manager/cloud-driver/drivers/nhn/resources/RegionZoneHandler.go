@@ -60,7 +60,6 @@ func (regionZoneHandler *NhnCloudRegionZoneHandler) ListRegionZone() ([]*irs.Reg
 	callLogInfo := getCallLogScheme(regionZoneHandler.RegionInfo.Zone, call.REGIONZONE, "ListRegionZone()", "ListRegionZone()")
 
 	nhnRegionList := getSupportedRegions()
-	// cblogger.Infof("# nhnRegionlist : [%d]", len(nhnRegionList))
 
 	// ### Even though NHN Cloud does not provide Region info., to get the Zonelist of 'All' Region.
 	var regionZoneInfoList []*irs.RegionZoneInfo
@@ -111,7 +110,6 @@ func (regionZoneHandler NhnCloudRegionZoneHandler) GetRegionZone(regionCode stri
 	nhnRegionList := getSupportedRegions()
 	var regionZoneInfo irs.RegionZoneInfo
 	for _, regionInfo := range nhnRegionList {
-		// cblogger.Info("# NCP RegionCode : ", regionInfo.RegionCode)
 
 		if strings.EqualFold(regionCode, regionInfo.RegionCode) {
 			regionZoneInfo = irs.RegionZoneInfo{
@@ -266,8 +264,6 @@ func (regionZoneHandler NhnCloudRegionZoneHandler) getNhnZoneList(regionCode str
 		return nil, rtnErr
 	}
 	LoggingInfo(callLogInfo, callLogStart)
-	// cblogger.Infof("# Count : [%d]", len(nhnZoneList))
-	// spew.Dump(nhnZoneList)
 	return nhnZoneList, nil
 }
 

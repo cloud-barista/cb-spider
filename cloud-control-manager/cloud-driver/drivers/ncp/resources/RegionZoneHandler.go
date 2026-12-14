@@ -57,9 +57,6 @@ func (regionZoneHandler *NcpRegionZoneHandler) ListRegionZone() ([]*irs.RegionZo
 				Name: 			*region.RegionCode,
 				DisplayName: 	*region.RegionName,
 				CSPDisplayName:	*region.RegionName,
-				// KeyValueList: []irs.KeyValue{
-				// 	{Key: "RegionCode", 	Value: *region.RegionCode},
-				// },
 			}
 
 			ncpVpcZoneList, err := regionZoneHandler.getNcpVpcZoneList(region.RegionCode, "ListRegionZone()")
@@ -75,9 +72,6 @@ func (regionZoneHandler *NcpRegionZoneHandler) ListRegionZone() ([]*irs.RegionZo
 					DisplayName: 	*zone.ZoneDescription,
 					CSPDisplayName: *zone.ZoneDescription,
 					Status: 		irs.NotSupported,
-					// KeyValueList: []irs.KeyValue{
-					// 	{Key: "ZoneCode", 	Value: *zone.ZoneCode},
-					// },
 				}
 				zoneInfoList = append(zoneInfoList, zoneInfo)		
 			}
@@ -121,9 +115,6 @@ func (regionZoneHandler NcpRegionZoneHandler) GetRegionZone(regionCode string) (
 				Name: 			*region.RegionCode,
 				DisplayName: 	*region.RegionName,
 				CSPDisplayName:	*region.RegionName,
-				// KeyValueList: []irs.KeyValue{
-				// 	{Key: "RegionCode", 	Value: *region.RegionCode},
-				// },
 			}
 
 			ncpVpcZoneList, err := regionZoneHandler.getNcpVpcZoneList(region.RegionCode, "GetRegionZone()")
@@ -139,9 +130,6 @@ func (regionZoneHandler NcpRegionZoneHandler) GetRegionZone(regionCode string) (
 					DisplayName: 	*zone.ZoneDescription,
 					CSPDisplayName: *zone.ZoneDescription,
 					Status: 		irs.NotSupported,
-					// KeyValueList: []irs.KeyValue{
-					// 	{Key: "ZoneCode", 	Value: *zone.ZoneCode},
-					// },
 				}
 				zoneInfoList = append(zoneInfoList, zoneInfo)		
 			}
@@ -235,7 +223,6 @@ func (regionZoneHandler *NcpRegionZoneHandler) getNcpVpcRegionList(callLogfunc s
 		return nil, rtnErr
 	} else {
 		cblogger.Infof("# Supported Region count : [%d]", len(regionListResult.RegionList))
-		// spew.Dump(regionListResult)
 	}
 	return regionListResult.RegionList, nil
 }
@@ -260,7 +247,6 @@ func (regionZoneHandler *NcpRegionZoneHandler) getNcpVpcZoneList(regionCode *str
 		return nil, rtnErr
 	} else {
 		cblogger.Infof("# Supported Zone count [%s] : [%d]", *regionCode, len(zoneListResult.ZoneList))
-		// spew.Dump(zoneListResult)
 	}
 	return zoneListResult.ZoneList, nil
 }

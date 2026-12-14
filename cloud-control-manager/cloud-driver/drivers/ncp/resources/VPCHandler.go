@@ -91,44 +91,6 @@ func (vpcHandler *NcpVpcVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VP
 	}
 
 	// $$$ Uses Default NetworkACL of the Created VPC $$$
-	/*
-		// Create NetworkACL
-		netAclReqName := vpcReqName  // vpcReqName : length of 30 from CB-Spider Server
-		// Caution!!
-		// # Only lower case letter(No upper case).
-		// # Length constraints: Minimum length of 3. Maximum length of 30.
-
-		createNetAclReq := vpc.CreateNetworkAclRequest {
-			RegionCode: 		&vpcHandler.RegionInfo.Region,
-			NetworkAclName:     &netAclReqName, // Allows only lowercase letters, numbers or special character "-". Start with an alphabet character.
-			VpcNo: 				vpcResult.VpcList[0].VpcNo,
-		}
-
-		netAclResult, err := vpcHandler.VPCClient.V2Api.CreateNetworkAcl(&createNetAclReq)
-		if err != nil {
-			cblogger.Errorf("Failed to Create the NetworkACL : [%v]", err)
-			LoggingError(callLogInfo, err)
-			return irs.VPCInfo{}, err
-		}
-
-		if *netAclResult.TotalRows < 1 {
-			cblogger.Error("Failed to Create any NetworkACL!!")
-			return irs.VPCInfo{}, errors.New("Failed to Create any NetworkACL!!")
-		} else {
-			cblogger.Infof("Succeeded in Creating the NetworkACL!! : [%s]", netAclReqName)
-		}
-
-		// Create Subnet
-		for _, subnetInfo := range vpcReqInfo.SubnetInfoList {
-			_, err := vpcHandler.CreateSubnet(vpcResult.VpcList[0].VpcNo, netAclResult.NetworkAclList[0].NetworkAclNo, subnetInfo)
-			if err != nil {
-				newErr := fmt.Errorf("Failed to Create New Subnet : [%v]", err)
-				cblogger.Error(newErr.Error())
-				LoggingError(callLogInfo, newErr)
-				return irs.VPCInfo{}, newErr
-			}
-		}
-	*/
 
 	newVpcIID := irs.IID{SystemId: *vpcResult.VpcList[0].VpcNo}
 
@@ -283,20 +245,6 @@ func (vpcHandler *NcpVpcVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		return false, newErr
 	}
 
-
-	// 	nicNo := "5005759"
-	// 	delReq := vserver.DeleteNetworkInterfaceRequest{
-	// 		NetworkInterfaceNo:        &nicNo,
-	// 	}
-	// 	delResult, err := vmHandler.VMClient.V2Api.DeleteNetworkInterface(&delReq)
-	// 	if err != nil {
-	// 		newErr := fmt.Errorf("Failed to Get VM Instance List from NCP VPC!! : [%v]", err)
-	// 		cblogger.Error(newErr.Error())
-	// 		return nil, newErr
-	// 	}
-	// cblogger.Info("\n\n### delResult : ")
-	// spew.Dump(delResult)
-	// cblogger.Info("\n\n")
 
 
 	
@@ -639,7 +587,6 @@ func (vpcHandler *NcpVpcVPCHandler) ListSubnet(vpcNo *string) ([]*irs.SubnetInfo
 	if len(result.SubnetList) < 1 {
 		cblogger.Infof("### The VPC has No Subnet!!")
 	} else {
-		// cblogger.Infof("Succeeded in Getting SubnetList!! : ")
 		for _, subnet := range result.SubnetList { // To Get Subnet info list
 			subnetInfo := vpcHandler.mappingSubnetInfo(subnet)
 			subnetInfoList = append(subnetInfoList, subnetInfo)
@@ -727,28 +674,11 @@ func (vpcHandler *NcpVpcVPCHandler) mappingVpcInfo(vpc *vpc.Vpc) (*irs.VPCInfo, 
 		vpcInfo.SubnetInfoList = subnetInfoList
 	}
 
-	// cblogger.Infof("vpcInfo.SubnetInfoList : ")
-	// spew.Dump(vpcInfo.SubnetInfoList)
-
-	/*
-		// Get the Default NetworkACL of the VPC
-		netAclNo, getNoErr := vpcHandler.getDefaultNetworkAclNo(irs.IID{SystemId: *vpc.VpcNo})
-		if getNoErr != nil {
-			newErr := fmt.Errorf("Failed to Get Network ACL No of the VPC : [%v]", getNoErr)
-			cblogger.Error(newErr.Error())
-			return nil, newErr
-		}
-
-		keyValue := irs.KeyValue{Key: "DefaultNetworkACLNo", Value: *netAclNo}
-		vpcInfo.KeyValueList = append(vpcInfo.KeyValueList, keyValue)
-	*/
-
 	return &vpcInfo, nil
 }
 
 func (vpcHandler *NcpVpcVPCHandler) mappingSubnetInfo(subnet *vpc.Subnet) *irs.SubnetInfo {
 	cblogger.Info("NCP VPC Cloud Driver: called mappingSubnetInfo()!")
-	// spew.Dump(*subnet)
 
 	// Subnet info mapping
 	subnetInfo := irs.SubnetInfo{
@@ -929,9 +859,6 @@ func (vpcHandler *NcpVpcVPCHandler) getSubnetZone(vpcIID irs.IID, subnetIID irs.
 		cblogger.Error(newErr.Error())
 		return "", newErr
 	}
-	//  cblogger.Info("\n\n### vpcInfo : ")
-	//  spew.Dump(vpcInfo)
-	//  cblogger.Info("\n")
 
 	// Get the Zone info of the specified Subnet
 	var subnetZone string

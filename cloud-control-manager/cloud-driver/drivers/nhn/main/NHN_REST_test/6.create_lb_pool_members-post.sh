@@ -15,5 +15,5 @@ curl -v -s -X POST 'https://kr1-api-network.infrastructure.cloud.toast.com/v2.0/
   }
 }' ; echo
 
-# poolId <= 대소문자 주의!!
-# 최종 결론 : poolId는 불필요함. NHN Cloud 매뉴얼이 잘못됨.
+# poolId is case-sensitive
+# Conclusion: poolId is not needed; the NHN Cloud manual is wrong.

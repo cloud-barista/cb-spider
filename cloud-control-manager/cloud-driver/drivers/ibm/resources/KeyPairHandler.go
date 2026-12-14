@@ -28,7 +28,7 @@ type IbmKeyPairHandler struct {
 func (keyPairHandler *IbmKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairReqInfo) (irs.KeyPairInfo, error) {
 	hiscallInfo := GetCallLogScheme(keyPairHandler.Region, call.VMKEYPAIR, keyPairReqInfo.IId.NameId, "CreateKey()")
 
-	//IID확인
+	// Validate the IID
 	err := checkValidKeyReqInfo(keyPairReqInfo)
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create Key. err = %s", err.Error()))
@@ -36,7 +36,7 @@ func (keyPairHandler *IbmKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairReq
 		LoggingError(hiscallInfo, createErr)
 		return irs.KeyPairInfo{}, createErr
 	}
-	//존재여부 확인
+	// Check whether it exists
 	exist, err := keyPairHandler.existKey(keyPairReqInfo.IId)
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create Key. err = %s", err.Error()))
@@ -174,7 +174,7 @@ func (keyPairHandler *IbmKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, error)
 	hiscallInfo := GetCallLogScheme(keyPairHandler.Region, call.VMKEYPAIR, keyIID.NameId, "DeleteKey()")
 	start := call.Start()
 
-	//존재여부 확인
+	// Check whether it exists
 	exist, err := keyPairHandler.existKey(keyIID)
 	if err != nil {
 		delErr := errors.New(fmt.Sprintf("Failed to Delete Key. err = %s", err))
@@ -309,7 +309,6 @@ func getRawKey(keyIID irs.IID, vpcService *vpcv1.VpcV1, ctx context.Context) (vp
 				}
 				keys, _, err = vpcService.ListKeysWithContext(ctx, listKeysOptions)
 				if err != nil {
-					// LoggingError(hiscallInfo, err)
 					return vpcv1.Key{}, err
 					//break
 				}

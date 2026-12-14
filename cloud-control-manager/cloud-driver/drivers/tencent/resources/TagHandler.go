@@ -114,7 +114,7 @@ func validateResource(t *TencentTagHandler, resType irs.RSType, resIID irs.IID) 
 		}
 		return false, nil
 
-	// VPC와 클라이언트 공유함.
+	// shares the client with VPC
 	case irs.SG: // region Require
 		request := vpc.NewDescribeSecurityGroupsRequest()
 		request.SecurityGroupIds = common.StringPtrs([]string{resIID.SystemId})
@@ -128,7 +128,7 @@ func validateResource(t *TencentTagHandler, resType irs.RSType, resIID irs.IID) 
 		}
 		return false, nil
 
-	// VM과 클라이언트 공유함.
+	// shares the client with VM
 	case irs.KEY: // region Require
 		request := cvm.NewDescribeKeyPairsRequest()
 		request.KeyIds = common.StringPtrs([]string{resIID.SystemId})
@@ -181,7 +181,7 @@ func validateResource(t *TencentTagHandler, resType irs.RSType, resIID irs.IID) 
 		}
 		return false, nil
 
-	// VM과 클라이언트 공유함.
+	// shares the client with VM
 	case irs.MYIMAGE: // region Require
 		request := cvm.NewDescribeImagesRequest()
 		request.ImageIds = common.StringPtrs([]string{resIID.SystemId})
