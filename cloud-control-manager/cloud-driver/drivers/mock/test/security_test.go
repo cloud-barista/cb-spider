@@ -75,6 +75,7 @@ func TestSecurityCreateList(t *testing.T) {
 		if info.IId.SystemId != securityTestInfoList[i].IId {
 			t.Errorf("System ID %s is not same %s", info.IId.SystemId, securityTestInfoList[i].IId)
 		}
+		//		fmt.Printf("\n\t%#v\n", info)
 	}
 }
 
@@ -138,6 +139,7 @@ func TestSecurityAddRules(t *testing.T) {
 	// if err != nil {
 	// 	t.Error(err.Error())
 	// }
+	// fmt.Printf("\n\t%#v\n", *info1.SecurityRules)
 
 	//---- Add 3 Ruls => 4 Rules
 	SecurityRules := &[]irs.SecurityRuleInfo{
@@ -154,6 +156,7 @@ func TestSecurityAddRules(t *testing.T) {
 		t.Errorf("The number of Infos is not %d. It is %d.", 4, len(*info2.SecurityRules))
 	}
 	// print 4 rules
+	// fmt.Printf("\n\t%#v\n", *info2.SecurityRules)
 
 	//---- Remove 3 Ruls => 1 Rule
 	SecurityRules2 := &[]irs.SecurityRuleInfo{
@@ -174,6 +177,7 @@ func TestSecurityAddRules(t *testing.T) {
 		t.Errorf("The number of Infos is not %d. It is %d.", 1, len(*info3.SecurityRules))
 	}
 	// print 1 Rule
+	// fmt.Printf("\n\t%#v\n", *info3.SecurityRules)
 
 	//---- Remove last Rule
 	SecurityRules3 := &[]irs.SecurityRuleInfo{
@@ -192,4 +196,5 @@ func TestSecurityAddRules(t *testing.T) {
 		t.Errorf("The number of Infos is not %d. It is %d.", 0, len(*info4.SecurityRules))
 	}
 	// pritn 0 Rule
+	// fmt.Printf("\n\t%#v\n", *info4.SecurityRules)
 }

@@ -73,6 +73,7 @@ func TestImageCreateList(t *testing.T) {
 		if imgName != one.IId.NameId {
 			t.Errorf("Image ID %s is not same %s", imgName, one.IId.NameId)
 		}
+		//		fmt.Printf("\n\t%#v\n", info)
 	}
 }
 

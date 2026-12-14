@@ -72,6 +72,7 @@ func TestKeyPairCreateList(t *testing.T) {
 		if info.IId.SystemId != keyPairTestInfoList[i].Id {
 			t.Errorf("System ID %s is not same %s", info.IId.SystemId, keyPairTestInfoList[i].Id)
 		}
+//		fmt.Printf("\n\t%#v\n", info)
 	}
 }
 

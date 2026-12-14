@@ -89,6 +89,7 @@ func TestVPCCreateList(t *testing.T) {
 		if info.IId.SystemId != vpcTestInfoList[i].IId {
 			t.Errorf("System ID %s is not same %s", info.IId.SystemId, vpcTestInfoList[i].IId)
 		}
+		//		fmt.Printf("\n\t%#v\n", info)
 	}
 }
 
