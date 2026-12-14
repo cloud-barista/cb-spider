@@ -327,6 +327,13 @@ func run() int {
 		if st.RecommendedSSLMode != "" {
 			logf("WARNING: RecommendedSSLMode=%q but no CA certificate was captured -- expected empty", st.RecommendedSSLMode)
 		}
+	case s4 == pass && verifyServerName != host:
+		// S4 passed only because this tool verified the identity against the certificate's DNS
+		// SAN instead of the Endpoint (e.g. GCP); a client that connects to the Endpoint as
+		// returned fails hostname verification, so VERIFY_CA is the expected recommendation.
+		if st.RecommendedSSLMode != "VERIFY_CA" {
+			logf("WARNING: RecommendedSSLMode=%q but S4 passed only against the certificate's DNS SAN %s, not the Endpoint host %s -- expected \"VERIFY_CA\"", st.RecommendedSSLMode, verifyServerName, host)
+		}
 	case s4 == pass:
 		if st.RecommendedSSLMode != "VERIFY_IDENTITY" {
 			logf("WARNING: RecommendedSSLMode=%q but S4 (hostname verification) succeeded -- expected \"VERIFY_IDENTITY\"", st.RecommendedSSLMode)

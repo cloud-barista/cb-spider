@@ -116,7 +116,7 @@ NHN          | OFF        | ON           | PASS     | PASS     | PASS     | FAIL
 ------------------------------------------------------------------------------------------------------------------
 
 Total: 7 PASS, 2 FAIL
-* Expected: the certificate has no Subject Alternative Name at all (MySQL's own auto-generated cert) — see Known Caveats. GCP's own IP-endpoint case is auto-resolved via its certificate's DNS SAN.
+* Expected: the certificate has no Subject Alternative Name at all (MySQL's own auto-generated cert) — see Known Caveats. GCP's own IP-endpoint case is auto-resolved via its certificate's DNS SAN (but its `RecommendedSSLMode` is `VERIFY_CA`, since the Endpoint itself does not match the certificate).
 (S2-S4 = N/A counts as PASS when TLSAvailable=OFF -- there's nothing to test, not a failure)
 ```
 
@@ -210,12 +210,12 @@ CSP|RequireSecureTransport|TLSAvailable|S1|S2|S3|S4|Elapsed
 | GetRDBMSSecureTransport (ON/OFF + TLS 지원 여부 + CA 인증서) | `GET` | `/spider/rdbms/{Name}/secure-transport?ConnectionName=<name>` (`X-Master-User-Name`/`X-Master-User-Password` 헤더 필요) |
 
 - `GetRDBMSSecureTransport`: 표준 SQL(`SHOW VARIABLES LIKE 'require_secure_transport'`)로 엔진에 직접 접속 + 별도 라이브 TLS 핸드셰이크로 CA 인증서 확보 — `api-runtime/common-runtime/RDBMSManager.go`, `api-runtime/common-runtime/RDBMSTLSProbe.go` 참고
-- 응답의 `RecommendedSSLMode` 필드는 같은 라이브 핸드셰이크에서 서버(leaf) 인증서의 SAN 유무까지 확인해 클라이언트가 실제로 쓸 수 있는 가장 강한 `ssl-mode`를 알려줌:
+- 응답의 `RecommendedSSLMode` 필드는 같은 라이브 핸드셰이크에서 서버(leaf) 인증서가 `Endpoint` 호스트에 대해 호스트명 검증을 통과하는지까지 확인해(`x509.Certificate.VerifyHostname` — IP는 IP SAN, 이름은 DNS SAN과 대조) 클라이언트가 실제로 쓸 수 있는 가장 강한 `ssl-mode`를 알려줌:
   - `TLSInUse=false` → `"DISABLED"` (예: TLS 꺼진 Alibaba/Tencent/NCP)
-  - `TLSInUse=true`이지만 인증서에 SAN이 아예 없음 → `"VERIFY_CA"` (OpenStack Trove/NHN — 위 Known Caveats 참고, `S4`는 실패하지만 `S3`는 성공하는 바로 그 케이스)
-  - `TLSInUse=true`이고 SAN 있음 → `"VERIFY_IDENTITY"` (AWS/Azure/GCP/IBM)
-  - CA 인증서 캡처 자체가 실패하면(`CACertificateError` 참고) 빈 문자열 — SAN 유무를 판단할 근거가 없기 때문
-  - `tlsprobe`는 이 값을 실제 `S3`/`S4` 결과와 대조해 불일치 시 `WARNING` 로그를 남김 (`tlsprobe/main.go` 참고)
+  - `TLSInUse=true`이지만 인증서가 `Endpoint` 호스트에 맞지 않음 → `"VERIFY_CA"` (SAN이 아예 없는 OpenStack Trove/NHN, `Endpoint`는 IP인데 인증서에 DNS SAN만 있는 GCP — 위 Known Caveats 참고)
+  - `TLSInUse=true`이고 인증서가 `Endpoint` 호스트에 맞음 → `"VERIFY_IDENTITY"` (AWS/Azure/IBM)
+  - CA 인증서 캡처 자체가 실패하면(`CACertificateError` 참고) 빈 문자열 — 호스트명 검증 여부를 판단할 근거가 없기 때문
+  - `tlsprobe`는 이 값을 실제 `S3`/`S4` 결과와 대조해 불일치 시 `WARNING` 로그를 남김 (`tlsprobe/main.go` 참고). GCP처럼 `S4`가 DNS SAN으로 바꿔서만 통과한 경우에는 `VERIFY_CA`를 기대함
 
 ## 로그 & 결과
 
@@ -244,7 +244,7 @@ tail -f /tmp/rdbms_tls_logs_<PID>/log_aws.txt
   - 일부 CSP는 궁극적인 자체 서명 루트가 아니라 중간(intermediate) CA일 수 있음 (API 응답의 `CACertificate.IsSelfSigned`로 확인 가능)
   - 어느 쪽이든 `S3`/`S4`의 *체인* 검증에는 유효 (서버가 항상 같은 체인을 제시)
 - **`S4`는 체인은 유효하지만 접속 대상에 맞는 SAN(Subject Alternative Name)이 없는 인증서에서는 실패 가능** — 체인 신뢰와 별개인 호스트명/신원 검증, CB-Spider 결함 아니고 해당 CSP 인증서의 실제 속성. Go `crypto/tls`는 이를 정확히 구분해서 보고(평범한 `mysql` CLI의 래핑된 에러는 체인 신뢰 실패와 구분 못 함):
-  - **GCP Cloud SQL, `Endpoint`가 순수 IP인 경우**: 인증서에 `IP Address` 타입 SAN 없음(그대로면 `x509: ... doesn't contain any IP SANs`) — 하지만 DNS SAN은 보유(`N-<uuid>.<region>.sql.goog` 형태의 인스턴스별 고정 이름). `tlsprobe`가 자동 감지: IP `Endpoint`로 접속은 그대로 하되 TLS `ServerName`(신원 검사 대상)을 DNS SAN으로 설정해 성공 — `tlsprobe/main.go`의 `verifyServerName` 참고. 동작 시 로그: `Endpoint is a bare IP but the certificate has a DNS SAN (...) -- verifying identity against that instead`
+  - **GCP Cloud SQL, `Endpoint`가 순수 IP인 경우**: 인증서에 `IP Address` 타입 SAN 없음(그대로면 `x509: ... doesn't contain any IP SANs`) — 하지만 DNS SAN은 보유(`N-<uuid>.<region>.sql.goog` 형태의 인스턴스별 고정 이름). `tlsprobe`가 자동 감지: IP `Endpoint`로 접속은 그대로 하되 TLS `ServerName`(신원 검사 대상)을 DNS SAN으로 설정해 성공 — `tlsprobe/main.go`의 `verifyServerName` 참고. 동작 시 로그: `Endpoint is a bare IP but the certificate has a DNS SAN (...) -- verifying identity against that instead`. 반환된 `Endpoint`(IP) 그대로 호스트명 검증을 하면 실패하므로 CB-Spider는 GCP에 `RecommendedSSLMode=VERIFY_CA`를 반환함
   - **OpenStack Trove와 NHN(둘 다 MySQL 자체 `--ssl` 자동 생성 인증서 사용)**: 인증서에 SAN 확장 자체가 아예 없음 — `x509: certificate is not valid for any names, but wanted to match <name>`. Go 1.15부터 SAN 없을 때 레거시 `CN` 필드로 폴백하지 않도록 의도적으로 막음(보안 강화 — Go 1.15 릴리스 노트 참고), 이름이 `CN`과 일치해도 실패. GCP와 달리 폴백할 SAN 자체가 없어 `S4`(호스트명까지 검증)로는 클라이언트 측에서 고칠 수 없음 — 근본 해결은 해당 Trove/MySQL 인스턴스 운영 측에서 제대로 된 SAN을 가진 인증서로 재발급하는 것뿐
     - 다만 `S3`(`VERIFY_CA` 상당, 체인만 검증)는 이 두 CSP에서도 정상 `PASS` — 호스트명 검증을 아예 안 하므로 SAN 부재의 영향을 받지 않음. 즉 "완전한 신원 검증(`S4`)은 못 고치지만, 체인 신뢰만 확인하는 `VERIFY_CA`/`S3`는 그대로 유효"가 더 정확한 설명
     - OpenStack Trove는 인스턴스 생성 후 `openstack database ssl enable --mode <mode> --password_ref <Barbican secret>`로 SAN 포함 커스텀 인증서(PKCS#12, Barbican 저장)를 등록하는 기능을 프로젝트 레벨에서 지원하지만, 실제 tenant에게 열려 있는지는 CSP별 배포 설정에 달려 있어 CB-Spider 테스트 대상 OpenStack 클라우드에서는 확인되지 않음. NHN Cloud(RDS for MySQL)는 사용자가 인증서를 직접 제공하거나 SAN을 지정하는 옵션 자체가 없음(공식 사용자 가이드 기준)
