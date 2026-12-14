@@ -436,7 +436,7 @@ func (NLBHandler *TencentNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	request := clb.NewDeleteLoadBalancerRequest()
 	request.LoadBalancerIds = common.StringPtrs([]string{nlbIID.SystemId})
 	callLogStart := call.Start()
-	_, err := NLBHandler.Client.DeleteLoadBalancer(request)
+	response, err := NLBHandler.Client.DeleteLoadBalancer(request)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
 	if err != nil {
@@ -448,7 +448,38 @@ func (NLBHandler *TencentNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 
 	callogger.Debug(call.String(callLogInfo))
 
+	// DeleteLoadBalancer is asynchronous: wait for its task, then until the CLB is no longer listed,
+	// so that a following delete of the VPC or subnet does not fail on the CLB still using it.
+	if response != nil && response.Response != nil && response.Response.RequestId != nil {
+		if _, err := NLBHandler.WaitForDone(*response.Response.RequestId); err != nil {
+			return false, fmt.Errorf("failed to wait for the deletion task of the NLB %s: %w", nlbIID.SystemId, err)
+		}
+	}
+	if err := NLBHandler.waitForNLBGone(nlbIID.SystemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+
 	return true, nil
+}
+
+// waitForNLBGone polls DescribeLoadBalancers until the CLB is no longer listed.
+func (NLBHandler *TencentNLBHandler) waitForNLBGone(nlbId string) error {
+	return waitUntil("the deletion of the NLB "+nlbId, deleteWaitTimeout, deleteWaitInterval, func() (bool, error) {
+		request := clb.NewDescribeLoadBalancersRequest()
+		request.LoadBalancerIds = common.StringPtrs([]string{nlbId})
+		response, err := NLBHandler.Client.DescribeLoadBalancers(request)
+		if err != nil {
+			if isTencentNotFoundError(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		if response.Response == nil {
+			return false, errors.New("empty DescribeLoadBalancers response")
+		}
+		return len(response.Response.LoadBalancerSet) == 0, nil
+	})
 }
 
 func (NLBHandler *TencentNLBHandler) ChangeListener(nlbIID irs.IID, listener irs.ListenerInfo) (irs.ListenerInfo, error) {
@@ -829,36 +860,26 @@ func (NLBHandler *TencentNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, hea
 
 // CLB instance status (creating, running)
 func (NLBHandler *TencentNLBHandler) WaitForRun(nlbIID irs.IID) (string, error) {
-
 	waitStatus := "Running"
 
-	curRetryCnt := 0
-	maxRetryCnt := 120
-	for {
+	err := waitUntil("the NLB "+nlbIID.SystemId+" to be running", 120*time.Second, time.Second, func() (bool, error) {
 		request := clb.NewDescribeLoadBalancersRequest()
-
 		request.LoadBalancerIds = common.StringPtrs([]string{nlbIID.SystemId})
-		response, errStatus := NLBHandler.Client.DescribeLoadBalancers(request)
-		if errStatus != nil {
-			cblogger.Error(errStatus.Error())
+		response, err := NLBHandler.Client.DescribeLoadBalancers(request)
+		if err != nil {
+			return false, err
 		}
-
+		if response.Response == nil || len(response.Response.LoadBalancerSet) == 0 ||
+			response.Response.LoadBalancerSet[0].Status == nil {
+			return false, nil // not listed yet
+		}
 		curStatus := *response.Response.LoadBalancerSet[0].Status
-
 		cblogger.Info("===>NLB Status : ", curStatus)
-
-		if curStatus == LoadBalancerSet_Status_Running {
-			cblogger.Infof("===>The NLB state is [%d] so it stops waiting.", curStatus)
-			break
-		}
-
-		curRetryCnt++
-		cblogger.Infof("NLB status is not [%s] so I'm checking the climate for a second.", waitStatus)
-		time.Sleep(time.Second * 1)
-		if curRetryCnt > maxRetryCnt {
-			cblogger.Errorf("The NLB Status value does not change to [%s] even after waiting for a long time (%d seconds), so it is forced to stop.", maxRetryCnt, waitStatus)
-			return "Failed", errors.New("I waited for a long time, but the generated NLB status did not change to [" + waitStatus + "] so I will stop.")
-		}
+		return curStatus == LoadBalancerSet_Status_Running, nil
+	})
+	if err != nil {
+		cblogger.Error(err)
+		return "Failed", err
 	}
 
 	return waitStatus, nil
@@ -866,37 +887,28 @@ func (NLBHandler *TencentNLBHandler) WaitForRun(nlbIID irs.IID) (string, error) 
 
 // Current status of a task (succeeded==Done, failed, in progress)
 func (NLBHandler *TencentNLBHandler) WaitForDone(requestId string) (string, error) {
-
 	waitStatus := "Done"
 
-	curRetryCnt := 0
-	maxRetryCnt := 120
-	for {
+	err := waitUntil("the CLB task "+requestId, 120*time.Second, time.Second, func() (bool, error) {
 		request := clb.NewDescribeTaskStatusRequest()
-
 		request.TaskId = common.StringPtr(requestId)
-
 		response, err := NLBHandler.Client.DescribeTaskStatus(request)
 		if err != nil {
-			cblogger.Error(err.Error())
+			return false, err
 		}
-
+		if response.Response == nil || response.Response.Status == nil {
+			return false, errors.New("empty DescribeTaskStatus response")
+		}
 		requestStatus := *response.Response.Status
-
 		cblogger.Info("===>request status : ", requestStatus)
-
-		if requestStatus == Request_Status_Succeeded {
-			cblogger.Infof("===>The request state is [%s] and will stop waiting.", waitStatus)
-			break
+		if requestStatus == Request_Status_Failed {
+			return false, stopWaiting(fmt.Errorf("the CLB task %s failed", requestId))
 		}
-
-		curRetryCnt++
-		cblogger.Infof("The request status is not [%s], so I'm checking the climate for a second.", waitStatus)
-		time.Sleep(time.Second * 1)
-		if curRetryCnt > maxRetryCnt {
-			cblogger.Errorf("Waiting for a long time (%d seconds) does not change the request status value to [%s] and forces it to stop.", maxRetryCnt, waitStatus)
-			return "Failed", errors.New("I waited for a long time, but the generated request status did not change to [" + waitStatus + "] so I will stop.")
-		}
+		return requestStatus == Request_Status_Succeeded, nil
+	})
+	if err != nil {
+		cblogger.Error(err)
+		return "Failed", err
 	}
 
 	return waitStatus, nil

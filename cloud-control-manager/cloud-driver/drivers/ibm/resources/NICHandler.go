@@ -368,8 +368,29 @@ func (h *IbmNICHandler) DeleteNIC(nicIID irs.IID) (bool, error) {
 		return false, fmt.Errorf("failed to delete VNI %s: %w", vniID, err)
 	}
 
+	// The VNI is deleted asynchronously ('deleting'); wait until it is gone so that a following
+	// subnet/VPC delete does not fail because the VNI still holds an IP of the subnet.
+	if err := h.waitVNIDeleted(vniID); err != nil {
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
+
 	LoggingInfo(hiscallInfo, start)
 	return true, nil
+}
+
+// waitVNIDeleted waits until the VNI is gone (404).
+func (h *IbmNICHandler) waitVNIDeleted(vniID string) error {
+	return waitUntilIbmResourceGone("NIC (VNI)", vniID, ibmDeleteWaitTimeout, ibmWaitInterval,
+		func() (string, *core.DetailedResponse, error) {
+			vni, res, err := h.VpcService.GetVirtualNetworkInterfaceWithContext(h.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{
+				ID: core.StringPtr(vniID),
+			})
+			if err != nil {
+				return "", res, err
+			}
+			return core.StringNilMapper(vni.LifecycleState), res, nil
+		})
 }
 
 // -------- AttachNIC
@@ -490,35 +511,44 @@ func (h *IbmNICHandler) DetachNIC(nicIID irs.IID) (bool, error) {
 		return false, fmt.Errorf("failed to detach VNI %s: %w", vniID, err)
 	}
 
-	// Fix 5: Poll until VNI lifecycle state is no longer "deleting"/"updating" (max 90 seconds).
-	detachTicker := time.NewTicker(3 * time.Second)
-	defer detachTicker.Stop()
-	detachTimeout := time.After(90 * time.Second)
-	for {
-		select {
-		case <-detachTimeout:
-			// Timeout reached; the detach may still be in progress but we return success
-			// because the delete API call itself succeeded.
-			LoggingInfo(hiscallInfo, start)
-			return true, nil
-		case <-detachTicker.C:
-			vniState, _, pollErr := h.VpcService.GetVirtualNetworkInterfaceWithContext(h.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{
-				ID: core.StringPtr(vniID),
-			})
-			if pollErr != nil {
-				// VNI gone or error — treat as detached
-				LoggingInfo(hiscallInfo, start)
-				return true, nil
-			}
-			if vniState.LifecycleState != nil {
-				state := *vniState.LifecycleState
-				if state != "deleting" && state != "updating" {
-					LoggingInfo(hiscallInfo, start)
-					return true, nil
-				}
-			}
-		}
+	// The attachment is removed asynchronously; wait until the VNI has no target, so the NIC can be
+	// deleted (DeleteNIC refuses an attached VNI) or attached again right after the response.
+	if err := h.waitVNIDetached(vniID); err != nil {
+		LoggingError(hiscallInfo, err)
+		return false, err
 	}
+	LoggingInfo(hiscallInfo, start)
+	return true, nil
+}
+
+// waitVNIDetached waits until the VNI has no target (detached) and is not 'updating'.
+func (h *IbmNICHandler) waitVNIDetached(vniID string) error {
+	lastState := ""
+	err := waitUntil(ibmDetachWaitTimeout, ibmWaitInterval, func() (bool, error) {
+		vni, res, err := h.VpcService.GetVirtualNetworkInterfaceWithContext(h.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{
+			ID: core.StringPtr(vniID),
+		})
+		if err != nil {
+			if isIbmHTTPNotFound(res) {
+				return false, abortWait(fmt.Errorf("VNI %s disappeared while waiting for it to be detached", vniID))
+			}
+			return false, err
+		}
+		lastState = core.StringNilMapper(vni.LifecycleState)
+		return isVNIDetached(vni), nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to wait for VNI %s to be detached (last state '%s'): %w", vniID, lastState, err)
+	}
+	return nil
+}
+
+// isVNIDetached reports whether the VNI has no target and is not being updated.
+func isVNIDetached(vni *vpcv1.VirtualNetworkInterface) bool {
+	if vni == nil || vni.Target != nil {
+		return false
+	}
+	return vni.LifecycleState == nil || *vni.LifecycleState != vpcv1.VirtualNetworkInterfaceLifecycleStateUpdatingConst
 }
 
 // -------- Internal helpers
@@ -763,9 +793,22 @@ func (h *IbmNICHandler) RemovePrivateIP(nicIID irs.IID, privateIP string) (bool,
 		return false, fmt.Errorf("RemovePrivateIP: failed to remove IP from VNI: %w", err)
 	}
 
-	// Delete the Reserved IP from subnet
-	h.VpcService.DeleteSubnetReservedIPWithContext(h.Ctx,
-		&vpcv1.DeleteSubnetReservedIPOptions{SubnetID: vni.Subnet.ID, ID: core.StringPtr(targetID)})
+	// Delete the Reserved IP from subnet. Retry for a short while: the reserved IP can still be
+	// bound for a moment after it is removed from the VNI.
+	var lastDelErr error
+	waitErr := waitUntil(time.Minute, ibmWaitInterval, func() (bool, error) {
+		res, delErr := h.VpcService.DeleteSubnetReservedIPWithContext(h.Ctx,
+			&vpcv1.DeleteSubnetReservedIPOptions{SubnetID: vni.Subnet.ID, ID: core.StringPtr(targetID)})
+		if delErr == nil || isIbmHTTPNotFound(res) {
+			return true, nil
+		}
+		lastDelErr = delErr
+		return false, nil
+	})
+	if waitErr != nil {
+		return false, fmt.Errorf("removed IP %s from VNI %s but failed to delete its reserved IP %s: %v (last error: %w)",
+			privateIP, vniID, targetID, waitErr, lastDelErr)
+	}
 
 	return true, nil
 }

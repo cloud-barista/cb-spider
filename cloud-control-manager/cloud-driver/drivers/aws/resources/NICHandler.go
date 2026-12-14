@@ -32,7 +32,11 @@ func (h *AwsNICHandler) ListIID() ([]*irs.IID, error) {
 	start := call.Start()
 	result, err := h.Client.DescribeNetworkInterfaces(&ec2.DescribeNetworkInterfacesInput{})
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return nil, err }
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return nil, err
+	}
 	LoggingInfo(hiscallInfo, start)
 	var list []*irs.IID
 	for _, ni := range result.NetworkInterfaces {
@@ -48,11 +52,19 @@ func (h *AwsNICHandler) CreateNIC(req irs.NICReqInfo) (irs.NICInfo, error) {
 
 	var sgIds []*string
 	for _, sg := range req.SecurityGroupIIDs {
-		id := sg.SystemId; if id == "" { id = sg.NameId }
-		if id == "" { continue }
+		id := sg.SystemId
+		if id == "" {
+			id = sg.NameId
+		}
+		if id == "" {
+			continue
+		}
 		sgIds = append(sgIds, aws.String(id))
 	}
-	subnetId := req.SubnetIID.SystemId; if subnetId == "" { subnetId = req.SubnetIID.NameId }
+	subnetId := req.SubnetIID.SystemId
+	if subnetId == "" {
+		subnetId = req.SubnetIID.NameId
+	}
 
 	input := &ec2.CreateNetworkInterfaceInput{
 		SubnetId:    aws.String(subnetId),
@@ -65,11 +77,17 @@ func (h *AwsNICHandler) CreateNIC(req irs.NICReqInfo) (irs.NICInfo, error) {
 	}
 	result, err := h.Client.CreateNetworkInterface(input)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return irs.NICInfo{}, err }
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return irs.NICInfo{}, err
+	}
 
 	// Tag with Name
 	tags := []*ec2.Tag{{Key: aws.String("Name"), Value: aws.String(req.IId.NameId)}}
-	for _, kv := range req.TagList { tags = append(tags, &ec2.Tag{Key: aws.String(kv.Key), Value: aws.String(kv.Value)}) }
+	for _, kv := range req.TagList {
+		tags = append(tags, &ec2.Tag{Key: aws.String(kv.Key), Value: aws.String(kv.Value)})
+	}
 	h.Client.CreateTags(&ec2.CreateTagsInput{Resources: []*string{result.NetworkInterface.NetworkInterfaceId}, Tags: tags})
 	LoggingInfo(hiscallInfo, start)
 
@@ -83,14 +101,20 @@ func (h *AwsNICHandler) ListNIC() ([]*irs.NICInfo, error) {
 	start := call.Start()
 	result, err := h.Client.DescribeNetworkInterfaces(&ec2.DescribeNetworkInterfacesInput{})
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return nil, err }
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return nil, err
+	}
 	LoggingInfo(hiscallInfo, start)
 	var list []*irs.NICInfo
 	for _, ni := range result.NetworkInterfaces {
 		info := extractAwsNICInfo(ni)
 		list = append(list, &info)
 	}
-	if list == nil { list = []*irs.NICInfo{} }
+	if list == nil {
+		list = []*irs.NICInfo{}
+	}
 	return list, nil
 }
 
@@ -105,11 +129,19 @@ func (h *AwsNICHandler) GetNIC(iid irs.IID) (irs.NICInfo, error) {
 	}
 	result, err := h.Client.DescribeNetworkInterfaces(input)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return irs.NICInfo{}, err }
-	if len(result.NetworkInterfaces) == 0 { return irs.NICInfo{}, fmt.Errorf("NIC not found: %s", iid.NameId) }
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return irs.NICInfo{}, err
+	}
+	if len(result.NetworkInterfaces) == 0 {
+		return irs.NICInfo{}, fmt.Errorf("NIC not found: %s", iid.NameId)
+	}
 	LoggingInfo(hiscallInfo, start)
 	info := extractAwsNICInfo(result.NetworkInterfaces[0])
-	if iid.NameId != "" { info.IId.NameId = iid.NameId }
+	if iid.NameId != "" {
+		info.IId.NameId = iid.NameId
+	}
 	return info, nil
 }
 
@@ -117,20 +149,74 @@ func (h *AwsNICHandler) DeleteNIC(iid irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(h.Region, call.NIC, iid.NameId, "DeleteNetworkInterface()")
 	start := call.Start()
 	info, err := h.GetNIC(iid)
-	if err != nil { return false, err }
+	if err != nil {
+		return false, err
+	}
 	_, err = h.Client.DeleteNetworkInterface(&ec2.DeleteNetworkInterfaceInput{NetworkInterfaceId: aws.String(info.IId.SystemId)})
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return false, err }
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
 	LoggingInfo(hiscallInfo, start)
+	if err := h.waitUntilNICGone(info.IId.SystemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
 	return true, nil
+}
+
+const (
+	nicWaitTimeout  = 5 * time.Minute
+	nicWaitInterval = 5 * time.Second
+)
+
+// waitUntilNICGone waits until DescribeNetworkInterfaces reports the NIC as not found.
+func (h *AwsNICHandler) waitUntilNICGone(nicId string) error {
+	input := &ec2.DescribeNetworkInterfacesInput{NetworkInterfaceIds: []*string{aws.String(nicId)}}
+	return waitUntilGone("NIC "+nicId+" to be deleted", nicWaitTimeout, nicWaitInterval, func() (bool, error) {
+		out, err := h.Client.DescribeNetworkInterfaces(input)
+		if err != nil {
+			if awsErrCode(err) == "InvalidNetworkInterfaceID.NotFound" {
+				return true, nil
+			}
+			return false, err
+		}
+		return len(out.NetworkInterfaces) == 0, nil
+	})
+}
+
+// waitUntilNICDetached waits until the NIC has no attachment and its status is available.
+func (h *AwsNICHandler) waitUntilNICDetached(nicId string) error {
+	input := &ec2.DescribeNetworkInterfacesInput{NetworkInterfaceIds: []*string{aws.String(nicId)}}
+	return waitUntilGone("NIC "+nicId+" to be detached", nicWaitTimeout, nicWaitInterval, func() (bool, error) {
+		out, err := h.Client.DescribeNetworkInterfaces(input)
+		if err != nil {
+			if awsErrCode(err) == "InvalidNetworkInterfaceID.NotFound" {
+				return false, stopWaiting(err)
+			}
+			return false, err
+		}
+		if len(out.NetworkInterfaces) == 0 {
+			return false, stopWaiting(fmt.Errorf("NIC %s not found", nicId))
+		}
+		ni := out.NetworkInterfaces[0]
+		return ni.Attachment == nil && aws.StringValue(ni.Status) == ec2.NetworkInterfaceStatusAvailable, nil
+	})
 }
 
 func (h *AwsNICHandler) AttachNIC(nicIID irs.IID, vmIID irs.IID) (irs.NICInfo, error) {
 	hiscallInfo := GetCallLogScheme(h.Region, call.NIC, nicIID.NameId, "AttachNetworkInterface()")
 	start := call.Start()
 	nicInfo, err := h.GetNIC(nicIID)
-	if err != nil { return irs.NICInfo{}, err }
-	instanceId := vmIID.SystemId; if instanceId == "" { instanceId = vmIID.NameId }
+	if err != nil {
+		return irs.NICInfo{}, err
+	}
+	instanceId := vmIID.SystemId
+	if instanceId == "" {
+		instanceId = vmIID.NameId
+	}
 	// Find next device index by listing current NICs on VM
 	devIdx := int64(1)
 	vms, _ := h.Client.DescribeInstances(&ec2.DescribeInstancesInput{InstanceIds: []*string{aws.String(instanceId)}})
@@ -143,7 +229,11 @@ func (h *AwsNICHandler) AttachNIC(nicIID irs.IID, vmIID irs.IID) (irs.NICInfo, e
 		DeviceIndex:        aws.Int64(devIdx),
 	})
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return irs.NICInfo{}, err }
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return irs.NICInfo{}, err
+	}
 	LoggingInfo(hiscallInfo, start)
 	return h.GetNIC(nicIID)
 }
@@ -152,19 +242,41 @@ func (h *AwsNICHandler) DetachNIC(nicIID irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(h.Region, call.NIC, nicIID.NameId, "DetachNetworkInterface()")
 	start := call.Start()
 	info, err := h.GetNIC(nicIID)
-	if err != nil { return false, err }
-	if info.Status != irs.NICAttached { return false, fmt.Errorf("NIC %s is not attached", nicIID.NameId) }
+	if err != nil {
+		return false, err
+	}
+	if info.Status != irs.NICAttached {
+		return false, fmt.Errorf("NIC %s is not attached", nicIID.NameId)
+	}
 	// Find attachment ID
-	result, _ := h.Client.DescribeNetworkInterfaces(&ec2.DescribeNetworkInterfacesInput{
+	result, err := h.Client.DescribeNetworkInterfaces(&ec2.DescribeNetworkInterfacesInput{
 		NetworkInterfaceIds: []*string{aws.String(info.IId.SystemId)},
 	})
-	if len(result.NetworkInterfaces) == 0 { return false, fmt.Errorf("NIC not found") }
+	if err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+	if len(result.NetworkInterfaces) == 0 {
+		return false, fmt.Errorf("NIC %s not found", info.IId.SystemId)
+	}
 	ni := result.NetworkInterfaces[0]
-	if ni.Attachment == nil { return false, fmt.Errorf("NIC has no attachment info") }
+	if ni.Attachment == nil {
+		return false, fmt.Errorf("NIC has no attachment info")
+	}
 	_, err = h.Client.DetachNetworkInterface(&ec2.DetachNetworkInterfaceInput{AttachmentId: ni.Attachment.AttachmentId})
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-	if err != nil { cblogger.Error(err); LoggingError(hiscallInfo, err); return false, err }
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
 	LoggingInfo(hiscallInfo, start)
+	// DetachNetworkInterface is async ('detaching'): wait until the NIC is available so that a
+	// following DeleteNIC does not fail with InvalidNetworkInterface.InUse.
+	if err := h.waitUntilNICDetached(info.IId.SystemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
 	return true, nil
 }
 
@@ -176,14 +288,16 @@ func (h *AwsNICHandler) GetNICOSConfigScript(nicIID irs.IID) (string, error) {
 
 func extractAwsNICInfo(ni *ec2.NetworkInterface) irs.NICInfo {
 	status := irs.NICAvailable
-	if aws.StringValue(ni.Status) == "in-use" { status = irs.NICAttached }
+	if aws.StringValue(ni.Status) == "in-use" {
+		status = irs.NICAttached
+	}
 	info := irs.NICInfo{
-		IId:        irs.IID{NameId: awsNICNameId(ni), SystemId: aws.StringValue(ni.NetworkInterfaceId)},
-		SubnetIID:  irs.IID{SystemId: aws.StringValue(ni.SubnetId)},
-		VpcIID:     irs.IID{SystemId: aws.StringValue(ni.VpcId)},
-		PrivateIP:  aws.StringValue(ni.PrivateIpAddress),
-		MACAddress: aws.StringValue(ni.MacAddress),
-		Status:     status,
+		IId:         irs.IID{NameId: awsNICNameId(ni), SystemId: aws.StringValue(ni.NetworkInterfaceId)},
+		SubnetIID:   irs.IID{SystemId: aws.StringValue(ni.SubnetId)},
+		VpcIID:      irs.IID{SystemId: aws.StringValue(ni.VpcId)},
+		PrivateIP:   aws.StringValue(ni.PrivateIpAddress),
+		MACAddress:  aws.StringValue(ni.MacAddress),
+		Status:      status,
 		CreatedTime: time.Time{},
 	}
 	// Build parallel PrivateIPs / PublicIPs arrays (index-aligned for 1:1 mapping)
@@ -200,7 +314,7 @@ func extractAwsNICInfo(ni *ec2.NetworkInterface) irs.NICInfo {
 		pubIPs = append(pubIPs, pubIP)
 	}
 	info.PrivateIPs = privIPs
-	info.PublicIPs  = pubIPs
+	info.PublicIPs = pubIPs
 	if info.PublicIP == "" && ni.Association != nil && ni.Association.PublicIp != nil {
 		info.PublicIP = aws.StringValue(ni.Association.PublicIp)
 	}
@@ -208,14 +322,20 @@ func extractAwsNICInfo(ni *ec2.NetworkInterface) irs.NICInfo {
 		if ni.Attachment.InstanceId != nil {
 			info.OwnerVM = irs.IID{NameId: aws.StringValue(ni.Attachment.InstanceId), SystemId: aws.StringValue(ni.Attachment.InstanceId)}
 		}
-		if ni.Attachment.DeviceIndex != nil { info.DeviceIndex = int(aws.Int64Value(ni.Attachment.DeviceIndex)) }
+		if ni.Attachment.DeviceIndex != nil {
+			info.DeviceIndex = int(aws.Int64Value(ni.Attachment.DeviceIndex))
+		}
 	}
 	var sgs []irs.IID
-	for _, sg := range ni.Groups { sgs = append(sgs, irs.IID{NameId: aws.StringValue(sg.GroupName), SystemId: aws.StringValue(sg.GroupId)}) }
+	for _, sg := range ni.Groups {
+		sgs = append(sgs, irs.IID{NameId: aws.StringValue(sg.GroupName), SystemId: aws.StringValue(sg.GroupId)})
+	}
 	info.SecurityGroupIIDs = sgs
 	var tagList []irs.KeyValue
 	for _, t := range ni.TagSet {
-		if aws.StringValue(t.Key) != "Name" { tagList = append(tagList, irs.KeyValue{Key: aws.StringValue(t.Key), Value: aws.StringValue(t.Value)}) }
+		if aws.StringValue(t.Key) != "Name" {
+			tagList = append(tagList, irs.KeyValue{Key: aws.StringValue(t.Key), Value: aws.StringValue(t.Value)})
+		}
 	}
 	info.TagList = tagList
 	info.KeyValueList = []irs.KeyValue{
@@ -226,7 +346,11 @@ func extractAwsNICInfo(ni *ec2.NetworkInterface) irs.NICInfo {
 }
 
 func awsNICNameId(ni *ec2.NetworkInterface) string {
-	for _, t := range ni.TagSet { if aws.StringValue(t.Key) == "Name" { return aws.StringValue(t.Value) } }
+	for _, t := range ni.TagSet {
+		if aws.StringValue(t.Key) == "Name" {
+			return aws.StringValue(t.Value)
+		}
+	}
 	return aws.StringValue(ni.NetworkInterfaceId)
 }
 

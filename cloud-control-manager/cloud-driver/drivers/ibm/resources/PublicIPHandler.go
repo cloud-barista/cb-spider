@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
@@ -202,6 +203,21 @@ func (h *IbmPublicIPHandler) DeletePublicIP(publicIPIID irs.IID) (bool, error) {
 
 	options := &vpcv1.DeleteFloatingIPOptions{ID: &systemId}
 	_, err := h.VpcService.DeleteFloatingIPWithContext(h.Ctx, options)
+	if err != nil {
+		hiscallInfo.ElapsedTime = call.Elapsed(start)
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
+	// The floating IP is deleted asynchronously ('deleting'); wait until it is gone (404).
+	err = waitUntilIbmResourceGone("floating IP", systemId, ibmDeleteWaitTimeout, ibmWaitInterval,
+		func() (string, *core.DetailedResponse, error) {
+			fip, res, err := h.VpcService.GetFloatingIPWithContext(h.Ctx, &vpcv1.GetFloatingIPOptions{ID: &systemId})
+			if err != nil {
+				return "", res, err
+			}
+			return core.StringNilMapper(fip.Status), res, nil
+		})
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
 		cblogger.Error(err)
@@ -458,13 +474,16 @@ func (h *IbmPublicIPHandler) DisassociatePublicIP(publicIPIID irs.IID) (bool, er
 		LoggingError(hiscallInfo, updateErr)
 		return false, updateErr
 	}
-	LoggingInfo(hiscallInfo, start)
 
 	// Poll until floating IP returns to Available state (target == nil).
-	waitErr := h.waitForFloatingIPAvailable(floatingIPId, 30*time.Second)
+	waitErr := h.waitForFloatingIPAvailable(floatingIPId, ibmDetachWaitTimeout)
+	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if waitErr != nil {
-		cblogger.Warn("DisassociatePublicIP: poll timeout waiting for Available state:", waitErr)
+		cblogger.Error(waitErr)
+		LoggingError(hiscallInfo, waitErr)
+		return false, waitErr
 	}
+	LoggingInfo(hiscallInfo, start)
 	return true, nil
 }
 
@@ -478,16 +497,15 @@ func (h *IbmPublicIPHandler) RemoveDefaultPublicIP(vmIID irs.IID) (bool, error) 
 	hiscallInfo := GetCallLogScheme(h.Region, call.PUBLICIP, vmIID.NameId, "RemoveDefaultPublicIP()")
 	start := call.Start()
 
-	instanceOptions := &vpcv1.GetInstanceOptions{}
-	instanceOptions.SetID(vmIID.SystemId)
-	instance, _, err := h.VpcService.GetInstanceWithContext(h.Ctx, instanceOptions)
+	// resolves the VM by SystemId, or by NameId when SystemId is empty
+	instance, err := getRawInstance(vmIID, h.VpcService, h.Ctx)
 	if err != nil {
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
 	}
 
-	if err := removeFloatingIps(*instance, h.VpcService, h.Ctx); err != nil {
+	if err := removeFloatingIps(instance, h.VpcService, h.Ctx); err != nil {
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -500,17 +518,19 @@ func (h *IbmPublicIPHandler) RemoveDefaultPublicIP(vmIID irs.IID) (bool, error) 
 
 // waitForFloatingIPAvailable polls until the floating IP has no target (Available) or timeout.
 func (h *IbmPublicIPHandler) waitForFloatingIPAvailable(floatingIPId string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	err := waitUntil(timeout, ibmWaitInterval, func() (bool, error) {
 		opts := &vpcv1.GetFloatingIPOptions{ID: &floatingIPId}
-		fip, _, err := h.VpcService.GetFloatingIPWithContext(h.Ctx, opts)
+		fip, res, err := h.VpcService.GetFloatingIPWithContext(h.Ctx, opts)
 		if err != nil {
-			return err
+			if isIbmHTTPNotFound(res) {
+				return false, abortWait(fmt.Errorf("floating IP %s disappeared while waiting for it to be disassociated", floatingIPId))
+			}
+			return false, err
 		}
-		if fip.Target == nil {
-			return nil
-		}
-		time.Sleep(2 * time.Second)
+		return fip.Target == nil, nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to wait for floating IP %s to be disassociated: %w", floatingIPId, err)
 	}
-	return fmt.Errorf("timeout waiting for floating IP %s to become Available", floatingIPId)
+	return nil
 }

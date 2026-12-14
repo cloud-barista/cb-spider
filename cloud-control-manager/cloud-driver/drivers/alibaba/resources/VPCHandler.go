@@ -396,65 +396,33 @@ func (VPCHandler *AlibabaVPCHandler) WaitForSubnetAvailable(vSwitchId string) er
 func (VPCHandler *AlibabaVPCHandler) WaitForSubnetDeleted(vSwitchId string) error {
 	cblogger.Debugf("======> Waiting until VSwitch [%s] is deleted.", vSwitchId)
 
-	maxRetryCnt := 20
-	curRetryCnt := 0
-
 	request := vpc.CreateDescribeVSwitchesRequest()
 	request.Scheme = "https"
 	request.VSwitchId = vSwitchId
 
-	for {
+	return waitUntil("VSwitch "+vSwitchId+" is deleted", vpcDeleteWaitTimeout, vpcDeleteWaitInterval, func() (bool, error) {
 		result, err := VPCHandler.Client.DescribeVSwitches(request)
 		if err != nil {
-			return err
+			return false, err
 		}
-
-		if len(result.VSwitches.VSwitch) < 1 {
-			cblogger.Infof("VSwitch [%s] deletion confirmed.", vSwitchId)
-			break
-		}
-
-		curRetryCnt++
-		if curRetryCnt > maxRetryCnt {
-			return errors.New("Timeout: VSwitch [" + vSwitchId + "] deletion did not complete within 1 minute.")
-		}
-		cblogger.Debugf("Waiting for VSwitch [%s] deletion. (%d/%d)", vSwitchId, curRetryCnt, maxRetryCnt)
-		time.Sleep(time.Second * 3)
-	}
-
-	return nil
+		return len(result.VSwitches.VSwitch) < 1, nil
+	})
 }
 
 func (VPCHandler *AlibabaVPCHandler) WaitForVPCDeleted(vpcId string) error {
 	cblogger.Debugf("======> Waiting until VPC [%s] is deleted.", vpcId)
 
-	maxRetryCnt := 20
-	curRetryCnt := 0
-
 	request := vpc.CreateDescribeVpcsRequest()
 	request.Scheme = "https"
 	request.VpcId = vpcId
 
-	for {
+	return waitUntil("VPC "+vpcId+" is deleted", vpcDeleteWaitTimeout, vpcDeleteWaitInterval, func() (bool, error) {
 		result, err := VPCHandler.Client.DescribeVpcs(request)
 		if err != nil {
-			return err
+			return false, err
 		}
-
-		if len(result.Vpcs.Vpc) < 1 {
-			cblogger.Infof("VPC [%s] deletion confirmed.", vpcId)
-			break
-		}
-
-		curRetryCnt++
-		if curRetryCnt > maxRetryCnt {
-			return errors.New("Timeout: VPC [" + vpcId + "] deletion did not complete within 1 minute.")
-		}
-		cblogger.Debugf("Waiting for VPC [%s] deletion. (%d/%d)", vpcId, curRetryCnt, maxRetryCnt)
-		time.Sleep(time.Second * 3)
-	}
-
-	return nil
+		return len(result.Vpcs.Vpc) < 1, nil
+	})
 }
 
 func (VPCHandler *AlibabaVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
@@ -840,7 +808,9 @@ func (VPCHandler *AlibabaVPCHandler) cleanUpClusterNatGateways(vpcId string) err
 	var natGatewayIds []string
 	for _, ngw := range ngws {
 		natGatewayId := tea.StringValue(ngw.NatGatewayId)
-		cleanNatGatewayWithEip(VPCHandler.Vpc2016Client, regionId, natGatewayId)
+		if err := cleanNatGatewayWithEip(VPCHandler.Vpc2016Client, regionId, natGatewayId); err != nil {
+			return fmt.Errorf("failed to clean up the NAT Gateway created for clusters in VPC(%s): %w", vpcId, err)
+		}
 		cblogger.Infof("Internet NAT Gateway(ID=%s) created for clusters will be deleted.", natGatewayId)
 		natGatewayIds = append(natGatewayIds, natGatewayId)
 	}

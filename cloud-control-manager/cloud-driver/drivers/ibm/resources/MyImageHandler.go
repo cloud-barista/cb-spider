@@ -417,19 +417,48 @@ func (myImageHandler *IbmMyImageHandler) cleanSnapshotByMyImage(myImageIID irs.I
 		myImageNameId = myImageIID.NameId
 	}
 
-	if myImageNameId != "" {
-		for _, snapshot := range snapshots {
-			parsed := strings.Split(*snapshot.Name, DEV)[0]
-			if parsed == myImageNameId {
-				deleteSnapshotOptions := vpcv1.DeleteSnapshotOptions{
-					ID: snapshot.ID,
-				}
-				myImageHandler.VpcService.DeleteSnapshotWithContext(myImageHandler.Ctx, &deleteSnapshotOptions)
+	if myImageNameId == "" {
+		return nil
+	}
+
+	// Request the deletion of every snapshot of the MyImage first, then wait for all of them.
+	var deleteErrs []error
+	var requestedIDs []string
+	for _, snapshot := range snapshots {
+		parsed := strings.Split(*snapshot.Name, DEV)[0]
+		if parsed == myImageNameId {
+			deleteSnapshotOptions := vpcv1.DeleteSnapshotOptions{
+				ID: snapshot.ID,
 			}
+			res, err := myImageHandler.VpcService.DeleteSnapshotWithContext(myImageHandler.Ctx, &deleteSnapshotOptions)
+			if err != nil {
+				if isIbmHTTPNotFound(res) {
+					continue // already gone
+				}
+				deleteErrs = append(deleteErrs, fmt.Errorf("failed to delete snapshot %s: %w", *snapshot.ID, err))
+				continue
+			}
+			requestedIDs = append(requestedIDs, *snapshot.ID)
 		}
 	}
 
-	return nil
+	// Snapshots are deleted asynchronously ('deleting'); wait until each one is gone (404).
+	for _, id := range requestedIDs {
+		snapshotID := id
+		err := waitUntilIbmResourceGone("snapshot", snapshotID, ibmDeleteWaitTimeout, ibmWaitInterval,
+			func() (string, *core.DetailedResponse, error) {
+				snapshot, res, err := myImageHandler.VpcService.GetSnapshotWithContext(myImageHandler.Ctx, &vpcv1.GetSnapshotOptions{ID: &snapshotID})
+				if err != nil {
+					return "", res, err
+				}
+				return core.StringNilMapper(snapshot.LifecycleState), res, nil
+			})
+		if err != nil {
+			deleteErrs = append(deleteErrs, err)
+		}
+	}
+
+	return errors.Join(deleteErrs...)
 }
 
 func getSnapshotStatus(status string) irs.MyImageStatus {

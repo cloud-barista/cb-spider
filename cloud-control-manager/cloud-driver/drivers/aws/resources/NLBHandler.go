@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/awserr"
+	"github.com/aws/aws-sdk-go/aws/request"
 
 	//"github.com/aws/aws-sdk-go/service/elb"
 
@@ -1166,7 +1168,7 @@ func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	//nlbInfo.VMGroup = irs.VMGroupInfo{}
 	if nlbInfo.VMGroup.CspID != "" {
 		cblogger.Infof("[%s] TargetGroup deletion started", nlbInfo.VMGroup.CspID)
-		_, errDeleteTargetGroup := NLBHandler.DeleteTargetGroup(&nlbInfo.VMGroup.CspID)
+		errDeleteTargetGroup := NLBHandler.deleteTargetGroupWhenFree(nlbInfo.VMGroup.CspID)
 		if errDeleteTargetGroup != nil {
 			cblogger.Error(errDeleteTargetGroup.Error())
 			return false, errDeleteTargetGroup
@@ -1220,10 +1222,75 @@ func (NLBHandler *AwsNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	cblogger.Infof("NLB [%s] deleted successfully", nlbIID.SystemId)
 	cblogger.Debug(result)
 
+	// DeleteLoadBalancer is async: wait until the NLB and its network interfaces are gone,
+	// otherwise a following subnet/VPC/security group delete fails with DependencyViolation.
+	if err := NLBHandler.waitUntilNLBGone(nlbInfo.IId.SystemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+
+	cblogger.Infof("NLB [%s] deleted successfully", nlbIID.SystemId)
+
 	return true, nil
+}
+
+const (
+	nlbDeleteWaitTimeout        = 10 * time.Minute
+	nlbDeleteWaitInterval       = 10 * time.Second
+	nlbTargetGroupInUseTimeout  = 2 * time.Minute
+	nlbTargetGroupInUseInterval = 5 * time.Second
+)
+
+// deleteTargetGroupWhenFree deletes the target group, retrying while AWS still reports it in use
+// by the listener that was just deleted (ResourceInUse). Other errors fail at once.
+func (NLBHandler *AwsNLBHandler) deleteTargetGroupWhenFree(targetGroupArn string) error {
+	return waitUntilGone("target group "+targetGroupArn+" to be deleted", nlbTargetGroupInUseTimeout, nlbTargetGroupInUseInterval, func() (bool, error) {
+		_, err := NLBHandler.DeleteTargetGroup(aws.String(targetGroupArn))
+		if err == nil {
+			return true, nil
+		}
+		if awsErrCode(err) == elbv2.ErrCodeResourceInUseException {
+			return false, nil
+		}
+		return false, stopWaiting(err)
+	})
+}
+
+// waitUntilNLBGone waits until DescribeLoadBalancers no longer finds the NLB and then until the
+// NLB's network interfaces ("ELB net/<name>/<id>") are released.
+func (NLBHandler *AwsNLBHandler) waitUntilNLBGone(nlbArn string) error {
+	err := NLBHandler.Client.WaitUntilLoadBalancersDeletedWithContext(aws.BackgroundContext(),
+		&elbv2.DescribeLoadBalancersInput{LoadBalancerArns: []*string{aws.String(nlbArn)}},
+		request.WithWaiterDelay(request.ConstantWaiterDelay(nlbDeleteWaitInterval)),
+		request.WithWaiterMaxAttempts(int(nlbDeleteWaitTimeout/nlbDeleteWaitInterval)))
+	if err != nil {
+		return fmt.Errorf("failed to wait until NLB %s is deleted: %w", nlbArn, err)
+	}
+
+	if NLBHandler.VMClient == nil {
+		return nil
+	}
+	eniDesc, err := nlbENIDescription(nlbArn)
+	if err != nil {
+		cblogger.Warnf("skip waiting for the network interfaces of NLB %s: %v", nlbArn, err)
+		return nil
+	}
+	input := &ec2.DescribeNetworkInterfacesInput{
+		Filters: []*ec2.Filter{{Name: aws.String("description"), Values: []*string{aws.String(eniDesc)}}},
+	}
+	return waitUntilGone("network interfaces of NLB "+nlbArn+" to be released", nlbDeleteWaitTimeout, nlbDeleteWaitInterval, func() (bool, error) {
+		out, err := NLBHandler.VMClient.DescribeNetworkInterfaces(input)
+		if err != nil {
+			return false, err
+		}
+		if len(out.NetworkInterfaces) > 0 {
+			cblogger.Infof("waiting for %d network interface(s) of NLB %s to be released", len(out.NetworkInterfaces), nlbArn)
+			return false, nil
+		}
+		return true, nil
+	})
 }
 
 // ------ Frontend Control

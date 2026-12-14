@@ -197,7 +197,7 @@ func (h *TencentPublicIPHandler) DeletePublicIP(publicIPIID irs.IID) (bool, erro
 	req := tencentvpc.NewReleaseAddressesRequest()
 	req.AddressIds = []*string{common.StringPtr(systemId)}
 
-	_, err := h.VPCClient.ReleaseAddresses(req)
+	resp, err := h.VPCClient.ReleaseAddresses(req)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
 		cblogger.Error(err)
@@ -206,7 +206,38 @@ func (h *TencentPublicIPHandler) DeletePublicIP(publicIPIID irs.IID) (bool, erro
 	}
 	LoggingInfo(hiscallInfo, start)
 
+	// ReleaseAddresses is asynchronous: wait for its task, then until the EIP is no longer listed.
+	if resp.Response != nil {
+		if err := h.waitTask(resp.Response.TaskId); err != nil {
+			cblogger.Error(err)
+			return false, err
+		}
+	}
+	if err := h.waitEipGone(systemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+
 	return true, nil
+}
+
+// waitEipGone polls DescribeAddresses until the EIP is no longer listed.
+func (h *TencentPublicIPHandler) waitEipGone(addressId string) error {
+	return waitUntil("the release of the EIP "+addressId, deleteWaitTimeout, deleteWaitInterval, func() (bool, error) {
+		req := tencentvpc.NewDescribeAddressesRequest()
+		req.AddressIds = []*string{common.StringPtr(addressId)}
+		resp, err := h.VPCClient.DescribeAddresses(req)
+		if err != nil {
+			if isTencentNotFoundError(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		if resp.Response == nil {
+			return false, fmt.Errorf("empty DescribeAddresses response")
+		}
+		return len(resp.Response.AddressSet) == 0, nil
+	})
 }
 
 // extractTencentPublicIPInfo converts a Tencent Address to irs.PublicIPInfo.

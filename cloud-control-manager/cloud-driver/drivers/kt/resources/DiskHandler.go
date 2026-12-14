@@ -257,7 +257,40 @@ func (diskHandler *KTVpcDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
 	}
 	loggingInfo(callLogInfo, start)
 
+	// Volume deletion is asynchronous; wait until the volume is gone so that a failure ('error_deleting') is reported.
+	if waitErr := diskHandler.waitForDiskDeletion(diskIID.SystemId); waitErr != nil {
+		newErr := fmt.Errorf("failed to wait for the disk [%s] to be deleted: %w", diskIID.SystemId, waitErr)
+		cblogger.Error(newErr.Error())
+		loggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+
 	return true, nil
+}
+
+// waitForDiskDeletion waits until the volume returns 'not found', failing fast on 'error_deleting'.
+func (diskHandler *KTVpcDiskHandler) waitForDiskDeletion(volumeId string) error {
+	return waitUntilGone(5*time.Minute, 5*time.Second, func() (bool, error) {
+		vol, err := volumes2.Get(diskHandler.VolumeClient, volumeId).Extract()
+		if err != nil {
+			if isKTNotFoundErr(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		return diskDeletionDone(vol.Status)
+	})
+}
+
+// diskDeletionDone classifies a KT volume status seen while waiting for the volume deletion.
+func diskDeletionDone(status string) (bool, error) {
+	switch strings.ToLower(status) {
+	case "deleted":
+		return true, nil
+	case "error_deleting":
+		return false, fmt.Errorf("the disk status is '%s': %w", status, errTerminalState)
+	}
+	return false, nil
 }
 
 func (diskHandler *KTVpcDiskHandler) AttachDisk(diskIID irs.IID, vmIID irs.IID) (irs.DiskInfo, error) {

@@ -57,11 +57,11 @@ func mappingNICInfo(eni ecs.NetworkInterfaceSet) (irs.NICInfo, error) {
 			NameId:   eni.NetworkInterfaceName,
 			SystemId: eni.NetworkInterfaceId,
 		},
-		VpcIID:     vpcIID,
-		SubnetIID:  subnetIID,
-		PrivateIP:  eni.PrivateIpAddress,
-		MACAddress: eni.MacAddress,
-		Status:     alibabaStatusToNICStatus(eni.Status),
+		VpcIID:      vpcIID,
+		SubnetIID:   subnetIID,
+		PrivateIP:   eni.PrivateIpAddress,
+		MACAddress:  eni.MacAddress,
+		Status:      alibabaStatusToNICStatus(eni.Status),
 		CreatedTime: createdTime,
 	}
 
@@ -304,7 +304,47 @@ func (nicHandler *AlibabaNICHandler) DeleteNIC(nicIID irs.IID) (bool, error) {
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
+	// DeleteNetworkInterface is async (Deleting): wait until the ENI is gone, so that a VSwitch or
+	// security group delete right after this call is not rejected with a dependency error
+	err = waitUntil("NIC "+nicIID.SystemId+" is deleted", nicDeleteWaitTimeout, nicDeleteWaitInterval, func() (bool, error) {
+		enis, err := nicHandler.describeENIs(nicIID.SystemId)
+		if err != nil {
+			return false, err
+		}
+		return len(enis) == 0, nil
+	})
+	if err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
+
 	return true, nil
+}
+
+// describeENIs returns the ENIs with the given ID; an empty list means the ENI does not exist.
+func (nicHandler *AlibabaNICHandler) describeENIs(nicId string) ([]ecs.NetworkInterfaceSet, error) {
+	request := ecs.CreateDescribeNetworkInterfacesRequest()
+	request.RegionId = nicHandler.Region.Region
+	request.NetworkInterfaceId = &[]string{nicId}
+	result, err := nicHandler.EcsClient.DescribeNetworkInterfaces(request)
+	if err != nil {
+		return nil, err
+	}
+	return result.NetworkInterfaceSets.NetworkInterfaceSet, nil
+}
+
+// waitENIStatusAvailable waits until the ENI is Available (detached from its instance).
+func (nicHandler *AlibabaNICHandler) waitENIStatusAvailable(nicId string) error {
+	return waitUntil("NIC "+nicId+" is Available", nicDeleteWaitTimeout, nicDeleteWaitInterval, func() (bool, error) {
+		enis, err := nicHandler.describeENIs(nicId)
+		if err != nil {
+			return false, err
+		}
+		if len(enis) == 0 {
+			return false, stopWaiting(fmt.Errorf("NIC %s is not found", nicId))
+		}
+		return enis[0].Status == "Available", nil
+	})
 }
 
 // AttachNIC attaches a NIC to a VM.
@@ -363,6 +403,13 @@ func (nicHandler *AlibabaNICHandler) DetachNIC(nicIID irs.IID) (bool, error) {
 		return false, fmt.Errorf("failed to detach NIC %s from VM %s: %w", nicIID.SystemId, nicInfo.OwnerVM.SystemId, err)
 	}
 	calllogger.Info(call.String(hiscallInfo))
+
+	// DetachNetworkInterface is async (Detaching -> Available): wait, so that a DeleteNIC right after
+	// this call is not rejected
+	if err := nicHandler.waitENIStatusAvailable(nicIID.SystemId); err != nil {
+		cblogger.Error(err)
+		return false, err
+	}
 
 	return true, nil
 }

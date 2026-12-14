@@ -1081,27 +1081,19 @@ func (vpcHandler *KTVpcVPCHandler) isSubnetDeleted(networkId string) (bool, erro
 	return true, nil
 }
 
-// waitForSubnetDeletion waits for a subnet to be deleted.
+// waitForSubnetDeletion waits until the subnet is no longer listed.
+// Tier deletion is asynchronous and can take minutes. A list error is not treated as deleted;
+// a few transient list errors in a row are tolerated, then it fails.
 func (vpcHandler *KTVpcVPCHandler) waitForSubnetDeletion(networkId string) error {
 	cblogger.Info("KT Cloud VPC driver: called waitForSubnetDeletion()!!")
 
-	// Tier deletion is asynchronous and can take minutes
-	maxAttempts := 60
-	delaySeconds := 5
-
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
+	return waitUntilGone(5*time.Minute, 5*time.Second, func() (bool, error) {
 		deleted, err := vpcHandler.isSubnetDeleted(networkId)
-		if err != nil {
-			cblogger.Warnf("Error checking subnet deletion (attempt %d/%d): %v", attempt, maxAttempts, err)
-		} else if deleted {
-			cblogger.Infof("Subnet [%s] has been deleted", networkId)
-			return nil
-		} else {
-			cblogger.Infof("Subnet [%s] is still being deleted (attempt %d/%d)", networkId, attempt, maxAttempts)
+		if err == nil && !deleted {
+			cblogger.Infof("Subnet [%s] is still being deleted", networkId)
 		}
-		time.Sleep(time.Duration(delaySeconds) * time.Second)
-	}
-	return fmt.Errorf("maximum number of attempts (%d) exceeded waiting for subnet [%s] to be deleted", maxAttempts, networkId)
+		return deleted, err
+	})
 }
 
 // getSubnet retrieves detailed information about a specific subnet by its IID

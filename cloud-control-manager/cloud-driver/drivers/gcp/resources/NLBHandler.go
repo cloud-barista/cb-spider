@@ -682,8 +682,6 @@ func (nlbHandler *GCPNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	regionID := nlbHandler.Region.Region
 	targetPoolName := nlbIID.SystemId
 
-	allDeleted := false
-
 	forwardingRuleDeleteResult, err := nlbHandler.deleteRegionForwardingRules(regionID, nlbIID)
 	if err != nil {
 		cblogger.Error("DeleteNLB forwardingRule ", forwardingRuleDeleteResult, err)
@@ -723,7 +721,27 @@ func (nlbHandler *GCPNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 		//return false, err
 	}
 
-	// 삭제 결과 return
+	return summarizeNLBDeleteResults(targetPoolName, deleteResultMap)
+}
+
+// errGCPNLBForwardingRuleNotFound marks that no forwarding rule of the NLB was found.
+var errGCPNLBForwardingRuleNotFound = errors.New("the forwarding rule of the NLB was not found")
+
+// isGCPNotFoundError reports whether err is a real GCP 404 (or the NLB's own forwarding-rule not-found marker).
+// Other errors (network, context, operation timeout or failure) are not a proof that the resource is gone.
+func isGCPNotFoundError(err error) bool {
+	if errors.Is(err, errGCPNLBForwardingRuleNotFound) {
+		return true
+	}
+	var gErr *googleapi.Error
+	return errors.As(err, &gErr) && gErr.Code == ErrorCode_NotFound
+}
+
+// summarizeNLBDeleteResults turns the per-component delete errors into DeleteNLB's result.
+// A component counts as already gone only on a real 404; any other error is reported as a failure.
+// It used to count every error that was not a *googleapi.Error (e.g. a network error, an operation
+// timeout or a failed operation) as 404, so a failed delete could be reported as success or as not found.
+func summarizeNLBDeleteResults(targetPoolName string, deleteResultMap map[string]error) (bool, error) {
 	returnMsg := String_Empty
 	resourceIdx := 1
 
@@ -731,30 +749,25 @@ func (nlbHandler *GCPNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 	resourceCount404 := 0
 	for errKey, errMsg := range deleteResultMap {
 		if errMsg != nil {
-			isValidCode, isValidErrorFormat := checkErrorCode(ErrorCode_NotFound, errMsg)
-			cblogger.Error("DeleteNLB checkErrorCode: ", errKey, errMsg, isValidCode, isValidErrorFormat)
-			if !isValidCode && isValidErrorFormat {
-				returnMsg += "(" + strconv.Itoa(resourceIdx) + ") " + errKey + " " + errMsg.Error()
-				resourceIdx++
-			} else {
+			if isGCPNotFoundError(errMsg) {
 				// 404 면 이미 지워진 것일 수 있음
 				resourceCount404++
+			} else {
+				cblogger.Error("DeleteNLB failed: ", errKey, errMsg)
+				returnMsg += "(" + strconv.Itoa(resourceIdx) + ") " + errKey + " " + errMsg.Error()
+				resourceIdx++
 			}
 			resourceCountTotal++
 		}
 	}
 
 	if resourceCountTotal > 0 && resourceCountTotal == resourceCount404 {
-		return allDeleted, errors.New("The resource NLB " + targetPoolName + " was not found")
+		return false, fmt.Errorf("the resource NLB %s was not found", targetPoolName)
 	}
 	if resourceIdx == 1 { // error 없으면
-		allDeleted = true
-		return allDeleted, nil
-	} else {
-		return allDeleted, errors.New(returnMsg)
+		return true, nil
 	}
-
-	return allDeleted, nil
+	return false, errors.New(returnMsg)
 }
 
 //------ Frontend Control
@@ -1594,7 +1607,7 @@ func (nlbHandler *GCPNLBHandler) deleteRegionForwardingRules(regionID string, nl
 	deleteCount := 0
 	itemLength := len(forwardingRuleList.Items)
 	if itemLength == 0 {
-		return String_Empty, errors.New("Error 404: The Forwarding Rule resource of " + targetPoolId + " was not found")
+		return String_Empty, fmt.Errorf("error 404: the forwarding rule resource of %s was not found: %w", targetPoolId, errGCPNLBForwardingRuleNotFound)
 	}
 	for _, forwardingRule := range forwardingRuleList.Items {
 		err := nlbHandler.deleteRegionForwardingRule(regionID, forwardingRule.Name)

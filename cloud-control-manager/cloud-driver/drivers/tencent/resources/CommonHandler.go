@@ -3,12 +3,12 @@ package resources
 import (
 	"errors"
 	"fmt"
-	"time"
 	"strconv"
+	"time"
 
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
-	
+
 	cbs "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cbs/v20170312"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 	cvm "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm/v20170312"
@@ -65,32 +65,28 @@ func DescribeDisksByDiskID(client *cbs.Client, diskIID irs.IID) (cbs.Disk, error
 	return *diskList[0], nil
 }
 
+// WaitForDelete waits until the image is no longer listed. It succeeds only when the image is gone.
 func WaitForDelete(client *cvm.Client, imageIID irs.IID) (bool, error) {
-	var imageIIDList []irs.IID
-	imageIIDList = append(imageIIDList, imageIID)
-
-	curRetryCnt := 0
-	maxRetryCnt := 120
-	for {
-		imageList, err := DescribeImages(client, imageIIDList, nil)
+	err := waitUntil("the deletion of the image "+imageIID.SystemId, deleteWaitTimeout, deleteWaitInterval, func() (bool, error) {
+		imageList, err := DescribeImages(client, []irs.IID{imageIID}, nil)
 		if err != nil {
-			cblogger.Error(err.Error())
+			if isTencentNotFoundError(err) {
+				return true, nil
+			}
+			return false, err
 		}
-
-		if len(imageList) == 0 {
-			cblogger.Info("Image deletion is complete and stops waiting.")
-			break
+		for _, image := range imageList {
+			if image != nil && image.ImageId != nil && *image.ImageId == imageIID.SystemId {
+				return false, nil
+			}
 		}
-
-		curRetryCnt++
-		cblogger.Info("Image deletion has not been completed, so we will look up the climate for 1 second.")
-		time.Sleep(time.Second * 1)
-		if curRetryCnt > maxRetryCnt {
-			cblogger.Errorf("If you wait for a long time (%d seconds), the deletion of the image does not complete, so forcefully stop.", maxRetryCnt)
-			return false, errors.New("Failed to delete image")
-		}
+		return true, nil
+	})
+	if err != nil {
+		cblogger.Error(err)
+		return false, err
 	}
-
+	cblogger.Info("Image deletion is complete and stops waiting.")
 	return true, nil
 }
 
@@ -315,7 +311,7 @@ func DescribeZones(client *cvm.Client) (*cvm.DescribeZonesResponse, error) {
 }
 
 // subnet 목록 조회 by vpc
-func ListSubnet(client *vpc.Client, reqVpcId string) ([]irs.SubnetInfo, error){
+func ListSubnet(client *vpc.Client, reqVpcId string) ([]irs.SubnetInfo, error) {
 	cblogger.Infof("reqVpcId : [%s]", reqVpcId)
 	var arrSubnetInfoList []irs.SubnetInfo
 
@@ -369,7 +365,7 @@ func ListSubnet(client *vpc.Client, reqVpcId string) ([]irs.SubnetInfo, error){
 		resSubnetInfo := irs.SubnetInfo{
 			IId:       irs.IID{SystemId: *curSubnet.SubnetId, NameId: *curSubnet.SubnetName},
 			IPv4_CIDR: *curSubnet.CidrBlock,
-			Zone: *curSubnet.Zone,
+			Zone:      *curSubnet.Zone,
 			//Status:    *subnetInfo.State,
 		}
 
@@ -386,14 +382,13 @@ func ListSubnet(client *vpc.Client, reqVpcId string) ([]irs.SubnetInfo, error){
 }
 
 // subnet 단건 조회
-func GetSubnet(client *vpc.Client, reqVpcId string, reqSubnetId string) (irs.SubnetInfo, error){
+func GetSubnet(client *vpc.Client, reqVpcId string, reqSubnetId string) (irs.SubnetInfo, error) {
 	resultSubnetInfo := irs.SubnetInfo{}
 	subnetList, err := ListSubnet(client, reqVpcId)
 	if err != nil {
 		return resultSubnetInfo, err
 	}
 
-	
 	for _, curSubnet := range subnetList {
 		if curSubnet.IId.SystemId == reqSubnetId {
 			return curSubnet, nil
@@ -401,5 +396,5 @@ func GetSubnet(client *vpc.Client, reqVpcId string, reqSubnetId string) (irs.Sub
 	}
 
 	// 못찾으면 not found error
-	return resultSubnetInfo, errors.New("cannot find the subnet")	
+	return resultSubnetInfo, errors.New("cannot find the subnet")
 }

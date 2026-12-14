@@ -343,29 +343,13 @@ func (vpcHandler *IbmVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 			}
 		}
 	}
-	// subnets delete Time delay
-	curRetryCnt := 0
-	maxRetryCnt := 60
-	for {
-		rawDeleteSubnets, err := getVPCRawSubnets(vpc, vpcHandler.VpcService, vpcHandler.Ctx)
-		if err != nil {
-			delErr := errors.New(fmt.Sprintf("Failed to Delete VPC err = %s", err.Error()))
-			cblogger.Error(delErr.Error())
-			LoggingError(hiscallInfo, delErr)
-			return false, delErr
-		}
-		if rawDeleteSubnets == nil {
-			break
-		}
-		curRetryCnt++
-		time.Sleep(1 * time.Second)
-		if curRetryCnt > maxRetryCnt {
-			err = errors.New("failed delete VPC - subnets delete TimeOut")
-			delErr := errors.New(fmt.Sprintf("Failed to Delete VPC err = %s", err.Error()))
-			cblogger.Error(delErr.Error())
-			LoggingError(hiscallInfo, delErr)
-			return false, delErr
-		}
+	// Subnets are deleted asynchronously ('deleting'); wait until none of this VPC is listed,
+	// because IBM refuses to delete a VPC that still has subnets.
+	if err := waitVPCSubnetsDeleted(vpc, vpcHandler.VpcService, vpcHandler.Ctx); err != nil {
+		delErr := fmt.Errorf("failed to delete VPC: %w", err)
+		cblogger.Error(delErr.Error())
+		LoggingError(hiscallInfo, delErr)
+		return false, delErr
 	}
 
 	// Delete all Prefix Addresses related to this VPC
@@ -398,12 +382,56 @@ func (vpcHandler *IbmVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		LoggingError(hiscallInfo, delErr)
 		return false, delErr
 	}
+	// The VPC is deleted asynchronously ('deleting'); wait until it is gone (404).
+	if err := waitUntilIbmResourceGone("VPC", *vpc.ID, ibmDeleteWaitTimeout, ibmWaitInterval,
+		func() (string, *core.DetailedResponse, error) {
+			rawVPC, res, err := vpcHandler.VpcService.GetVPCWithContext(vpcHandler.Ctx, &vpcv1.GetVPCOptions{ID: vpc.ID})
+			if err != nil {
+				return "", res, err
+			}
+			return core.StringNilMapper(rawVPC.Status), res, nil
+		}); err != nil {
+		delErr := fmt.Errorf("failed to delete VPC: %w", err)
+		cblogger.Error(delErr.Error())
+		LoggingError(hiscallInfo, delErr)
+		return false, delErr
+	}
 	LoggingInfo(hiscallInfo, start)
 
 	deleteUnusedTags(vpcHandler.TaggingService)
 
 	return true, nil
 }
+
+// waitVPCSubnetsDeleted waits until no subnet of the VPC is listed.
+func waitVPCSubnetsDeleted(vpc vpcv1.VPC, vpcService *vpcv1.VpcV1, ctx context.Context) error {
+	remaining := 0
+	err := waitUntil(ibmDeleteWaitTimeout, ibmWaitInterval, func() (bool, error) {
+		subnets, err := getVPCRawSubnets(vpc, vpcService, ctx)
+		if err != nil {
+			return false, err
+		}
+		remaining = len(subnets)
+		return remaining == 0, nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to wait for the subnets of the VPC to be deleted (%d remaining): %w", remaining, err)
+	}
+	return nil
+}
+
+// waitSubnetDeleted waits until the subnet is gone (404).
+func waitSubnetDeleted(subnetID string, vpcService *vpcv1.VpcV1, ctx context.Context) error {
+	return waitUntilIbmResourceGone("subnet", subnetID, ibmDeleteWaitTimeout, ibmWaitInterval,
+		func() (string, *core.DetailedResponse, error) {
+			subnet, res, err := vpcService.GetSubnetWithContext(ctx, &vpcv1.GetSubnetOptions{ID: core.StringPtr(subnetID)})
+			if err != nil {
+				return "", res, err
+			}
+			return core.StringNilMapper(subnet.Status), res, nil
+		})
+}
+
 func (vpcHandler *IbmVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.SubnetInfo) (irs.VPCInfo, error) {
 	hiscallInfo := GetCallLogScheme(vpcHandler.Region, call.VPCSUBNET, subnetInfo.IId.NameId, "AddSubnet()")
 	start := call.Start()
@@ -521,15 +549,14 @@ func (vpcHandler *IbmVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs.IID)
 			}
 			cblogger.Infof("[DEBUG] Requested deletion for subnet %s", *subnet.ID)
 
-			// Step 2: Wait for subnet deletion to be reflected on IBM side
-			for retry := 0; retry < 10; retry++ {
-				_, _, checkErr := vpcHandler.VpcService.GetSubnetWithContext(vpcHandler.Ctx, &vpcv1.GetSubnetOptions{ID: subnet.ID})
-				if checkErr != nil {
-					cblogger.Infof("[DEBUG] Subnet %s deletion confirmed after %d retries", *subnet.ID, retry)
-					break
-				}
-				time.Sleep(2 * time.Second)
+			// Step 2: Wait until the subnet is gone (404); only then can its address prefix be deleted
+			if err := waitSubnetDeleted(*subnet.ID, vpcHandler.VpcService, vpcHandler.Ctx); err != nil {
+				delErr := fmt.Errorf("failed to delete subnet: %w", err)
+				cblogger.Error(delErr.Error())
+				LoggingError(hiscallInfo, delErr)
+				return false, delErr
 			}
+			cblogger.Infof("Subnet %s deletion confirmed", *subnet.ID)
 
 			// Step 3: Delete corresponding Prefix Address after subnet deletion
 			listOpt := &vpcv1.ListVPCAddressPrefixesOptions{}
@@ -1057,15 +1084,14 @@ func (vpcHandler *IbmVPCHandler) cleanupSubnetPublicGateway(subnetId string) err
 
 // cleanupUnusedPublicGateway deletes public gateway if it's not used by any subnets
 func (vpcHandler *IbmVPCHandler) cleanupUnusedPublicGateway(publicGatewayId, vpcId string) error {
-	// List all subnets in the VPC to check if any still use this public gateway
-	listSubnetsOptions := vpcHandler.VpcService.NewListSubnetsOptions()
-	subnets, _, err := vpcHandler.VpcService.ListSubnetsWithContext(vpcHandler.Ctx, listSubnetsOptions)
+	// List all subnets in the VPC (all pages) to check if any still use this public gateway
+	subnets, err := getVPCRawSubnets(vpcv1.VPC{ID: core.StringPtr(vpcId)}, vpcHandler.VpcService, vpcHandler.Ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list subnets: %w", err)
 	}
 
 	// Check if any subnet in the same VPC is still using this public gateway
-	for _, subnet := range subnets.Subnets {
+	for _, subnet := range subnets {
 		if subnet.VPC != nil && subnet.VPC.ID != nil && *subnet.VPC.ID == vpcId {
 			getSubnetPublicGatewayOptions := vpcHandler.VpcService.NewGetSubnetPublicGatewayOptions(*subnet.ID)
 			subnetPublicGateway, response, err := vpcHandler.VpcService.GetSubnetPublicGatewayWithContext(vpcHandler.Ctx, getSubnetPublicGatewayOptions)
@@ -1084,6 +1110,19 @@ func (vpcHandler *IbmVPCHandler) cleanupUnusedPublicGateway(publicGatewayId, vpc
 	_, err = vpcHandler.VpcService.DeletePublicGatewayWithContext(vpcHandler.Ctx, deletePublicGatewayOptions)
 	if err != nil {
 		return fmt.Errorf("failed to delete unused public gateway: %w", err)
+	}
+	// The public gateway is deleted asynchronously; wait until it is gone, because IBM refuses to
+	// delete a VPC that still has a public gateway.
+	err = waitUntilIbmResourceGone("public gateway", publicGatewayId, ibmDeleteWaitTimeout, ibmWaitInterval,
+		func() (string, *core.DetailedResponse, error) {
+			pgw, res, err := vpcHandler.VpcService.GetPublicGatewayWithContext(vpcHandler.Ctx, &vpcv1.GetPublicGatewayOptions{ID: core.StringPtr(publicGatewayId)})
+			if err != nil {
+				return "", res, err
+			}
+			return core.StringNilMapper(pgw.Status), res, nil
+		})
+	if err != nil {
+		return err
 	}
 
 	cblogger.Infof("Successfully deleted unused public gateway %s", publicGatewayId)

@@ -5,7 +5,6 @@ package resources
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"time"
 
@@ -228,48 +227,53 @@ func (myImageHandler AlibabaMyImageHandler) DeleteMyImage(myImageIID irs.IID) (b
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	// 이미지가 삭제될 때까지 대기
-	curRetryCnt := 0
-	maxRetryCnt := 600
-	for {
-		aliImage, err := DescribeImages(myImageHandler.Client, myImageHandler.Region, []irs.IID{myImageIID}, true)
+	// wait until the image is gone: DescribeImages without a status lists only Available images, so
+	// query every status, otherwise an image that is no longer Available looks deleted at once
+	err = waitUntil("MyImage "+myImageIID.SystemId+" is deleted", myImageDeleteWaitTimeout, myImageDeleteWaitInterval, func() (bool, error) {
+		images, err := listMyImagesAnyStatus(myImageHandler.Client, myImageHandler.Region, myImageIID)
 		if err != nil {
-			cblogger.Error(err.Error())
-			break
+			return false, err
 		}
-
-		if len(aliImage) == 0 { // return을 empty string 으로 할까?
-			break
-		}
-
-		aliImageState := ""
-		//if !reflect.ValueOf(aliImage[0]).IsNil() {
-		v := reflect.ValueOf(aliImage[0])
-		if v.Kind() == reflect.Ptr && !v.IsNil() {
-			aliImageState = aliImage[0].Status
-		}
-
-		curRetryCnt++
-		cblogger.Infof(" will check the status of MyImage after waiting for 1 second. What is the current status?[%s]", aliImageState)
-		time.Sleep(time.Second * 1)
-		if curRetryCnt > maxRetryCnt {
-			cblogger.Debugf("I waited for a long time (%d seconds), but the Status value of MyImage still hasn't changed to [%s], so I'm forcibly stopping.", maxRetryCnt)
-			return false, errors.New("I waited for a long time, but the status of the created MyImage still hasn't changed to [" + string(aliImageState) + "], so I'm stopping forcibly.")
-		}
+		return len(images) == 0, nil
+	})
+	if err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
 	}
 	cblogger.Info("MyImage deleted. requestId =" + response.RequestId)
 
-	// myImage에 연결된 snapshot들도 삭제
+	// delete the snapshots of the image too; a snapshot used by a custom image can be deleted only after
+	// the image is deleted, so retry a while
+	var snapshotErrs []error
 	for _, snapShotId := range snapShotIdList {
-		result, err := myImageHandler.DeleteSnapshotBySnapshotID(irs.IID{SystemId: snapShotId})
-		if err != nil {
-			cblogger.Info("Deleting SnapShot failed" + response.RequestId)
+		if snapShotId == "" {
+			continue
 		}
-		cblogger.Info("SnapShot deleted ", result, snapShotId)
+		var err error
+		for i := 1; i <= snapshotDeleteAttempts; i++ {
+			if _, err = myImageHandler.DeleteSnapshotBySnapshotID(irs.IID{SystemId: snapShotId}); err == nil {
+				break
+			}
+			if i < snapshotDeleteAttempts {
+				cblogger.Warnf("DeleteSnapshot %s failed (attempt %d/%d), retrying: %v", snapShotId, i, snapshotDeleteAttempts, err)
+				time.Sleep(snapshotDeleteInterval)
+			}
+		}
+		if err != nil {
+			cblogger.Errorf("failed to delete the snapshot [%s] of MyImage [%s]: %v", snapShotId, myImageIID.SystemId, err)
+			snapshotErrs = append(snapshotErrs, fmt.Errorf("snapshot %s: %w", snapShotId, err))
+			continue
+		}
+		cblogger.Infof("Snapshot [%s] of MyImage [%s] deleted", snapShotId, myImageIID.SystemId)
+	}
+	if len(snapshotErrs) > 0 {
+		err := fmt.Errorf("the MyImage %s was deleted but its snapshots were not, delete them manually: %w", myImageIID.SystemId, errors.Join(snapshotErrs...))
+		LoggingError(hiscallInfo, err)
+		return false, err
 	}
 
-	//cblogger.Debug(response)
-	return true, err
+	return true, nil
 }
 
 func ExtractMyImageDescribeInfo(aliMyImage *ecs.Image) (irs.MyImageInfo, error) {

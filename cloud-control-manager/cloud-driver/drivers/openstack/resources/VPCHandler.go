@@ -700,8 +700,11 @@ func (vpcHandler *OpenStackVPCHandler) vpcCleaner(vpcIId irs.IID) error {
 			}
 		}
 		err = routers.Delete(context.TODO(), vpcHandler.NetworkClient, router.ID).ExtractErr()
-		if err != nil {
-			cblogger.Error("Failed to Delete Router with Id %s, err=%s", router.ID, err)
+		if err != nil && !isNotFoundErr(err) {
+			// Stop before deleting the network: once the network is gone, a retry
+			// of DeleteVPC can no longer find this router, which would be leaked.
+			cblogger.Error(fmt.Sprintf("Failed to Delete Router with Id %s, err=%s", router.ID, err))
+			return fmt.Errorf("failed to delete router %s: %w", router.ID, err)
 		}
 	}
 

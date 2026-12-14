@@ -528,9 +528,12 @@ func DescribeImageById(svc *ec2.EC2, imageIID *irs.IID, owners []*string) (*ec2.
 			// Message from an error.
 			cblogger.Error(err.Error())
 		}
+		// Do not turn an API error (e.g. throttling) into "Image Not Found": Spider treats
+		// a not-found error on delete as "already gone" and would drop a live image.
+		return nil, err
 	}
 
-	if result.Images == nil || len(result.Images) == 0 {
+	if result == nil || len(result.Images) == 0 {
 		return nil, awserr.New("404", "["+imageIID.SystemId+"] Image Not Found", nil)
 	}
 	resultImage := result.Images[0]
