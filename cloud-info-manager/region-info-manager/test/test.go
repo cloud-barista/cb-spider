@@ -31,7 +31,7 @@ func main() {
 	pName := "AWS"
 	keyValueList := []idrv.KeyValue{{"region", "ap-northeast-2"}}
 
-	crdInfo, err := cim.RegisterRegion(cName, pName, keyValueList)
+	crdInfo, err := cim.RegisterRegion(cName, pName, keyValueList, nil)
 	if err != nil {
 		Cblogger.Error(err)
 	}
@@ -45,7 +45,7 @@ func main() {
 		{"zone", "us-east1-c"},
 	}
 
-	crdInfo, err = cim.RegisterRegion(cName, pName, keyValueList)
+	crdInfo, err = cim.RegisterRegion(cName, pName, keyValueList, []string{"us-east1-c"})
 	if err != nil {
 		Cblogger.Error(err)
 	}
