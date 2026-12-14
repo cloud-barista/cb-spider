@@ -1,0 +1,27 @@
+{
+    "category": "Storage",
+    "storageName": "mock.storage1.mercury",
+    "storageInfo": {
+        "regionName": "mercury",
+        "storageType": "SSD",
+        "maxVolume": "16384",
+        "maxIOPS": "16000"
+    },
+    "pricingList": {
+        "payAsYouGo": {
+            "priceId": "mock.mercury.storage1.payg",
+            "unit": "GB-Mo",
+            "currency": "USD",
+            "price": "0.08"
+        },
+        "savingPlan": [
+            {
+                "priceId": "mock.mercury.storage1.savingplan1",
+                "term": "1 Year",
+                "unit": "GB-Mo",
+                "currency": "USD",
+                "price": "0.06"
+            }
+        ]
+    }
+}
