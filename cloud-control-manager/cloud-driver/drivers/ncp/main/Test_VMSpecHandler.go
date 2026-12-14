@@ -57,9 +57,9 @@ func handleVMSpec() {
 		// reqVMSpec := config.Ncp.VMSpec
 		// reqVMSpec := "SPSVRSTAND000049" // Count: "2", Mem: "2048", Disk: 50G, matching Image IDs: SPSW0LINUX000029, SPSW0LINUX000031,
 		// reqVMSpec := "SVR.VSVR.HICPU.C016.M032.NET.SSD.B050.G002" //When Region is 'KR'. vCPU 16EA, Memory 32GB, [SSD]Disk 50GB", Image ID : SW.VSVR.OS.
-		
+
 		reqVMSpec := "gp2t32-g1-h50"
-		
+
 		config := readConfigFile()
 
 		reqRegion := config.Ncp.Region
@@ -147,8 +147,8 @@ func main() {
 	handleVMSpec()
 }
 
-//handlerType: the part of xxxHandler.go in the resources folder before "Handler"
-//e.g. ImageHandler.go -> "Image"
+// handlerType: the part of xxxHandler.go in the resources folder before "Handler"
+// e.g. ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ncpdrv.NcpVpcDriver)
@@ -218,8 +218,8 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	rootPath 	:= os.Getenv("CBSPIDER_ROOT")
-	configPath 	:= rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
+	rootPath := os.Getenv("CBSPIDER_ROOT")
+	configPath := rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)
 
 	data, err := os.ReadFile(configPath)

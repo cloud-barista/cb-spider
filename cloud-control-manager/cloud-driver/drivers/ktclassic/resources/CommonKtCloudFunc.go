@@ -19,7 +19,7 @@ import (
 
 	ktsdk "github.com/cloud-barista/ktcloud-sdk-go"
 
-	cblog "github.com/cloud-barista/cb-log"	
+	cblog "github.com/cloud-barista/cb-log"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 )
@@ -28,7 +28,7 @@ var once sync.Once
 var cblogger *logrus.Logger
 var calllogger *logrus.Logger
 
-//ConvertJsonString converts an object to a JSON string
+// ConvertJsonString converts an object to a JSON string
 func ConvertJsonString(v interface{}) (string, error) {
 	jsonBytes, jsonErr := json.Marshal(v)
 	if jsonErr != nil {
@@ -95,7 +95,7 @@ func GetCallLogScheme(zone string, resourceType call.RES_TYPE, resourceName stri
 }
 
 func logAndReturnError(callLogInfo call.CLOUDLOGSCHEMA, givenErrString string, v interface{}) (error) {
-	newErr := fmt.Errorf(givenErrString + " %v", v)
+	newErr := fmt.Errorf(givenErrString+" %v", v)
 	cblogger.Error(newErr.Error())
 	LoggingError(callLogInfo, newErr)
 	return newErr
@@ -133,12 +133,12 @@ func convertTimeFormat(inputTime string) (time.Time, error) {
 
 func createClient(connectionInfo idrv.ConnectionInfo) (*ktsdk.KtCloudClient, error) {
 	cblogger.Info("KT Cloud Driver: called createClient()")
-	
+
 	var apiurl string
 	if strings.EqualFold(connectionInfo.RegionInfo.Zone, KOR_Seoul_M2_ZoneID) { // When Zone is "KOR-Seoul M2"
-	apiurl = "https://api.ucloudbiz.olleh.com/server/v2/client/api"
+		apiurl = "https://api.ucloudbiz.olleh.com/server/v2/client/api"
 	} else {
-	apiurl = "https://api.ucloudbiz.olleh.com/server/v1/client/api"
+		apiurl = "https://api.ucloudbiz.olleh.com/server/v1/client/api"
 	}
 
 	if len(apiurl) == 0 {
@@ -170,6 +170,6 @@ func createClient(connectionInfo idrv.ConnectionInfo) (*ktsdk.KtCloudClient, err
 
 func getSeoulCurrentTime() string {
 	loc, _ := time.LoadLocation("Asia/Seoul")
-	currentTime := time.Now().In(loc)	
+	currentTime := time.Now().In(loc)
 	return currentTime.Format("2006-01-02 15:04:05")
 }

@@ -86,7 +86,7 @@ func handleRegionZone() {
 				if err != nil {
 					cblogger.Error("Region(Org) list 정보 조회 실패 : ", err)
 				} else {
-					fmt.Println("\n==================================================================================================")	
+					fmt.Println("\n==================================================================================================")
 					cblogger.Debug("Region Info 조회 성공!!")
 					spew.Dump(result)
 					cblogger.Debug(result)
@@ -99,7 +99,7 @@ func handleRegionZone() {
 				if err != nil {
 					cblogger.Error("Region(Org) list 정보 조회 실패 : ", err)
 				} else {
-					fmt.Println("\n==================================================================================================")	
+					fmt.Println("\n==================================================================================================")
 					cblogger.Debug("Region(Org) list 조회 성공!!")
 					spew.Dump(result)
 					cblogger.Debug(result)
@@ -112,7 +112,7 @@ func handleRegionZone() {
 				if err != nil {
 					cblogger.Error("Zone(Org) list 조회 실패 : ", err)
 				} else {
-					fmt.Println("\n==================================================================================================")	
+					fmt.Println("\n==================================================================================================")
 					cblogger.Debug("Zone(Org) list 조회 성공")
 					spew.Dump(result)
 					cblogger.Debug(result)
@@ -133,8 +133,8 @@ func main() {
 	handleRegionZone()
 }
 
-//handlerType: the part of xxxHandler.go in the resources folder before "Handler"
-//e.g. ImageHandler.go -> "Image"
+// handlerType: the part of xxxHandler.go in the resources folder before "Handler"
+// e.g. ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ncpdrv.NcpVpcDriver)
@@ -204,8 +204,8 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	rootPath 	:= os.Getenv("CBSPIDER_ROOT")
-	configPath 	:= rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
+	rootPath := os.Getenv("CBSPIDER_ROOT")
+	configPath := rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)
 
 	data, err := os.ReadFile(configPath)

@@ -9,7 +9,7 @@ import (
 	"github.com/cloud-barista/cb-spider/test/permissionTest/request"
 )
 
-type SecurityGroupResource struct {}
+type SecurityGroupResource struct{}
 
 type SecurityGroupResponse struct {
 	IId struct {
@@ -38,10 +38,9 @@ type SecurityGroupListResponse struct {
 	SecurityGroups []SecurityGroupResponse `json:"securitygroup"`
 }
 
-func (s SecurityGroupResource) GetName() string{
+func (s SecurityGroupResource) GetName() string {
 	return "SecurityGroup"
 }
-
 
 // Create SecurityGroup
 func (s SecurityGroupResource) CreateResource(conn string, errChan chan<- error) error {
@@ -127,7 +126,6 @@ func (s SecurityGroupResource) CreateResource(conn string, errChan chan<- error)
 	return nil
 }
 
-
 // Read SecurityGroup
 func (s SecurityGroupResource) ReadResource(conn string, errChan chan<- error) error {
 	connectionName := connection.Connections[conn].Name
@@ -163,8 +161,8 @@ func (s SecurityGroupResource) ReadResource(conn string, errChan chan<- error) e
 
 	// check the expected SecurityGroup count
 	expectedSecurityGroups := map[string]bool{
-		"security-rw-1": false,
-		"security-rw-2": false,
+		"security-rw-1":  false,
+		"security-rw-2":  false,
 		"security-rw2-1": false,
 		"security-rw2-2": false,
 	}
@@ -192,13 +190,12 @@ func (s SecurityGroupResource) ReadResource(conn string, errChan chan<- error) e
 	}
 }
 
-
-func(s SecurityGroupResource) DeleteResource(conn string, errChan chan<- error ) error {
+func (s SecurityGroupResource) DeleteResource(conn string, errChan chan<- error) error {
 	connectionName := connection.Connections[conn].Name
 	canWrite := connection.Connections[conn].CanWrite
 
 	securityGroupNames := map[string][]string{
-		"rw-conn":  {"security-rw-1", "security-rw-2"},  // rw-conn: delete security-rw-1, security-rw-2 in VPC-02
+		"rw-conn":  {"security-rw-1", "security-rw-2"},   // rw-conn: delete security-rw-1, security-rw-2 in VPC-02
 		"rw-conn2": {"security-rw2-1", "security-rw2-2"}, // rw-conn2: delete security-rw2-1, security-rw2-2 in VPC-01
 	}
 

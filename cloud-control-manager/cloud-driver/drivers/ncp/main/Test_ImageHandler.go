@@ -48,7 +48,7 @@ func handleImage() {
 		fmt.Println("[ Image Management Test ]")
 		fmt.Println("1. ListImage()")
 		fmt.Println("2. GetImage()")
-		fmt.Println("3. CheckWindowsImage()")		
+		fmt.Println("3. CheckWindowsImage()")
 		fmt.Println("4. CreateImage() (TBD)")
 		fmt.Println("5. DeleteImage() (TBD)")
 		fmt.Println("0. Quit")
@@ -67,7 +67,7 @@ func handleImage() {
 			// NCP VPC public
 			// IId: irs.IID{NameId: "Test OS Image", SystemId: "SW.VSVR.OS.LNX64.UBNTU.SVR2004.B050"}, //NCP VPC public: Ubuntu Server 20.04 (64-bit)
 
-			// IId: irs.IID{NameId: "Test OS Image", SystemId: "SW.VSVR.OS.WND64.WND.SVR2019EN.B100"}, //NCP : Windows Server 2019 (64-bit) English Edition			
+			// IId: irs.IID{NameId: "Test OS Image", SystemId: "SW.VSVR.OS.WND64.WND.SVR2019EN.B100"}, //NCP : Windows Server 2019 (64-bit) English Edition
 		}
 
 		if inputCnt == 1 {
@@ -84,7 +84,7 @@ func handleImage() {
 				} else {
 					fmt.Println("\n==================================================================================================================")
 					cblogger.Info("Image list 조회 결과")
-					
+
 					fmt.Println("\n")
 					spew.Dump(result)
 					fmt.Println("\n")
@@ -152,8 +152,8 @@ func main() {
 	handleImage()
 }
 
-//handlerType: the part of xxxHandler.go in the resources folder before "Handler"
-//e.g. ImageHandler.go -> "Image"
+// handlerType: the part of xxxHandler.go in the resources folder before "Handler"
+// e.g. ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ncpdrv.NcpVpcDriver)
@@ -223,8 +223,8 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	rootPath 	:= os.Getenv("CBSPIDER_ROOT")
-	configPath 	:= rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
+	rootPath := os.Getenv("CBSPIDER_ROOT")
+	configPath := rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)
 
 	data, err := os.ReadFile(configPath)
