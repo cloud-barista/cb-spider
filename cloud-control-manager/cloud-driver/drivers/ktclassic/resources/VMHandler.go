@@ -55,8 +55,6 @@ const (
 	WinDefaultRootDiskSize   string = "50"
 )
 
-// Already declared in CommonNcpFunc.go
-// var cblogger *logrus.Logger
 func init() {
 	// cblog is a global variable.
 	cblogger = cblog.GetLogger("KT Cloud VM Handler")
@@ -241,7 +239,6 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			}
 		}
 	}
-	// cblogger.Infof("init UserData : [%s]", *initUserData)
 
 	// # To Check if the Requested S/G exits
 	if vmReqInfo.SkipDefaultUserSetup {
@@ -270,8 +267,6 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			cblogger.Errorf("Failed to Find the S/G on the Zone : %s", sgSystemID)
 			return irs.VMInfo{}, err
 		}
-		// cblogger.Info("\n*sgInfo : ")
-		// spew.Dump(sgInfo)
 
 		if len(*sgInfo.SecurityRules) < 1 {
 			cblogger.Errorf("Failed to Find Any Security Rule of [%s]", sgSystemID)
@@ -284,36 +279,21 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	cblogger.Infof("ktDiskOfferingId : [%s]", ktDiskOfferingId)
 	cblogger.Infof("Root disk + Data disk size : [%s]", DiskSize) // # Note) This DiskSize is the sum of 'Root disk' and 'Data disk'.
 
-	// # To find DiskOfferingId
-	// reqSizeGb := vmReqInfo.RootDiskSize + "G"
-	// offerings := findAllDiskOfferingIds()
-	// offeringId, err := findDiskOfferingId(vmReqInfo.RootDiskType, reqSizeGb, offerings)
-	// if err != nil {
-	// 	newErr := fmt.Errorf("KT Cloud does Not support the combination of the presented disk type and size. [%s and %s]. : [%v]\n", vmReqInfo.RootDiskType, vmReqInfo.RootDiskSize, err)
-	// 	cblogger.Error(newErr.Error())
-	// 	return irs.VMInfo{}, newErr
-	// } else {
-	// 	fmt.Printf("DiskOfferingID for %s %s : %s\n", vmReqInfo.RootDiskType, reqSizeGb, offeringId)
-	// }
-
 	// ### Caution!!) Root disk is basically supported by Linux 20G, Windows 50G, and it is impossible to change.
 	cblogger.Info("\n\n### Starting VM Creation process!!")
 	newVMReqInfo := ktsdk.DeployVMReqInfo{
-		ZoneId: vmHandler.RegionInfo.Zone,
-		// ServiceOfferingId:  vmReqInfo.VMSpecName,
+		ZoneId:            vmHandler.RegionInfo.Zone,
 		ServiceOfferingId: ktVMSpecId, // Caution!!) Not 'vmReqInfo.VMSpecName'
 		TemplateId:        vmReqInfo.ImageIID.SystemId,
 
-		// DiskOfferingId: 	offeringId, // ***Data disk로 Linux 계열은 80GB 추가***
-		DiskOfferingId: ktDiskOfferingId, // $$$ 존재시, 추가 Data disk로 Linux 계열은 80GB 추가
-		//ProductCode: 		"",
-		VMHostName:    vmReqInfo.IId.NameId,
-		DisplayName:   vmReqInfo.IId.NameId,
-		UsagePlanType: DefaultVMUsagePlanType,
-		RunSysPrep:    false,
-		KeyPair:       vmReqInfo.KeyPairIID.SystemId,
-		// UserData:			cmdString,
-		UserData: *initUserData,
+		// DiskOfferingId: 	offeringId, // adds an 80GB data disk for Linux
+		DiskOfferingId: ktDiskOfferingId, // if set, adds an 80GB data disk for Linux
+		VMHostName:     vmReqInfo.IId.NameId,
+		DisplayName:    vmReqInfo.IId.NameId,
+		UsagePlanType:  DefaultVMUsagePlanType,
+		RunSysPrep:     false,
+		KeyPair:        vmReqInfo.KeyPairIID.SystemId,
+		UserData:       *initUserData,
 	}
 	callLogStart := call.Start()
 	newVM, err := vmHandler.Client.DeployVirtualMachine(newVMReqInfo)
@@ -324,17 +304,13 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		return irs.VMInfo{}, newErr
 	}
 	LoggingInfo(callLogInfo, callLogStart)
-	//spew.Dump(newVM)
 
-	// jobResult, queryErr := vmHandler.Client.QueryAsyncJobResult(newVM.Deployvirtualmachineresponse.JobId)
 	_, queryErr := vmHandler.Client.QueryAsyncJobResult(newVM.Deployvirtualmachineresponse.JobId)
 	if queryErr != nil {
 		newErr := fmt.Errorf("Failed to Get the Job Result: [%v]", queryErr)
 		cblogger.Error(newErr.Error())
 		return irs.VMInfo{}, newErr
 	}
-	// cblogger.Info("\n### QueryAsyncJobResultResponse : ")
-	// spew.Dump(jobResult.Queryasyncjobresultresponse.JobResult)
 
 	if strings.EqualFold(newVM.Deployvirtualmachineresponse.ID, "") {
 		newErr := fmt.Errorf("Failed to Find the VM Instance ID!!")
@@ -342,13 +318,6 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		LoggingError(callLogInfo, newErr)
 		return irs.VMInfo{}, newErr
 	} else {
-		// cblogger.Info("Start Get VM Status...")
-		// vmStatus, err := vmHandler.GetVMStatus(newVM.Deployvirtualmachineresponse.ID)
-		// if err != nil {
-		// 	cblogger.Errorf("[%s] Failed to get VM Status", newVM.Deployvirtualmachineresponse.ID)
-		// } else {
-		// 	cblogger.Infof("[%s] Succeeded to get VM Status : [%s]", newVM.Deployvirtualmachineresponse.ID, vmStatus)
-		// }
 
 		newVMIID := irs.IID{SystemId: newVM.Deployvirtualmachineresponse.ID}
 		cblogger.Infof("Created New VM Instance ID : [%s]", newVMIID)
@@ -386,8 +355,6 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		if len(result.Listvirtualmachinesresponse.Virtualmachine) < 1 {
 			return irs.VMInfo{}, errors.New("Failed to Find the VM Instance ID '" + newVM.Deployvirtualmachineresponse.ID + "'!!")
 		}
-		// cblogger.Infof("==> \n### result : [%s]", result.Listvirtualmachinesresponse.Virtualmachine[0])
-		// spew.Dump(result)
 
 		var publicIp, publicIpId string
 		if vmReqInfo.AssignPublicIP == nil || *vmReqInfo.AssignPublicIP {
@@ -401,15 +368,6 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			// Caution!!) If execute DeleteFirewall(), PortFording rule also deleted via KT Cloud API
 			// Delete Firewall Rule(Open : tcp/22) created when setting PORT Forwarding.
 			// The port No. 22 is opened already when the PortFording rule is created.
-
-			// _, error := vmHandler.deleteFirewall(publicIpId)
-			// if error != nil {
-			// 	cblogger.Error(error.Error())
-
-			// 	return irs.VMInfo{}, err
-			// } else {
-			// 	cblogger.Info("Succeeded in Deleting the Firewall rules!!")
-			// }
 
 			_, ruleErr := vmHandler.createPortForwardingFirewallRules(sgSystemIDs, publicIpId, newVM.Deployvirtualmachineresponse.ID)
 			if ruleErr != nil {
@@ -485,7 +443,7 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			return irs.VMInfo{}, jobErr
 		}
 
-		// $$$ Time sleep after Public IP setting process!! $$$
+		// sleep after setting the public IP
 		cblogger.Info("\n\n### Waiting for Setting New PublicIP and Firewall Rules on KT Cloud!!")
 		time.Sleep(time.Second * 10)
 
@@ -518,8 +476,6 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 	cblogger.Info("KT Classic driver: called mappingVMInfo()!!")
 	InitLog()
 	callLogInfo := GetCallLogScheme(vmHandler.RegionInfo.Zone, call.VM, KtCloudInstance.Name, "mappingVMInfo()")
-	// cblogger.Info("# KtCloudInstance : ")
-	// spew.Dump(KtCloudInstance)
 
 	// To get list of the PortForwarding Rule info
 	callLogStart := call.Start()
@@ -532,7 +488,6 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 		return irs.VMInfo{}, newErr
 	}
 	LoggingInfo(callLogInfo, callLogStart)
-	// spew.Dump(pfResponse.Listportforwardingrulesresponse.PortForwardingRule)
 
 	var publicIp string
 	if len(pfResponse.Listportforwardingrulesresponse.PortForwardingRule) > 0 {
@@ -585,13 +540,6 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 		cblogger.Error(newErr.Error())
 		return irs.VMInfo{}, newErr
 	}
-
-	// var diskSize string
-	// if !strings.EqualFold(vmSpecId, "") && strings.Contains(vmSpecId, "!") {
-	// 	_, _, diskSize = getKTVMSpecIdAndDiskSize(vmSpecId)
-	// } else {
-	// 	diskSize = "N/A"
-	// }
 
 	var rootDiskType string
 	// Caution!!) When creating VM, 'Seoul M2' zone only supports 'SSD' type with root disk type, and the rest of the zone only supports 'HDD' Type.
@@ -648,7 +596,7 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 
 		SecurityGroupIIds: sgList,
 
-		//KT Cloud KeyPair에는 SystemID가 없으므로, 고유한 NameID 값을 SystemID에도 반영
+		//KT Cloud keypairs have no SystemID, so the unique NameID is used as SystemID too
 		KeyPairIId: irs.IID{
 			NameId:   KtCloudInstance.KeyPair,
 			SystemId: KtCloudInstance.KeyPair,
@@ -686,7 +634,6 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 		if err != nil {
 			newErr := fmt.Errorf("Failed to Check Whether the Image is Public Image : [%v]", err)
 			cblogger.Error(newErr.Error())
-			// return irs.VMInfo{}, newErr // Caution!!
 		}
 		if isPublicImage {
 			vmInfo.ImageType = irs.PublicImage
@@ -793,7 +740,6 @@ func (vmHandler *KtCloudVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	if len(result.Listvirtualmachinesresponse.Virtualmachine) < 1 {
 		return irs.VMInfo{}, errors.New("Failed to Find the VM info on KT Cloud.")
 	}
-	// spew.Dump(result)
 
 	vmInfo, err := vmHandler.mappingVMInfo(&result.Listvirtualmachinesresponse.Virtualmachine[0])
 	if err != nil {
@@ -849,18 +795,14 @@ func (vmHandler *KtCloudVMHandler) SuspendVM(vmIID irs.IID) (irs.VMStatus, error
 			return "", err
 		}
 
-		// jobResult, queryErr := vmHandler.Client.QueryAsyncJobResult(result.Stopvirtualmachineresponse.JobId)
 		_, queryErr := vmHandler.Client.QueryAsyncJobResult(result.Stopvirtualmachineresponse.JobId)
 		if queryErr != nil {
 			newErr := fmt.Errorf("Failed to Get Job Result: [%v]", queryErr)
 			cblogger.Error(newErr.Error())
 			return "", newErr
 		}
-		// spew.Dump(jobResult.Queryasyncjobresultresponse.JobResult)
 
-		//===================================
 		// 15-second wait for Suspending
-		//===================================
 		curRetryCnt := 0
 		maxRetryCnt := 20
 		for {
@@ -884,7 +826,6 @@ func (vmHandler *KtCloudVMHandler) SuspendVM(vmIID irs.IID) (irs.VMStatus, error
 
 	}
 	return irs.VMStatus("Suspended"), nil
-	// return irs.VMStatus("NotExist"), nil
 }
 
 func (vmHandler *KtCloudVMHandler) ResumeVM(vmIID irs.IID) (irs.VMStatus, error) {
@@ -937,18 +878,14 @@ func (vmHandler *KtCloudVMHandler) ResumeVM(vmIID irs.IID) (irs.VMStatus, error)
 			return "", err
 		}
 
-		// jobResult, queryErr := vmHandler.Client.QueryAsyncJobResult(result.Startvirtualmachineresponse.JobId)
 		_, queryErr := vmHandler.Client.QueryAsyncJobResult(result.Startvirtualmachineresponse.JobId)
 		if queryErr != nil {
 			newErr := fmt.Errorf("Failed to Get Job Result: [%v]", queryErr)
 			cblogger.Error(newErr.Error())
 			return "", newErr
 		}
-		// spew.Dump(jobResult.Queryasyncjobresultresponse.JobResult)
 
-		//===================================
 		// 60-second wait for Suspending
-		//===================================
 		curRetryCnt := 0
 		maxRetryCnt := 30
 		for {
@@ -1018,18 +955,14 @@ func (vmHandler *KtCloudVMHandler) RebootVM(vmIID irs.IID) (irs.VMStatus, error)
 			return "", err
 		}
 
-		// jobResult, queryErr := vmHandler.Client.QueryAsyncJobResult(result.Rebootvirtualmachineresponse.JobId)
 		_, queryErr := vmHandler.Client.QueryAsyncJobResult(result.Rebootvirtualmachineresponse.JobId)
 		if queryErr != nil {
 			newErr := fmt.Errorf("Failed to Get Job Result: [%v]", queryErr)
 			cblogger.Error(newErr.Error())
 			return "", newErr
 		}
-		// spew.Dump(jobResult.Queryasyncjobresultresponse.JobResult)
 
-		// ===================================
 		// 15-second wait for Rebooting
-		// ===================================
 		curRetryCnt := 0
 		maxRetryCnt := 16
 		for {
@@ -1116,9 +1049,7 @@ func (vmHandler *KtCloudVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, err
 			cblogger.Infof("[%s] Succeeded in Suspending the VM - [%s]", vmIID, result)
 		}
 
-		//===================================
 		// Wait for Suspending
-		//===================================
 		curRetryCnt := 0
 		maxRetryCnt := 20
 		for {
@@ -1158,7 +1089,7 @@ func (vmHandler *KtCloudVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, err
 }
 
 /*
-# KT Cloud serverInstanceStatusName ??
+KT Cloud serverInstanceStatusName values:
 Stopped
 Starting
 Running
@@ -1188,7 +1119,6 @@ func (vmHandler *KtCloudVMHandler) GetVMStatus(vmIID irs.IID) (irs.VMStatus, err
 	if len(result.Listvirtualmachinesresponse.Virtualmachine) < 1 {
 		return irs.VMStatus("Failed. "), errors.New("Failed to Find the VM SystemId '" + vmIID.SystemId + "'!!")
 	}
-	// spew.Dump(result)
 	ktVMStatus := result.Listvirtualmachinesresponse.Virtualmachine[0].State
 	cblogger.Info("Succeeded in Getting the VM Status info!!")
 
@@ -1272,7 +1202,6 @@ func (vmHandler *KtCloudVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 	if len(ktVMList) < 1 {
 		cblogger.Info("### There is No VM!!")
 		return []*irs.VMStatusInfo{}, nil
-		// return []*irs.VMStatusInfo{}, errors.New("Failed to Find VM list!!")
 	}
 
 	var vmStatusList []*irs.VMStatusInfo
@@ -1308,7 +1237,6 @@ func (vmHandler *KtCloudVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	if len(ktVMList) < 1 {
 		cblogger.Info("### There is No VM!!")
 		return nil, nil
-		// return nil, errors.New("Failed to Find VM list!!")
 	}
 
 	var vmInfoList []*irs.VMInfo
@@ -1340,7 +1268,6 @@ func (vmHandler *KtCloudVMHandler) listKTCloudVM() ([]ktsdk.Virtualmachine, erro
 		cblogger.Info("### There is No VM!!")
 		return nil, nil
 	}
-	// spew.Dump(result)
 	return result.Listvirtualmachinesresponse.Virtualmachine, nil
 }
 
@@ -1373,7 +1300,6 @@ func (vmHandler *KtCloudVMHandler) getKTCloudVM(vmId string) (ktsdk.Virtualmachi
 	if len(result.Listvirtualmachinesresponse.Virtualmachine) < 1 {
 		return ktsdk.Virtualmachine{}, errors.New("Failed to Find the VM with the SystemId : " + vmId)
 	}
-	// spew.Dump(result)
 	return result.Listvirtualmachinesresponse.Virtualmachine[0], nil
 }
 
@@ -1398,7 +1324,6 @@ func (vmHandler *KtCloudVMHandler) getVmIdWithName(vmNameId string) (string, err
 	if len(ktVMList) < 1 {
 		newErr := fmt.Errorf("Failed to Find Any VM form KT Cloud : [%v]", err)
 		cblogger.Debug(newErr.Error())
-		// return "", newErr  // For the case that No VM created before!!
 	} else {
 		for _, vm := range ktVMList {
 			if strings.EqualFold(vm.Name, vmNameId) {
@@ -1462,7 +1387,7 @@ func (vmHandler *KtCloudVMHandler) waitToGetInfo(vmIID irs.IID) (irs.VMStatus, e
 		cblogger.Info("===> VM Status : ", curStatus)
 
 		switch string(curStatus) {
-		case "Suspended", "Creating", "Booting": // KT Cloud는 VM이 Suspended 상태로 시작함.
+		case "Suspended", "Creating", "Booting": // KT Cloud starts VMs in Suspended state
 			curRetryCnt++
 			cblogger.Infof("The VM status is still 'Creating', so wait more before inquiring the VM info.")
 			time.Sleep(time.Second * 5)
@@ -1500,7 +1425,6 @@ func (vmHandler *KtCloudVMHandler) deleteFirewall(publicIpId string) (irs.VMStat
 		cblogger.Errorf("Failed to Get List of Firewall Rules : [%v]", err)
 		return "", err
 	}
-	// spew.Dump(firewallRulesResult.Listfirewallrulesresponse.FirewallRule)
 
 	if len(firewallRulesResult.Listfirewallrulesresponse.FirewallRule) < 1 {
 		cblogger.Info("### The PublicIP does Not have Firewall Rule!!\n")
@@ -1522,7 +1446,6 @@ func (vmHandler *KtCloudVMHandler) deleteFirewall(publicIpId string) (irs.VMStat
 			}
 			cblogger.Infof("# Succeeded in Deleting the firewall Rule : %s, %s, %d, %d", firewallRule.IpAddress, firewallRule.Protocol, firewallRule.StartPort, firewallRule.EndPort)
 		}
-		// spew.Dump(deleteRulesResult)
 	}
 
 	return irs.VMStatus("Terminating"), nil
@@ -1550,7 +1473,6 @@ func (vmHandler *KtCloudVMHandler) deletePortForwarding(publicIpId string) (irs.
 
 	if len(pfRulesResult.Listportforwardingrulesresponse.PortForwardingRule) > 0 {
 		pfRule := pfRulesResult.Listportforwardingrulesresponse.PortForwardingRule[0]
-		// spew.Dump(pfRule)
 
 		pfRuleId := pfRule.ID
 		pfRuleIpAddress := pfRule.IpAddress
@@ -1571,7 +1493,6 @@ func (vmHandler *KtCloudVMHandler) deletePortForwarding(publicIpId string) (irs.
 			}
 			cblogger.Infof("# Succeeded in Deleting the PortForwarding Rule : %s, %s, %s, %s", pfRuleIpAddress, pfRuleProtocol, pfRulePublicPort, pfRulePublicEndPort)
 		}
-		// spew.Dump(deleteRuleResult)
 
 	} else {
 		cblogger.Info("# PortForwarding Rule is not set yet!!")
@@ -1597,7 +1518,6 @@ func (vmHandler *KtCloudVMHandler) disassociatePublicIp(publicIpId string) (irs.
 		}
 		cblogger.Info("# Succeeded in Disassociating the IP Address!! IP ID : " + publicIpId)
 	}
-	// spew.Dump(disassociateIpResult)
 	return irs.VMStatus("Terminating"), nil
 }
 
@@ -1704,7 +1624,6 @@ func (vmHandler *KtCloudVMHandler) getIPFromPortForwardingRules(instanceId strin
 		cblogger.Errorf("Failed to Get Port Forwarding Rules List : [%v]", err)
 		return "", err
 	}
-	//spew.Dump(pfResponse.Listportforwardingrulesresponse.PortForwardingRule)
 
 	// To get the public IP info according to the VM_ID from the PortForwarding Rule list
 	var publicIp string
@@ -1721,13 +1640,9 @@ func (vmHandler *KtCloudVMHandler) getIPFromPortForwardingRules(instanceId strin
 
 func getKTVMSpecIdAndDiskSize(instanceSpecId string) (string, string, string) {
 	// # instanceSpecId Ex) d3530ad2-462b-43ad-97d5-e1087b952b7d!87c0a6f6-c684-4fbe-a393-d8412bcf788d_disk100GB
-	// # !와 _로 구분했음.
-	// Caution : 아래의 string split 기호 중 ! 대신 #을 사용하면 CB-Spider API를 통해 call할 시 전체의 string이 전달되지 않고 # 전까지만 전달됨.
+	// # The parts are separated by ! and _.
+	// Caution: do not use # instead of ! as the separator below; the CB-Spider API truncates the string at #.
 	instanceSpecString := strings.Split(instanceSpecId, "!")
-	// Check 'instanceSpecString'
-	// for _, str := range instanceSpecString {
-	// 	cblogger.Infof("instanceSpecString : [%s]", str)
-	// }
 
 	ktVMSpecId := instanceSpecString[0]
 
@@ -1830,8 +1745,6 @@ func (vmHandler *KtCloudVMHandler) createPortForwardingFirewallRules(sgSystemIDs
 			cblogger.Errorf("Failed to Find the SecurityGroup : %s", sgSystemID)
 			return false, err
 		}
-		// cblogger.Info("\n*sgInfo : ")
-		// spew.Dump(sgInfo)
 
 		var resultProtocol string
 		for _, sgRule := range *sgInfo.SecurityRules {
@@ -1900,7 +1813,6 @@ func (vmHandler *KtCloudVMHandler) createPortForwardingFirewallRules(sgSystemIDs
 					pfRulesReqInfo := ktsdk.ListPortForwardingRulesReqInfo{
 						ID: pfRuleResponse.Createportforwardingruleresponse.ID,
 					}
-					// pfRulesResult, listErr := vmHandler.Client.ListPortForwardingRules(pfRulesReqInfo)
 					_, listErr := vmHandler.Client.ListPortForwardingRules(pfRulesReqInfo)
 					if listErr != nil {
 						newErr := fmt.Errorf("Failed to Get PortForwarding Rule List : [%v]", listErr)
@@ -1909,8 +1821,6 @@ func (vmHandler *KtCloudVMHandler) createPortForwardingFirewallRules(sgSystemIDs
 					} else {
 						cblogger.Info("# Succeeded in Getting PortForwarding Rule List!!")
 					}
-					// cblogger.Info("### PortForwarding Rule List : ")
-					// spew.Dump(pfRulesResult.Listportforwardingrulesresponse.PortForwardingRule)
 				}
 
 				// ### KT Cloud 'Firewall Rules' Setting for 'ICMP' protocol
@@ -1940,7 +1850,6 @@ func (vmHandler *KtCloudVMHandler) createPortForwardingFirewallRules(sgSystemIDs
 					firewallListReqInfo := ktsdk.ListFirewallRulesReqInfo{
 						ID: firewallRuleResponse.Createfirewallruleresponse.ID,
 					}
-					// firewallRulesResult, listError := vmHandler.Client.ListFirewallRules(firewallListReqInfo)
 					_, listError := vmHandler.Client.ListFirewallRules(firewallListReqInfo)
 					if listError != nil {
 						newErr := fmt.Errorf("Failed to Get Firewall Rule List : [%v]", listError)
@@ -1949,7 +1858,6 @@ func (vmHandler *KtCloudVMHandler) createPortForwardingFirewallRules(sgSystemIDs
 					} else {
 						cblogger.Info("# Succeeded in Getting List of Firewall Rules!!")
 					}
-					// spew.Dump(firewallRulesResult.Listfirewallrulesresponse.FirewallRule)
 				}
 			}
 		}
@@ -2023,29 +1931,6 @@ func (vmHandler *KtCloudVMHandler) deleteFirewallAndPortForwarding(publicIP stri
 func (vmHandler *KtCloudVMHandler) createLinuxInitUserData(imageIID irs.IID, keyPairId string) (*string, error) {
 	cblogger.Info("KT Cloud driver: called createLinuxInitUserData()!!")
 
-	// myImageHandler := KtCloudMyImageHandler{
-	// 	RegionInfo:  	vmHandler.RegionInfo,
-	// 	Client:    		vmHandler.Client,
-	// }
-	// var getErr error
-	// originImagePlatform, getErr := myImageHandler.GetOriginImageOSPlatform(imageIID)
-	// if getErr != nil {
-	// 	newErr := fmt.Errorf("Failed to Get OriginImageOSPlatform of the Image : [%v]", getErr)
-	// 	cblogger.Error(newErr.Error())
-	// 	return nil, newErr
-	// }
-
-	// var initFilePath string
-	// switch originImagePlatform {
-	// case "UBUNTU" :
-	// 	initFilePath = os.Getenv("CBSPIDER_ROOT") + UbuntuCloudInitFilePath
-	// case "CENTOS" :
-	// 	initFilePath = os.Getenv("CBSPIDER_ROOT") + centosCloudInitFilePath
-	// default:
-	// 	initFilePath = os.Getenv("CBSPIDER_ROOT") + centosCloudInitFilePath
-	// }
-	// cblogger.Infof("\n# initFilePath : [%s]", initFilePath)
-
 	var initFilePath string
 	initFilePath = os.Getenv("CBSPIDER_ROOT") + RockyCloudInitFilePath
 	cblogger.Infof("\n# initFilePath : [%s]", initFilePath)
@@ -2092,7 +1977,6 @@ func (vmHandler *KtCloudVMHandler) createLinuxInitUserData(imageIID irs.IID, key
 	// Set Linux cloud-init script
 	cmdString = strings.ReplaceAll(cmdString, "{{username}}", LinuxUserName)
 	cmdString = strings.ReplaceAll(cmdString, "{{public_key}}", keyValue.Value)
-	// cblogger.Info("cmdString : ", cmdString)
 	return &cmdString, nil
 }
 
@@ -2121,7 +2005,6 @@ func (vmHandler *KtCloudVMHandler) createWinInitUserData(passWord string) (*stri
 
 	// Set Windows cloud-init script
 	cmdString = strings.ReplaceAll(cmdString, "{{PASSWORD}}", passWord)
-	// cblogger.Info("cmdString : ", cmdString)
 	return &cmdString, nil
 }
 

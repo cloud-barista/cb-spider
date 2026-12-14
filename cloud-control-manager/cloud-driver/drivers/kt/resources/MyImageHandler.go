@@ -69,15 +69,10 @@ func (myImageHandler *KTVpcMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyImag
 	loggingInfo(callLogInfo, start)
 	cblogger.Infof("\n\n# snapShotImageId : [%s]\n", volumeImage.ImageID)
 
-	// cblogger.Info("\n\n### volumeImage : ")
-	// spew.Dump(volumeImage)
-	// cblogger.Info("\n")
-
 	newImageIID := irs.IID{SystemId: volumeImage.ImageID}
 
-
 	// Note: the image is uploaded from the boot volume, so it carries no source VM info, and KT rejects
-	// recording it afterwards (Glance image PATCH: 400, image tag PUT: 500; tested 2026-11-28).
+	// recording it afterwards (Glance image PATCH: 400, image tag PUT: 500).
 	// So the source VM is only known in this response (filled below from the request).
 	myImageInfo, err := myImageHandler.GetMyImage(newImageIID)
 	if err != nil {
@@ -99,26 +94,6 @@ func (myImageHandler *KTVpcMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, er
 	cblogger.Info("KT Cloud VPC Driver: called ListMyImage()")
 	callLogInfo := getCallLogScheme(myImageHandler.RegionInfo.Region, call.MYIMAGE, "ListMyImage()", "ListMyImage()")
 
-	/*
-		// ImageVisibilityPublic all users
-		ImageVisibilityPublic ImageVisibility = "public"
-
-		// ImageVisibilityPrivate users with tenantId == tenantId(owner)
-		ImageVisibilityPrivate ImageVisibility = "private"
-
-		// ImageVisibilityShared images are visible to:
-		// - users with tenantId == tenantId(owner)
-		// - users with tenantId in the member-list of the image
-		// - users with tenantId in the member-list with member_status == 'accepted'
-		ImageVisibilityShared ImageVisibility = "shared"
-
-		// ImageVisibilityCommunity images:
-		// - all users can see and boot it
-		// - users with tenantId in the member-list of the image with
-		//	 member_status == 'accepted' have this image in their default image-list.
-		ImageVisibilityCommunity ImageVisibility = "community"
-	*/
-
 	listOpts := images.ListOpts{
 		Visibility: images.ImageVisibilityShared, // Not 'ImageVisibilityPrivate'
 	}
@@ -139,10 +114,6 @@ func (myImageHandler *KTVpcMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, er
 		loggingError(callLogInfo, newErr)
 		return nil, newErr
 	}
-
-	// cblogger.Info("\n\n### ktImageList : ")
-	// spew.Dump(ktImageList)
-	// cblogger.Info("# ktImage count : ", len(ktImageList))
 
 	// Note) Public image : ktImage.Visibility == "public", MyImage : ktImage.Visibility == "shared"
 	var imageInfoList []*irs.MyImageInfo
@@ -169,7 +140,6 @@ func (myImageHandler *KTVpcMyImageHandler) GetMyImage(myImageIID irs.IID) (irs.M
 	}
 
 	start := call.Start()
-	// ktImage, err := comimages.Get(myImageHandler.VMClient, myImageIID.SystemId).Extract() // VM Client
 	ktImage, err := images.Get(myImageHandler.ImageClient, myImageIID.SystemId).Extract() // Image Client
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get KT Cloud VPC My Image Info. [%v]", err.Error())
@@ -229,7 +199,6 @@ func (myImageHandler *KTVpcMyImageHandler) getImageStatus(myImageIID irs.IID) (i
 	}
 
 	start := call.Start()
-	// ktImage, err := comimages.Get(myImageHandler.VMClient, myImageIID.SystemId).Extract() // VM Client
 	ktImage, err := images.Get(myImageHandler.ImageClient, myImageIID.SystemId).Extract() // Image Client
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get KT Cloud VPC My Image Info. [%v]", err.Error())
@@ -266,7 +235,6 @@ func (myImageHandler *KTVpcMyImageHandler) waitForImageSnapshot(myImageIID irs.I
 		} else {
 			cblogger.Infof("Succeeded in Getting the Image Status of [%s] : [%s]", myImageIID.SystemId, string(curStatus))
 		}
-		// cblogger.Infof("===> Image Status(Converted) : [%s]", string(curStatus))
 
 		if strings.EqualFold(string(curStatus), "Unavailable") {
 			curRetryCnt++
@@ -287,9 +255,6 @@ func (myImageHandler *KTVpcMyImageHandler) waitForImageSnapshot(myImageIID irs.I
 
 func (myImageHandler *KTVpcMyImageHandler) mappingMyImageInfo(myImage images.Image) (*irs.MyImageInfo, error) {
 	cblogger.Info("KT Cloud VPC Driver: called mappingMyImageInfo()!")
-	// cblogger.Info("\n\n### myImage in mappingMyImageInfo() : ")
-	// spew.Dump(myImage)
-	// cblogger.Info("\n")
 
 	// Convert to KTC
 	convertedTime, err := convertTimeToKTC(myImage.CreatedAt)

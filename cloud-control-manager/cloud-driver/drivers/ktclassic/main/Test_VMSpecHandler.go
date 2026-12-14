@@ -56,7 +56,7 @@ func handleVMSpec() {
 
 
 		reqVMSpec := "df5e0f9d-b19e-456a-ab1f-7c19c3b737f3!_disk20GB" //Zone: KOR-Seoul M2
-		// Ubuntu 20.04 이미지와 호환
+		// compatible with the Ubuntu 20.04 image
 
 		// reqVMSpec := "d3530ad2-462b-43ad-97d5-e1087b952b7d!87c0a6f6-c684-4fbe-a393-d8412bcf788d_disk100GB" //KOR-Cheonan(KOR-Central-B)
 		//reqVMSpec := "d3530ad2-462b-43ad-97d5-e1087b952b7d!_disk20GB" //KOR-Cheonan(KOR-Central-B)
@@ -88,7 +88,6 @@ func handleVMSpec() {
 					fmt.Println("\n==================================================================================================================")
 					cblogger.Debug("VMSpec list 조회 성공!!")
 					spew.Dump(result)
-					//cblogger.Debug(result)
 					cblogger.Infof("전체 VMSpec list 개수 : [%d]", len(result))
 				}
 
@@ -106,7 +105,6 @@ func handleVMSpec() {
 					cblogger.Debugf("VMSpec[%s] 정보 조회 성공!!", reqVMSpec)
 					spew.Dump(result)
 					cblogger.Debug(result)
-					//cblogger.Infof(result)
 				}
 
 				fmt.Println("\nGetVMSpec() Test Finished")
@@ -121,10 +119,6 @@ func handleVMSpec() {
 					cblogger.Debug("VMSpec Org list 조회 성공")
 					spew.Dump(result)
 					cblogger.Debug(result)
-					//spew.Dump(result)
-					//fmt.Println(result)
-					//fmt.Println("=========================")
-					//fmt.Println(result)
 					cblogger.Infof("전체 목록 개수 : [%d]", len(result))
 				}
 
@@ -140,7 +134,6 @@ func handleVMSpec() {
 					cblogger.Debugf("VMSpec[%s] Org 정보 조회 성공", reqVMSpec)
 					spew.Dump(result)
 					cblogger.Debug(result)
-					//fmt.Println(result)
 				}
 
 				fmt.Println("\nGetOrgVMSpec() Test Finished")
@@ -158,8 +151,8 @@ func main() {
 	handleVMSpec()
 }
 
-//handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-//(예) ImageHandler.go -> "Image"
+// handlerType : the part of the file name before "Handler" in resources/xxxHandler.go
+// (e.g.) ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ktdrv.KtCloudDriver)
@@ -226,7 +219,7 @@ type Config struct {
 	} `yaml:"ktcloud"`
 }
 
-// 환경변수 CBSPIDER_PATH 설정 후 해당 폴더 하위에 /config/config.yaml 파일 생성해야 함.
+// Set CBSPIDER_ROOT and create /config/config.yaml under it.
 func readConfigFile() Config {
 	// Set Environment Value of Project Root Path
 	rootPath := os.Getenv("CBSPIDER_ROOT")
@@ -245,8 +238,6 @@ func readConfigFile() Config {
 	}
 
 	cblogger.Info("Loaded ConfigFile...")
-	//spew.Dump(config)
-	//cblogger.Info(config)
 
 	// NOTE Just for test
 	//cblogger.Info(config.KtCloud.KtCloudAccessKeyID)

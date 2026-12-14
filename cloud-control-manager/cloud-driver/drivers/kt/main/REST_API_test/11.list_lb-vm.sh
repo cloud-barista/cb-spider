@@ -9,5 +9,5 @@ curl -v -H "X-Auth-Token: $OS_TOKEN" $OS_LB_API/30540a4f-3c1b-4053-932e-e507f2c3
 echo -e "\n"
 
 # (For old NLB API)
-# 온라인 고객센터로부터 안내된 예: 
+# Example provided by the online customer center:
 # <GET http://14.63.254.107/openstack4kt/service1/loadbalancer/api?command=listLoadBalancerWebServers&loadbalancerid=38288&multi_stack_id=11&response=json,[x-auth-token:"XXXXXXXXXXXXXXXXXXXX"

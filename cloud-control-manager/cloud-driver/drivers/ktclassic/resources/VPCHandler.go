@@ -114,12 +114,10 @@ func (vpcHandler *KtCloudVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 			{Key: "CreateTime", Value: currentTime},
 		},
 	}
-	// spew.Dump(newVpcInfo)
 
 	vpcPath := os.Getenv("CBSPIDER_ROOT") + vpcDir
 	vpcFilePath := vpcPath + vpcHandler.RegionInfo.Zone + "/"
 	jsonFileName := vpcFilePath + vpcReqInfo.IId.NameId + ".json"
-	// cblogger.Infof("jsonFileName to Create : " + jsonFileName)
 
 	// Check if the VPC Folder Exists, and Create it
 	if err := CheckFolderAndCreate(vpcPath); err != nil {
@@ -142,8 +140,6 @@ func (vpcHandler *KtCloudVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 		cblogger.Error("Failed to write the file: "+jsonFileName, writeErr)
 		return irs.VPCInfo{}, writeErr
 	}
-	// cblogger.Infof("Succeeded in writing the VPC info file: " + jsonFileName)
-	// cblogger.Info("Succeeded in Creating the VPC : " + newVpcInfo.IId.NameId)
 
 	// # There's no SystemId created because it's managed as a file.
 	vpcInfo, vpcErr := vpcHandler.GetVPC(irs.IID{SystemId: vpcReqInfo.IId.NameId})
@@ -172,9 +168,6 @@ func (vpcHandler *KtCloudVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 	vpcFilePath := vpcPath + vpcHandler.RegionInfo.Zone + "/"
 	jsonFileName := vpcFilePath + vpcIID.NameId + ".json"
 
-	// cblogger.Infof("vpcIID.NameId : " + vpcIID.NameId)
-	// cblogger.Infof("jsonFileName : " + jsonFileName)
-
 	// Check if the VPC Folder Exists, and Create it
 	if err := CheckFolderAndCreate(vpcPath); err != nil {
 		newErr := fmt.Errorf("Failed to Create the VPC File Dir : %s, [%v]"+vpcPath, err)
@@ -200,7 +193,6 @@ func (vpcHandler *KtCloudVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 		return irs.VPCInfo{}, err
 	}
 	defer jsonFile.Close()
-	// cblogger.Infof("Succeeded in Finding and Opening the S/G file: " + jsonFileName)
 
 	byteValue, readErr := io.ReadAll(jsonFile)
 	if readErr != nil {
@@ -239,7 +231,6 @@ func (vpcHandler *KtCloudVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		var vpcIID irs.IID
 		for _, file := range dirFiles {
 			vpcIID.NameId = strings.TrimSuffix(file.Name(), ".json") // Remove suffix from the string
-			// cblogger.Infof("# VPC Name : " + vpcIID.NameId)
 
 			vpcInfo, getVpcErr := vpcHandler.GetVPC(irs.IID{SystemId: vpcIID.NameId})
 			if getVpcErr != nil {
@@ -276,7 +267,6 @@ func (vpcHandler *KtCloudVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	vpcPath := os.Getenv("CBSPIDER_ROOT") + vpcDir
 	vpcFilePath := vpcPath + vpcHandler.RegionInfo.Zone + "/"
 	jsonFileName := vpcFilePath + vpcIID.NameId + ".json"
-	// cblogger.Infof("VPC info file to Delete : [%s]", jsonFileName)
 
 	// Check if the VPC Folder Exists, and Create it
 	if err := CheckFolderAndCreate(vpcPath); err != nil {
@@ -299,7 +289,6 @@ func (vpcHandler *KtCloudVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		cblogger.Error(newErr.Error())
 		return false, newErr
 	}
-	// cblogger.Infof("Succeeded in Deleting the VPC : " + vpcIID.NameId)
 
 	return true, nil
 }
@@ -329,7 +318,6 @@ func (vpcHandler *KtCloudVPCHandler) CreateSubnet(subnetReqInfo irs.SubnetInfo) 
 	} else {
 		zoneInfo = vpcHandler.RegionInfo.Zone
 	}
-	// cblogger.Infof("# zoneInfo : %s", zoneInfo)
 
 	currentTime := getSeoulCurrentTime()
 
@@ -413,9 +401,6 @@ func (vpcHandler *KtCloudVPCHandler) getSubnetZone(vpcIID irs.IID, subnetIID irs
 		cblogger.Error(newErr.Error())
 		return "", newErr
 	}
-	//  cblogger.Info("\n\n### vpcInfo : ")
-	//  spew.Dump(vpcInfo)
-	//  cblogger.Info("\n")
 
 	// Get the Zone info of the specified Subnet
 	var subnetZone string

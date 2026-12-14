@@ -29,4 +29,4 @@ curl -v -s -X POST 'https://api.ucloudbiz.olleh.com/d1/identity/auth/tokens' --h
 
 echo -e "\n"
 
-# String 입력시 양쪽에 [] 기호는 없이 입력해야함.
+# When entering a String, do not wrap it in [] brackets.

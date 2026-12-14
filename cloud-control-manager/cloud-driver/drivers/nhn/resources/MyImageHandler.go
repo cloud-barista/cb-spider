@@ -97,12 +97,6 @@ func (myImageHandler *NhnCloudMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyI
 		LoggingError(callLogInfo, newErr)
 		return irs.MyImageInfo{}, newErr
 	}
-	// cblogger.Info("\n\n### nhnVMSpecType : ")
-	// spew.Dump(nhnVMSpecType)
-	// cblogger.Info("\n")
-
-	// snapShotMap := make(map[string]string)
-	// snapShotMap["vmID"] = snapshotReqInfo.SourceVM.SystemId
 
 	vmSpecType := nhnVMSpecType[:2] // Ex) vmSpecType : 'u2', 'm2' or 'c2' ...
 	cblogger.Infof("# vmSpecType : [%s]", vmSpecType)
@@ -113,7 +107,6 @@ func (myImageHandler *NhnCloudMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyI
 		start := call.Start()
 		snapshotOpts := servers.CreateImageOpts{
 			Name: snapshotName,
-			// Metadata: 	snapShotMap,
 		}
 		snapShotImageId, err := servers.CreateImage(myImageHandler.VMClient, vm.ID, snapshotOpts).ExtractImageID() // Not images.CreateImage()
 		if err != nil {
@@ -152,9 +145,6 @@ func (myImageHandler *NhnCloudMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyI
 
 		newImageIID = irs.IID{SystemId: volumeImage.ImageID}
 
-		// cblogger.Info("\n\n### volumeImage : ")
-		// spew.Dump(volumeImage)
-		// cblogger.Info("\n")
 	}
 
 	myImageHandler.setSourceVMProperty(newImageIID.SystemId, vm.ID)
@@ -212,7 +202,6 @@ func (myImageHandler *NhnCloudMyImageHandler) GetMyImage(myImageIID irs.IID) (ir
 	callLogInfo := getCallLogScheme(myImageHandler.RegionInfo.Region, call.MYIMAGE, myImageIID.SystemId, "GetMyImage()")
 
 	start := call.Start()
-	// nhnImage, err := comimages.Get(myImageHandler.VMClient, myImageIID.SystemId).Extract() // VM Client
 	nhnImage, err := myImageHandler.getRawSnapshot(myImageIID) // Image Client
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get NHN Cloud My Image Info. [%v]", err.Error())
@@ -284,7 +273,6 @@ func (myImageHandler *NhnCloudMyImageHandler) getImageStatus(myImageIID irs.IID)
 	callLogInfo := getCallLogScheme(myImageHandler.RegionInfo.Region, call.MYIMAGE, myImageIID.SystemId, "getImageStatus()")
 
 	start := call.Start()
-	// nhnImage, err := comimages.Get(myImageHandler.VMClient, myImageIID.SystemId).Extract() // VM Client
 	nhnImage, err := myImageHandler.getRawSnapshot(myImageIID) // Image Client
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get NHN Cloud My Image Info. [%v]", err.Error())
@@ -369,7 +357,6 @@ func (myImageHandler *NhnCloudMyImageHandler) mappingMyImageInfo(myImage images.
 		}
 	}
 
-	//myImageInfo.KeyValueList = keyValueList
 	return myImageInfo
 }
 

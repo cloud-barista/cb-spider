@@ -73,9 +73,7 @@ const (
 )
 
 func getVMClient(connectionInfo idrv.ConnectionInfo) (*ktsdk.KtCloudClient, error) {
-	// cblogger.Info("### connectionInfo.RegionInfo.Zone : " + connectionInfo.RegionInfo.Zone)
 
-	// $$$ Caution!!
 	var apiurl string
 	if strings.EqualFold(connectionInfo.RegionInfo.Zone, KOR_Seoul_M2_ZoneID) { // When Zone is "KOR-Seoul M2"
 		apiurl = "https://api.ucloudbiz.olleh.com/server/v2/client/api"
@@ -100,11 +98,6 @@ func getVMClient(connectionInfo idrv.ConnectionInfo) (*ktsdk.KtCloudClient, erro
 		return nil, errors.New("KT Cloud Secret Key Not Found")
 	}
 
-	// NOTE for just test
-	// cblogger.Info(apiurl)
-	// cblogger.Info(apikey)
-	// cblogger.Info(secretkey)
-
 	// Always validate any SSL certificates in the chain
 	insecureskipverify := false
 	client := ktsdk.KtCloudClient{}.New(apiurl, apikey, secretkey, insecureskipverify)
@@ -113,9 +106,7 @@ func getVMClient(connectionInfo idrv.ConnectionInfo) (*ktsdk.KtCloudClient, erro
 }
 
 func getNLBClient(connectionInfo idrv.ConnectionInfo) (*ktsdk.KtCloudClient, error) {
-	// cblogger.Info("### connectionInfo.RegionInfo.Zone : " + connectionInfo.RegionInfo.Zone)
 
-	// $$$ Caution!!
 	var apiurl string
 	if strings.EqualFold(connectionInfo.RegionInfo.Zone, KOR_Seoul_M2_ZoneID) { // When Zone is "KOR-Seoul M2"
 		apiurl = "https://api.ucloudbiz.olleh.com/loadbalancer/v2/client/api"
@@ -139,11 +130,6 @@ func getNLBClient(connectionInfo idrv.ConnectionInfo) (*ktsdk.KtCloudClient, err
 		cblogger.Error("KT Cloud Secret Key Not Found!!")
 		return nil, errors.New("KT Cloud Secret Key Not Found")
 	}
-
-	// NOTE for just test
-	// cblogger.Info(apiurl)
-	// cblogger.Info(apikey)
-	// cblogger.Info(secretkey)
 
 	// Always validate any SSL certificates in the chain
 	insecureskipverify := false
@@ -171,15 +157,10 @@ func (driver *KtCloudDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (i
 	// 3. create CloudConnection Instance of "connect/TDA_CloudConnection".
 	// 4. return CloudConnection Interface of TDA_CloudConnection.
 
-	// NOTE Just for Test
-	// spew.Dump(connectionInfo.CredentialInfo.ClientId) // 전달 받은 idrv.ConnectionInfo check
-	// spew.Dump(connectionInfo.RegionInfo)              // 전달 받은 idrv.ConnectionInfo check
-
 	vmClient, err := getVMClient(connectionInfo)
 	if err != nil {
 		return nil, err
 	}
-	// spew.Dump(vmClient)
 
 	nlbClient, err := getNLBClient(connectionInfo)
 	if err != nil {

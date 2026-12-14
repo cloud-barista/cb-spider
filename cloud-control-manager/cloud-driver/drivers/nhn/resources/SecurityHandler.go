@@ -91,7 +91,6 @@ func (securityHandler *NhnCloudSecurityHandler) CreateSecurity(securityReqInfo i
 	if openErr != nil {
 		cblogger.Error(openErr)
 		LoggingError(callLogInfo, openErr)
-		// return irs.SecurityInfo{}, openErr
 	}
 
 	// Return Created S/G Info.
@@ -176,7 +175,6 @@ func (securityHandler *NhnCloudSecurityHandler) GetSecurity(securityIID irs.IID)
 		return irs.SecurityInfo{}, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(nhnSG)
 
 	securityInfo, err := securityHandler.mappingSecurityInfo(*nhnSG)
 	if err != nil {
@@ -354,12 +352,6 @@ func (securityHandler *NhnCloudSecurityHandler) AddRules(sgIID irs.IID, security
 		return irs.SecurityInfo{}, newErr
 	}
 
-	// // AddServer will associate a server and a security group, enforcing the rules of the group on the server.
-	// addServerResult := secgroups.AddServer(securityHandler.VMClient, serverID, securityIID.NameId)
-
-	// // RemoveServer will disassociate a server from a security grou
-	// removeServerResult := secgroups.RemoveServer(securityHandler.VMClient, serverID, securityIID.NameId)
-
 	return securityInfo, nil
 }
 
@@ -460,17 +452,10 @@ func (securityHandler *NhnCloudSecurityHandler) RemoveRules(sgIID irs.IID, secur
 				return false, newErr
 			}
 			LoggingInfo(callLogInfo, start)
-			// spew.Dump(delResult)
 
 			cblogger.Infof("Succeeded in Removing the [%s], [%s] Rule!!", curRule.Direction, curRule.IPProtocol)
 		}
 	}
-
-	// // AddServer will associate a server and a security group, enforcing the rules of the group on the server.
-	// addServerResult := secgroups.AddServer(securityHandler.VMClient, serverID, securityIID.NameId)
-
-	// // RemoveServer will disassociate a server from a security group
-	// removeServerResult := secgroups.RemoveServer(securityHandler.VMClient, serverID, securityIID.NameId)
 
 	return true, nil
 }
@@ -509,10 +494,7 @@ func (securityHandler *NhnCloudSecurityHandler) mappingSecurityInfo(nhnSG secgro
 			SystemId: nhnSG.ID,
 		},
 
-		VpcIID: irs.IID{
-			//NameId:   "",
-			//SystemId: "",
-		},
+		VpcIID: irs.IID{},
 
 		//KeyValueList: []irs.KeyValue{
 		//	{Key: "TenantID", Value: nhnSG.TenantID},
@@ -537,7 +519,6 @@ func (securityHandler *NhnCloudSecurityHandler) mappingSecurityInfo(nhnSG secgro
 
 	if len(nhnRuleList) < 1 {
 		cblogger.Infof("$$$ The S/G [%s] contains No Rule!!", nhnSG.ID)
-		// return nil, nil // Caution!!
 	} else {
 		// Set Security Rule info. list
 		var sgRuleList []irs.SecurityRuleInfo
@@ -673,7 +654,6 @@ func (securityHandler *NhnCloudSecurityHandler) getRuleIdFromRuleInfo(systemId s
 		cblogger.Error(err.Error())
 		return "", err
 	}
-	// spew.Dump(nhnRuleList)
 
 	var ruleId string
 

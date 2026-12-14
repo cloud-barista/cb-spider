@@ -174,11 +174,9 @@ func (securityHandler *KTVpcSecurityHandler) CreateSecurity(securityReqInfo irs.
 			{Key: "CreateTime", Value: currentTime},
 		},
 	}
-	// spew.Dump(newSGInfo)
 
 	hashFileName := base64.StdEncoding.EncodeToString([]byte(securityReqInfo.IId.NameId))
 	cblogger.Infof("# S/G NameId : " + securityReqInfo.IId.NameId)
-	// cblogger.Infof("# Hashed FileName : " + hashFileName + ".json")
 
 	file, _ := json.MarshalIndent(newSGInfo, "", " ")
 	writeErr := os.WriteFile(sgFilePath+hashFileName+".json", file, 0644)
@@ -253,7 +251,6 @@ func (securityHandler *KTVpcSecurityHandler) GetSecurity(securityIID irs.IID) (i
 			SecurityRules: &[]irs.SecurityRuleInfo{},
 		}, nil
 	}
-	// cblogger.Infof("Succeeded in Finding and Opening the S/G file: " + sgFileName)
 
 	var sg SecurityGroup
 	defer jsonFile.Close()
@@ -263,7 +260,6 @@ func (securityHandler *KTVpcSecurityHandler) GetSecurity(securityIID irs.IID) (i
 		return irs.SecurityInfo{}, readErr
 	}
 	json.Unmarshal(byteValue, &sg)
-	// spew.Dump(sg)
 
 	securityGroupInfo, mapError := securityHandler.mappingSecurityInfo(sg)
 	if mapError != nil {
@@ -279,7 +275,6 @@ func (securityHandler *KTVpcSecurityHandler) ListSecurity() ([]*irs.SecurityInfo
 
 	var securityIID irs.IID
 	var securityGroupList []*irs.SecurityInfo
-	// var sg SecurityGroup
 
 	if strings.EqualFold(securityHandler.RegionInfo.Zone, "") {
 		newErr := fmt.Errorf("Invalid Region Info!!")
@@ -317,7 +312,6 @@ func (securityHandler *KTVpcSecurityHandler) ListSecurity() ([]*irs.SecurityInfo
 			return nil, baseErr
 		}
 		sgFileName := string(decString)
-		// sgFileName := filePath + file.Name()
 
 		securityIID.SystemId = sgFileName
 		cblogger.Infof("# S/G Group Name : " + securityIID.SystemId)
@@ -377,7 +371,6 @@ func (securityHandler *KTVpcSecurityHandler) DeleteSecurity(securityIID irs.IID)
 
 	hashFileName := base64.StdEncoding.EncodeToString([]byte(securityIID.NameId))
 	sgFileName := sgFilePath + hashFileName + ".json"
-	// cblogger.Infof("S/G file to Delete : [%s]", sgFileName)
 
 	// Remove the S/G file on the Local machine
 	delErr := os.Remove(sgFileName)

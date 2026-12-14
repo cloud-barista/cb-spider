@@ -359,5 +359,5 @@ func TestDeleteCluster(t *testing.T) {
 }
 
 func TestAll(t *testing.T) {
-	// CSP 리전별 시나리오 기반 테스트
+	// scenario-based tests per CSP region
 }

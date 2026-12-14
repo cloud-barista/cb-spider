@@ -11,4 +11,4 @@ curl -v -s -X POST $OS_COMPUTE_API/os-keypairs --header "X-Auth-Token: $OS_TOKEN
 }' ; echo 
 echo -e "\n"
 
-# String 입력시 양쪽에 [] 기호는 없이 입력해야함.
+# When entering a String, do not wrap it in [] brackets.

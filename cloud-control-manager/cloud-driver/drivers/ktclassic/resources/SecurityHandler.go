@@ -84,7 +84,6 @@ func (securityHandler *KtCloudSecurityHandler) CreateSecurity(securityReqInfo ir
 		cblogger.Error(newErr.Error())
 		return irs.SecurityInfo{}, newErr
 	}
-	// cblogger.Infof("ZoneId : %s", securityHandler.RegionInfo.Zone)
 
 	sgPath := os.Getenv("CBSPIDER_ROOT") + sgDir
 	sgFilePath := sgPath + securityHandler.RegionInfo.Zone + "/"
@@ -130,11 +129,8 @@ func (securityHandler *KtCloudSecurityHandler) CreateSecurity(securityReqInfo ir
 			{Key: "CreateTime", Value: currentTime},
 		},
 	}
-	// spew.Dump(newSGInfo)
 
 	hashFileName := base64.StdEncoding.EncodeToString([]byte(securityReqInfo.IId.NameId))
-	// cblogger.Infof("# S/G NameId : "+ securityReqInfo.IId.NameId)
-	// cblogger.Infof("# Hashed FileName : "+ hashFileName + ".json")
 
 	file, _ := json.MarshalIndent(newSGInfo, "", " ")
 	writeErr := os.WriteFile(sgFilePath+hashFileName+".json", file, 0644)
@@ -142,7 +138,6 @@ func (securityHandler *KtCloudSecurityHandler) CreateSecurity(securityReqInfo ir
 		cblogger.Error("Failed to write the file: "+sgFilePath+hashFileName+".json", writeErr)
 		return irs.SecurityInfo{}, writeErr
 	}
-	// cblogger.Infof("Succeeded in writing the S/G file: "+ sgFilePath + hashFileName + ".json")
 
 	// Because it's managed as a file, there's no SystemId created.
 	securityReqInfo.IId.SystemId = securityReqInfo.IId.NameId
@@ -160,15 +155,11 @@ func (securityHandler *KtCloudSecurityHandler) GetSecurity(securityIID irs.IID) 
 	securityIID.NameId = securityIID.SystemId
 	hashFileName := base64.StdEncoding.EncodeToString([]byte(securityIID.NameId))
 
-	// cblogger.Infof("# securityIID.NameId : "+ securityIID.NameId)
-	// cblogger.Infof("# hashFileName : "+ hashFileName + ".json")
-
 	if strings.EqualFold(securityHandler.RegionInfo.Zone, "") {
 		newErr := fmt.Errorf("Failed to Get Zone info. from the connection info.")
 		cblogger.Error(newErr.Error())
 		return irs.SecurityInfo{}, newErr
 	}
-	// cblogger.Infof("ZoneId : %s", securityHandler.RegionInfo.Zone)
 
 	sgPath := os.Getenv("CBSPIDER_ROOT") + sgDir
 	sgFilePath := sgPath + securityHandler.RegionInfo.Zone + "/"
@@ -200,7 +191,6 @@ func (securityHandler *KtCloudSecurityHandler) GetSecurity(securityIID irs.IID) 
 		return irs.SecurityInfo{}, readErr
 	}
 	json.Unmarshal(byteValue, &sg)
-	// spew.Dump(sg)
 
 	securityGroupInfo, mapError := securityHandler.mappingSecurityInfo(sg)
 	if mapError != nil {
@@ -215,14 +205,12 @@ func (securityHandler *KtCloudSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 
 	var securityIID irs.IID
 	var securityGroupList []*irs.SecurityInfo
-	// var sg SecurityGroup
 
 	if strings.EqualFold(securityHandler.RegionInfo.Zone, "") {
 		newErr := fmt.Errorf("Failed to Get Zone info. from the connection info.")
 		cblogger.Error(newErr.Error())
 		return []*irs.SecurityInfo{}, newErr
 	}
-	// cblogger.Infof("ZoneId : %s", securityHandler.RegionInfo.Zone)
 
 	sgPath := os.Getenv("CBSPIDER_ROOT") + sgDir
 	sgFilePath := sgPath + securityHandler.RegionInfo.Zone + "/"
@@ -246,16 +234,14 @@ func (securityHandler *KtCloudSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 	}
 
 	for _, file := range dirFiles {
-		fileName := strings.TrimSuffix(file.Name(), ".json") // 접미사 제거
+		fileName := strings.TrimSuffix(file.Name(), ".json") // remove suffix
 		decString, baseErr := base64.StdEncoding.DecodeString(fileName)
 		if baseErr != nil {
 			cblogger.Errorf("Failed to Decode the Filename : %s", fileName)
 			return []*irs.SecurityInfo{}, baseErr
 		}
 		sgFileName := string(decString)
-		// sgFileName := filePath + file.Name()
 		securityIID.SystemId = sgFileName
-		// cblogger.Infof("# S/G Group Name : [%s]", sgFileName)
 
 		sgInfo, err := securityHandler.GetSecurity(irs.IID{SystemId: securityIID.SystemId})
 		if err != nil {
@@ -294,7 +280,6 @@ func (securityHandler *KtCloudSecurityHandler) DeleteSecurity(securityIID irs.II
 
 	hashFileName := base64.StdEncoding.EncodeToString([]byte(securityIID.NameId))
 	sgFileName := sgFilePath + hashFileName + ".json"
-	// cblogger.Infof("S/G file to Delete : [%s]", sgFileName)
 
 	//To check whether the security group exists.
 	_, getErr := securityHandler.GetSecurity(irs.IID{SystemId: securityIID.SystemId})
@@ -310,7 +295,6 @@ func (securityHandler *KtCloudSecurityHandler) DeleteSecurity(securityIID irs.II
 		cblogger.Error(newErr.Error())
 		return false, newErr
 	}
-	// cblogger.Infof("Succeeded in Deleting the SecurityGroup : " + securityIID.NameId)
 
 	return true, nil
 }
@@ -340,7 +324,7 @@ func (securityHandler *KtCloudSecurityHandler) mappingSecurityInfo(sg SecurityGr
 
 	securityInfo := irs.SecurityInfo{
 		IId: irs.IID{NameId: sg.IID.NameID, SystemId: sg.IID.NameID},
-		//KT Cloud의 CB에서 파일로 관리되므로 SystemId는 NameId와 동일하게
+		//CB-Spider manages KT Cloud SGs as files, so SystemId equals NameId
 		VpcIID:        irs.IID{NameId: sg.VpcIID.NameID, SystemId: sg.VpcIID.SystemID},
 		SecurityRules: &sgRuleList,
 		KeyValueList:  sgKeyValueList,
@@ -366,7 +350,6 @@ func (securityHandler *KtCloudSecurityHandler) ListIID() ([]*irs.IID, error) {
 		cblogger.Error(newErr.Error())
 		return nil, newErr
 	}
-	// cblogger.Infof("ZoneId : %s", securityHandler.RegionInfo.Zone)
 
 	sgPath := os.Getenv("CBSPIDER_ROOT") + sgDir
 	sgFilePath := sgPath + securityHandler.RegionInfo.Zone + "/"
@@ -398,7 +381,6 @@ func (securityHandler *KtCloudSecurityHandler) ListIID() ([]*irs.IID, error) {
 			return nil, baseErr
 		}
 		sgFileName := string(decString)
-		// cblogger.Infof("# S/G Group Name : [%s]", sgFileName)
 
 		iid := &irs.IID{
 			NameId:   sgFileName,

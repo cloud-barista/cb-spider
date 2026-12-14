@@ -1,7 +1,7 @@
 #!/bin/bash
 source ./1.export.env
 
-### 이 script로 Shared Network 생성 성공했음.
+### This script creates a Shared Network successfully.
 echo "### OS_NAS_API - Creatge Shared Network"
 echo "curl -v -s -X POST $OS_NAS_API/$PROJECT_ID/share-networks"
 curl -v -s -X POST $OS_NAS_API/$PROJECT_ID/share-networks --header "X-Auth-Token: $OS_TOKEN" 'Content-Type: application/json' \
@@ -14,4 +14,4 @@ curl -v -s -X POST $OS_NAS_API/$PROJECT_ID/share-networks --header "X-Auth-Token
 }' ; echo 
 echo -e "\n"
 
-# String 입력시 양쪽에 [] 기호는 없이 입력해야함.
+# When entering a String, do not wrap it in [] brackets.

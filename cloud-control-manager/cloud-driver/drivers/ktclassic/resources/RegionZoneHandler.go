@@ -126,7 +126,6 @@ func (regionZoneHandler KtCloudRegionZoneHandler) GetRegionZone(regionCode strin
 
 	var regionZoneInfo irs.RegionZoneInfo
 	for _, region := range ktRegionList {
-		// cblogger.Info("# KT RegionCode : ", region.RegionCode)
 		if strings.EqualFold(validRegionCode, region.RegionCode) {
 			regionZoneInfo = irs.RegionZoneInfo {
 				Name: 			region.RegionCode,
@@ -293,7 +292,6 @@ func (regionZoneHandler KtCloudRegionZoneHandler) getKtZoneList(regionCode strin
 
 		for _, zone := range response.Listzonesresponse.Zone {
 			if strings.Contains(zone.Name, regionCode) {  // Caution!!
-				// cblogger.Info("# KT Zone Name : ", zone.Name)
 				zoneList = append(zoneList, zone)		
 			}
 		}
@@ -320,7 +318,6 @@ func (regionZoneHandler KtCloudRegionZoneHandler) checkRegionCode(regionCode str
 
 	var valideRegionCode string
 	for _, region := range ktRegionList {
-		// cblogger.Info("# KT RegionCode : ", region.RegionCode)
 		if strings.EqualFold(regionCode, region.RegionCode) {
 			valideRegionCode = region.RegionCode
 			break

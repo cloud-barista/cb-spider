@@ -179,7 +179,6 @@ func (diskHandler *NhnCloudDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(nhnVolumeList)
 
 	var volumeInfoList []*irs.DiskInfo
 	for _, volume := range nhnVolumeList {
@@ -599,9 +598,6 @@ func (diskHandler *NhnCloudDiskHandler) isBootableDisk(diskSystemId string) (boo
 
 func (diskHandler *NhnCloudDiskHandler) mappingDiskInfo(volume volumes.Volume) (irs.DiskInfo, error) {
 	cblogger.Info("NHN Cloud Driver: called mappingDiskInfo()")
-	// cblogger.Info("\n\n### volume : ")
-	// spew.Dump(volume)
-	// cblogger.Info("\n")
 
 	diskInfo := irs.DiskInfo{
 		IId: irs.IID{
@@ -676,7 +672,6 @@ func (diskHandler *NhnCloudDiskHandler) getNhnVolumeList() ([]volumes.Volume, er
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(nhnVolumeList)
 
 	if len(nhnVolumeList) < 1 {
 		newErr := fmt.Errorf("NHN Cloud Volume does Not Exist!!")

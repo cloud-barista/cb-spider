@@ -186,13 +186,11 @@ func (diskHandler *KtCloudDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(result)
 
 	if len(result.Listvolumesresponse.Volume) < 1 {
 		cblogger.Info("# KT Cloud Volume does Not Exist!!")
 		return nil, nil // Not Return Error
 	}
-	// spew.Dump(result.Listvolumesresponse.Volume)
 
 	var volumeInfoList []*irs.DiskInfo
 	for _, volume := range result.Listvolumesresponse.Volume {
@@ -205,7 +203,6 @@ func (diskHandler *KtCloudDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 			return nil, newErr
 		}
 		volumeInfoList = append(volumeInfoList, &volumeInfo)
-		// }
 	}
 	return volumeInfoList, nil
 }
@@ -239,7 +236,7 @@ func (diskHandler *KtCloudDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, e
 	return volumeInfo, nil
 }
 
-// $$$ Caution!!) This is only for Bootalbe Disk of a VM.
+// Caution!!) This is only for Bootalbe Disk of a VM.
 func (diskHandler *KtCloudDiskHandler) ChangeDiskSize(diskIID irs.IID, newDiskSize string) (bool, error) {
 	cblogger.Info("KT Cloud Driver: called ChangeDiskSize()")
 	InitLog()
@@ -295,8 +292,8 @@ func (diskHandler *KtCloudDiskHandler) ChangeDiskSize(diskIID irs.IID, newDiskSi
 	addDiskSizeInt := newDiskSizeInt - curDiskSizeInt // Disk Size 'to Add'
 	addDiskSize := strconv.Itoa(addDiskSizeInt)
 
-	// $$$ Caution!!) At least one VM is required to resize the disk volume in case of KT Cloud G1/G2 plaform.
-	// $$$ It can only be used with the VM which is 'Susppended' status.
+	// Caution!!) At least one VM is required to resize the disk volume in case of KT Cloud G1/G2 plaform.
+	// It can only be used with the VM which is 'Susppended' status.
 	volumeReq := ktsdk.ResizeVolumeReqInfo{
 		ID:      diskIID.SystemId,          // Required. Volume ID
 		VMId:    diskInfo.OwnerVM.SystemId, // Required
@@ -356,8 +353,6 @@ func (diskHandler *KtCloudDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error)
 		return false, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// cblogger.Info("\n\n### delResult : ")
-	// spew.Dump(delResult)
 
 	if !strings.EqualFold(delResult.Deletevolumeresponse.Success, "true") { // String type of value
 		newErr := fmt.Errorf("Failed to Delete the Disk Volume!!")
@@ -401,7 +396,6 @@ func (diskHandler *KtCloudDiskHandler) AttachDisk(diskIID irs.IID, vmIID irs.IID
 	volumeReq := ktsdk.AttachVolumeReqInfo{
 		ID:   diskIID.SystemId, // Required. Volume ID
 		VMId: vmIID.SystemId,   // Required
-		// DeviceId:     	"",
 	}
 	start := call.Start()
 	AttachVolumeResponse, err := diskHandler.Client.AttachVolume(volumeReq)
@@ -525,7 +519,7 @@ func (diskHandler *KtCloudDiskHandler) getDiskStatus(diskIID irs.IID) (irs.DiskS
 	return convertDiskStatus("allocated"), nil
 }
 
-// $$$ Caution!!) KT Volume State : chanaged to 'Ready' after Attachment. Stil 'Ready' after Detachment.
+// Caution!!) KT Volume State : chanaged to 'Ready' after Attachment. Stil 'Ready' after Detachment.
 // Caution!!) And, The DataDisk with the OS installed is "state : ready" even when it is in the detached state.
 func convertDiskStatus(diskStatus string) irs.DiskStatus {
 	cblogger.Info("KT Cloud Driver: called convertDiskStatus()")
@@ -583,11 +577,7 @@ func (diskHandler *KtCloudDiskHandler) isBootableDisk(diskIID irs.IID) (bool, er
 
 func (diskHandler *KtCloudDiskHandler) mappingDiskInfo(volume *ktsdk.Volume) (irs.DiskInfo, error) {
 	cblogger.Info("KT Cloud Driver: called mappingDiskInfo()")
-	// cblogger.Info("\n\n### volume : ")
-	// spew.Dump(volume)
-	// cblogger.Info("\n")
 	cblogger.Infof("# Given Volume State on KT Cloud : %s", volume.State) // Not Correct!!
-	// cblogger.Infof("# volume.ID : %s", volume.ID)
 
 	volumeIID := irs.IID{SystemId: volume.ID}
 	curStatus, err := diskHandler.getDiskStatus(volumeIID)
@@ -614,7 +604,6 @@ func (diskHandler *KtCloudDiskHandler) mappingDiskInfo(volume *ktsdk.Volume) (ir
 		},
 		DiskSize: strconv.FormatInt(volume.Size/(1024*1024*1024), 10),
 		Status:   curStatus,
-		// Status:      convertDiskStatus(volume.State),
 		CreatedTime: convertedTime,
 	}
 
@@ -729,7 +718,6 @@ func (diskHandler *KtCloudDiskHandler) getKtVolumeInfo(diskIID irs.IID) (ktsdk.V
 		return ktsdk.Volume{}, err
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(result)
 
 	if len(result.Listvolumesresponse.Volume) < 1 {
 		newErr := fmt.Errorf("Failed to Find the Volume Info with the ID on the Zone!!")
@@ -760,7 +748,6 @@ func (diskHandler *KtCloudDiskHandler) getVolumeIdsWithVMId(vmId string) ([]stri
 		return nil, err
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(result)
 
 	if len(result.Listvolumesresponse.Volume) < 1 {
 		newErr := fmt.Errorf("Failed to Find Any Volume Info on the Zone!!")
@@ -803,7 +790,6 @@ func (diskHandler *KtCloudDiskHandler) getRootVolumeIdWithVMId(vmId string) (str
 		return "", err
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(result)
 
 	if len(result.Listvolumesresponse.Volume) < 1 {
 		newErr := fmt.Errorf("Failed to Get Volume List on the Zone!!")
@@ -834,53 +820,6 @@ func (diskHandler *KtCloudDiskHandler) getRootVolumeIdWithVMId(vmId string) (str
 	}
 	return volumeId, nil
 }
-
-/*
-// # Caution!!) Root Disk response value does not support the "volumetype" parameter.
-func (diskHandler *KtCloudDiskHandler) GetRootVolumeTypeWithVMId(vmId string) (string, error) {
-	cblogger.Info("KT Cloud Driver: called GetRootVolumeTypeWithVMId()")
-	InitLog()
-	callLogInfo := GetCallLogScheme(diskHandler.RegionInfo.Zone, call.DISK, vmId, "GetRootVolumeTypeWithVMId()")
-
-	if strings.EqualFold(vmId, "") {
-		newErr := fmt.Errorf("Invalid VM ID!!")
-		cblogger.Error(newErr.Error())
-		return "", newErr
-	}
-
-	volumeReq := ktsdk.ListVolumeReqInfo{
-		ZoneId: diskHandler.RegionInfo.Zone,
-	}
-	start := call.Start()
-	result, err := diskHandler.Client.ListVolumes(volumeReq)
-	if err != nil {
-		cblogger.Error("Failed to Get KT Cloud Volume list : [%v]", err)
-		return "", err
-	}
-	LoggingInfo(callLogInfo, start)
-	// spew.Dump(result)
-
-	if len(result.Listvolumesresponse.Volume) < 1 {
-		newErr := fmt.Errorf("Failed to Get Volume List on the Zone!!")
-		cblogger.Error(newErr.Error())
-		return "", newErr
-	}
-
-	var volumeType string
-	for _, volume := range result.Listvolumesresponse.Volume {
-		if strings.EqualFold(volume.VMId, vmId){
-			volumeType = volume.VolumeType
-			break
-		}
-	}
-	if strings.EqualFold(volumeType, ""){
-		newErr := fmt.Errorf("Failed to Get Root Volume Type with the VM ID!!")
-		cblogger.Error(newErr.Error())
-		return "", newErr
-	}
-	return volumeType, nil
-}
-*/
 
 // Note) 'diskofferingid' info : https://cloud.kt.com/docs/open-api-guide/g/computing/disk-volume
 func findAllDiskOfferingIds() []DiskOffering {
