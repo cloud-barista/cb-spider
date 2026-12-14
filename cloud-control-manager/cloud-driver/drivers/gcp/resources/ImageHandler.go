@@ -30,7 +30,7 @@ type GCPImageHandler struct {
 }
 
 var arrImageProjectList = []string{
-	"gce-uefi-images", // 보안 VM을 지원하는 이미지
+	"gce-uefi-images", // Images that support Shielded VM
 
 	// General OS images
 	"almalinux-cloud",
@@ -58,54 +58,14 @@ var arrImageProjectList = []string{
 	"ubuntu-os-accelerator-images",
 }
 
-/*
-이미지를 생성할 때 GCP 같은 경우는 내가 생성한 이미지에서만 리스트를 가져 올 수 있다.
-퍼블릭 이미지를 가져 올 수 없다.
-가져올라면 다르게 해야 함.
-Insert할때 필수 값
-name, sourceDisk(sourceImage),storageLocations(배열 ex : ["asia"])
-이미지를 어떻게 생성하는냐에 따라서 키 값이 변경됨
-디스크, 스냅샷,이미지, 가상디스크, Cloud storage
-1) Disk일 경우 :
-	{"sourceDisk": "projects/mcloud-barista-251102/zones/asia-northeast1-b/disks/my-root-pd",}
-2) Image일 경우 :
-	{"sourceImage": "projects/mcloud-barista-251102/global/images/image-1",}
-
-
-
-*/
-
+// CreateImage is not implemented: GCP can list only images created by the user (no public images),
+// and an image insert needs name, sourceDisk or sourceImage, and storageLocations.
 func (imageHandler *GCPImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo) (irs.ImageInfo, error) {
 	return irs.ImageInfo{}, errors.New("Feature not implemented.")
 }
 
-/*
-//리스트의 경우 Name 기반으로 조회해서 처리하기에는 너무 느리기 때문에 직접 컨버팅함.
-func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
-
-	//projectId := imageHandler.Credential.ProjectID
-	projectId := "gce-uefi-images"
-
-	// list, err := imageHandler.Client.Images.List(projectId).Do()
-	list, err := imageHandler.Client.Images.List(projectId).Do()
-	if err != nil {
-		cblogger.Error(err)
-		return nil, err
-	}
-	var imageList []*irs.ImageInfo
-	for _, item := range list.Items {
-		info := mappingImageInfo(item)
-		imageList = append(imageList, &info)
-	}
-
-	//cblogger.Debug(imageList)
-	return imageList, nil
-}
-*/
-
-// 리스트의 경우 Name 기반으로 조회해서 처리하기에는 너무 느리기 때문에 직접 컨버팅함.
-// filter := "NOT deprecated:*" 적용
-// 아래와 같이 deprecated가 있는 image는 다른 image로 대체된 것임
+// ListImage converts the listed images to CB form directly, since a per-name lookup is too slow.
+// Filter "NOT deprecated:*": an image with deprecated set has been replaced by another image, e.g.
 //
 //	      "deprecated": {
 //				"state": "DEPRECATED",
@@ -114,7 +74,7 @@ func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	cblogger.Debug("Retrieve All VM Images")
 
-	//https://cloud.google.com/compute/docs/images?hl=ko
+	//https://cloud.google.com/compute/docs/images
 
 	var imageList []*irs.ImageInfo
 
@@ -140,7 +100,7 @@ func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		cblogger.Infof("Processing image list owned by [%s] project", projectId)
 
 		filter := "NOT deprecated:*" // an item with deprecated set has been replaced by another image
-		//첫번째 호출
+		// First call
 		req = imageHandler.Client.Images.List(projectId).Filter(filter)
 		res, err = req.Do()
 		if err != nil {
@@ -155,7 +115,7 @@ func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		nextPageToken = res.NextPageToken
 		cblogger.Debug("NextPageToken : ", nextPageToken)
 
-		//현재 페이지부터 마지막 페이지까지 조회
+		// Iterate from the current page to the last page
 		for {
 			for _, item := range res.Items {
 				cnt++
@@ -164,9 +124,9 @@ func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 				}
 				info := mappingImageInfo(item)
 				imageList = append(imageList, &info)
-			} // for : 페이지 데이터 추출
+			}
 
-			//다음 페이지가 존재하면 호출
+			// Call the next page if there is one
 			if nextPageToken != "" {
 				res, err = req.PageToken(nextPageToken).Do()
 				nextPageToken = res.NextPageToken
@@ -174,7 +134,7 @@ func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 			} else {
 				break
 			}
-		} // for : 멀티 페이지 처리
+		}
 	}
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	callogger.Info(call.String(callLogInfo))
@@ -182,7 +142,7 @@ func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	return imageList, nil
 }
 
-// Name 기반으로 VM생성에 필요한 URL및 Image API 호출과 CB 리턴 정보 조회용
+// GcpImageInfo holds what is needed to create a VM from an image and to build the CB result
 type GcpImageInfo struct {
 	ImageUrl string //for CB(VM Start)
 	Name     string //for CB
@@ -199,7 +159,7 @@ type GcpImageInfo struct {
 	Family      string //for keyValue
 }
 
-// GCP 호출을 줄이기 위해 조회된 정보를 CB형태로 직접 변환해서 전달 함.
+// ConvertGcpImageInfoToCbImageInfo converts the fetched info to CB form directly to avoid extra GCP calls.
 func (imageHandler *GCPImageHandler) ConvertGcpImageInfoToCbImageInfo(imageInfo GcpImageInfo) irs.ImageInfo {
 	cblogger.Debug(imageInfo)
 	if cblogger.Level.String() == "debug" {
@@ -214,10 +174,9 @@ func (imageHandler *GCPImageHandler) ConvertGcpImageInfoToCbImageInfo(imageInfo 
 
 		KeyValueList: []irs.KeyValue{
 			{"Name", imageInfo.Name},
-			//{"Id", strconv.FormatUint(imageInfo.Id, 10)},
 			{"Id", imageInfo.Id},
 			{"ImageUrl", imageInfo.ImageUrl},
-			{"SourceImage", imageInfo.SourceImage}, // VM생성 시에는 SourceImage나 SelfLink 값을 이용해야 함.
+			{"SourceImage", imageInfo.SourceImage}, // Use SourceImage or SelfLink when creating a VM
 			{"SourceType", imageInfo.SourceType},
 			{"SelfLink", imageInfo.SelfLink},
 			{"Family", imageInfo.Family},
@@ -228,13 +187,12 @@ func (imageHandler *GCPImageHandler) ConvertGcpImageInfoToCbImageInfo(imageInfo 
 	return cbImageInfo
 }
 
-// 이슈 #239에 의해 Name 기반에서 URL 기반으로 로직 변경
-// 전달 받은 URL에서 projectId와 Name을 추출해서 조회함.
+// GetImage looks up an image by URL (#239).
+// projectId and name are extracted from the given URL.
 func (imageHandler *GCPImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo, error) {
 	cblogger.Debug(imageIID)
 
 	//"https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-minimal-1804-bionic-v20200415"
-	//projectId := imageHandler.Credential.ProjectID
 	projectId := ""
 	imageName := ""
 
@@ -349,48 +307,31 @@ func (imageHandler *GCPImageHandler) GetImageN(imageName string) (irs.ImageInfo,
 
 }
 
-// 이슈 #239에 의해 Name 기반에서 URL 기반으로 로직 변경
-// 전체 목록에서 이미지 정보를 조회 함. - 위의 GetImage()로 검색되지 않는 경우가 발생하면 이 함수를 이용할 것.
+// GetImageByUrl looks up an image in the full list (#239).
+// Use it when GetImage cannot find the image.
 func (imageHandler *GCPImageHandler) GetImageByUrl(imageIID irs.IID) (irs.ImageInfo, error) {
 	cblogger.Debug(imageIID)
 
-	//이미지 명을 기반으로 이미지 정보를 조회함.
+	// Look up the image info
 	gcpImageInfo, err := imageHandler.FindImageInfo(imageIID.SystemId)
-	//return irs.ImageInfo{IId: irs.IID{SystemId: gcpImageInfo.Url}}, err
 	if err != nil {
 		cblogger.Error(err)
 		return irs.ImageInfo{}, err
 	}
 	cblogger.Debug(gcpImageInfo)
-	//return irs.ImageInfo{}, nil
 	return imageHandler.ConvertGcpImageInfoToCbImageInfo(gcpImageInfo), nil
-
-	/*
-		//projectId := imageHandler.Credential.ProjectID
-		projectId := "gce-uefi-images"
-
-		image, err := imageHandler.Client.Images.Get(projectId, imageIID.SystemId).Do()
-		if err != nil {
-			cblogger.Error(err)
-			return irs.ImageInfo{}, err
-		}
-		imageInfo := mappingImageInfo(image)
-		return imageInfo, nil
-	*/
 }
 
-// public Image 는 지울 수 없는데 어떻게 해야 하는가?
+// TODO: public images cannot be deleted; decide how to handle them
 func (imageHandler *GCPImageHandler) DeleteImage(imageIID irs.IID) (bool, error) {
 
-	//이미지 명을 기반으로 이미지 정보를 조회함.
+	// Look up the image info
 	gcpImageInfo, err := imageHandler.FindImageInfo(imageIID.SystemId)
-	//return irs.ImageInfo{IId: irs.IID{SystemId: gcpImageInfo.Url}}, err
 	if err != nil {
 		cblogger.Error(err)
 		return false, err
 	}
 
-	//projectId := imageHandler.Credential.ProjectID
 	projectId := gcpImageInfo.ProjectId
 	imageId := gcpImageInfo.Id
 
@@ -420,20 +361,18 @@ func (imageHandler *GCPImageHandler) DeleteImage(imageIID irs.IID) (bool, error)
 	return true, err
 }
 
-// 이슈 #239에 의해 Name 기반에서 URL 기반으로 로직 변경
-// 사용의 편의를 위해 이미지 URL을 전달 받아서 이미지 정보를 리턴 함.
-// https://cloud.google.com/compute/docs/images?hl=ko
-// @TODO : 효율을 위해서 최소한 ProjectId 정보를 입력 받아야 하지만 현재는 이미지 URL만 전달 받기 때문에 하나로 통합해 놓음.
+// FindImageInfo returns the image info for the given image URL (#239).
+// https://cloud.google.com/compute/docs/images
+// TODO: ProjectId should be passed for efficiency, but only the image URL is given, so all projects are searched.
 func (imageHandler *GCPImageHandler) FindImageInfo(reqImageName string) (GcpImageInfo, error) {
 	cblogger.Infof("Finding information for [%s] image", reqImageName)
 
-	//https://cloud.google.com/compute/docs/images?hl=ko
+	//https://cloud.google.com/compute/docs/images
 	arrImageProjectList := []string{
-		//"ubuntu-os-cloud",
 
-		"gce-uefi-images", // 보안 VM을 지원하는 이미지
+		"gce-uefi-images", // Images that support Shielded VM
 
-		//보안 VM을 지원하지 않는 이미지들
+		// Images that do not support Shielded VM
 		"centos-cloud",
 		"cos-cloud",
 		"coreos-cloud",
@@ -448,7 +387,6 @@ func (imageHandler *GCPImageHandler) FindImageInfo(reqImageName string) (GcpImag
 	}
 
 	cnt := 0
-	//curImageLink := ""
 	imageInfo := GcpImageInfo{}
 	nextPageToken := ""
 	var req *compute.ImagesListCall
@@ -457,10 +395,8 @@ func (imageHandler *GCPImageHandler) FindImageInfo(reqImageName string) (GcpImag
 	for _, projectId := range arrImageProjectList {
 		cblogger.Infof("Processing retrieval of image list owned by [%s] project", projectId)
 
-		//첫번째 호출
+		// First call
 		req = imageHandler.Client.Images.List(projectId)
-		//req.Filter("name=" + reqImageName)
-		//req.Filter("SelfLink=" + reqImageName)
 
 		res, err = req.Do()
 		if err != nil {
@@ -472,71 +408,37 @@ func (imageHandler *GCPImageHandler) FindImageInfo(reqImageName string) (GcpImag
 		nextPageToken = res.NextPageToken
 		cblogger.Info("NestPageToken : ", nextPageToken)
 
-		//현재 페이지부터 마지막 페이지까지 조회
+		// Iterate from the current page to the last page
 		for {
-			/*
-				//list, err := imageHandler.Client.Images.List(projectId).Do() // 1000 // 500
-				req := imageHandler.Client.Images.List(projectId)
-				ret, err := req.Do()
-				cblogger.Info("First -------------> ", ret.NextPageToken)
-				list, err := req.PageToken(ret.NextPageToken).Do()
-				cblogger.Info("Second -------------> ", list.NextPageToken)
-			*/
-
-			//데이터 찾기
+			// Find the data
 			for _, item := range res.Items {
 				cnt++
 
-				//curImageLink = imageInfo.SourceImage //보통은 SelfLink에 정보가 있는데 혹시 몰라서 SourceImage 정보와 함께 비교 함. // SourceImage는 Name과 동일할 때가 있음.
-				//cblogger.Debugf(" SourceImage : [%s]", curImageLink)
-
-				//SourceImage 정보가 없으면 SelfLink 정보를 이용함.
-				//SelfLink: [Output Only] Server-defined URL for the resource.
-				//if curImageLink == "" {
-
-				//2020-07-24 Name 기반에서 URL기반으로 바뀌었기 때문에 굳이 Split할 필요는 없음
-				/*
-					arrLink := strings.Split(item.SelfLink, "/")
-					if len(arrLink) > 0 {
-						curImageLink = arrLink[len(arrLink)-1]
-					}
-					cblogger.Debugf("  [%d] : [%s] : [%s]", item.Id, item.SelfLink, curImageLink)
-				*/
-				//cblogger.Debug("")
-				//}
-
-				//2020-07-24 Name 기반에서 URL기반으로 바뀌었기 때문에 직접 SelfLink만 체크 함.
+				// Compare SelfLink only, since lookup is URL based
 				if strings.EqualFold(reqImageName, item.SelfLink) {
-					//if strings.EqualFold(reqImageName, item.Name) || strings.EqualFold(reqImageName, curImageLink) {
 
 					if item.SelfLink == "" {
 						cblogger.Errorf("Found information for the requested [%s] image, but Image URL [SelfLink] information is missing.", reqImageName)
 						return GcpImageInfo{}, errors.New("Not Found : [" + reqImageName + "] Image information does not contain URL information.")
 					}
-					//imageInfo.Id = item.Id
 					imageInfo.Id = strconv.FormatUint(item.Id, 10)
-					imageInfo.ImageUrl = item.SelfLink //item.SourceImage에 URL이 아닌 item.Name이 나와서 SelfLink만 이용함.
+					imageInfo.ImageUrl = item.SelfLink // item.SourceImage holds the name, not the URL, so use SelfLink only
 
 					imageInfo.GuestOS = item.Family
 					imageInfo.Status = item.Status
 
-					//imageInfo.Name = item.Name
-					imageInfo.Name = item.SelfLink //2020-07-24 Name에서 URL로 변경됨. 이슈 #239
+					imageInfo.Name = item.SelfLink // Name is the URL (#239)
 					imageInfo.SourceImage = item.SourceImage
 					imageInfo.SourceType = item.SourceType
 					imageInfo.SelfLink = item.SelfLink
 					imageInfo.Family = item.Family
 					imageInfo.ProjectId = projectId
 
-					//cblogger.Info("최종 이미지 정보")
-					//if cblogger.Level.String() == "debug" {
-					//	cblogger.Debug(imageInfo)
-					//}
 					return imageInfo, nil
 				}
-			} // for : 조회 결과에서 일치하는 데이터 찾기
+			}
 
-			//다음 페이지가 존재하면 호출
+			// Call the next page if there is one
 			if nextPageToken != "" {
 				res, err = req.PageToken(nextPageToken).Do()
 				nextPageToken = res.NextPageToken
@@ -544,25 +446,24 @@ func (imageHandler *GCPImageHandler) FindImageInfo(reqImageName string) (GcpImag
 			} else {
 				break
 			}
-		} // for : 멀티 페이지 처리
+		}
 	}
 
 	cblogger.Errorf("Could not find information for the requested [%s] image. - Total image check count: [%d]", reqImageName, cnt)
 	return GcpImageInfo{}, errors.New("Not Found : [" + reqImageName + "] Image information not found")
 }
 
-// 목록에서 이미지 Name으로 정보를 찾아서 리턴 함. - 2020-07-24 URL기반으로 변경되어서 이 메소드는 사용 안 함.
-// @TODO : 효율을 위해서 최소한 ProjectId 정보를 입력 받아야 하지만 현재는 이미지 명만 전달 받기 때문에 하나로 통합해 놓음.
+// FindImageInfoByName finds an image by name in the list. Unused since lookup became URL based.
+// TODO: ProjectId should be passed for efficiency, but only the name is given, so all projects are searched.
 func (imageHandler *GCPImageHandler) FindImageInfoByName(reqImageName string) (GcpImageInfo, error) {
 	cblogger.Infof("Finding information for [%s] image", reqImageName)
 
-	//https://cloud.google.com/compute/docs/images?hl=ko
+	//https://cloud.google.com/compute/docs/images
 	arrImageProjectList := []string{
-		//"ubuntu-os-cloud",
 
-		"gce-uefi-images", // 보안 VM을 지원하는 이미지
+		"gce-uefi-images", // Images that support Shielded VM
 
-		//보안 VM을 지원하지 않는 이미지들
+		// Images that do not support Shielded VM
 		"centos-cloud",
 		"cos-cloud",
 		"coreos-cloud",
@@ -586,7 +487,7 @@ func (imageHandler *GCPImageHandler) FindImageInfoByName(reqImageName string) (G
 	for _, projectId := range arrImageProjectList {
 		cblogger.Infof("[%s] Project Ownership Image List Retrieval Process", projectId)
 
-		//첫번째 호출
+		// First call
 		req = imageHandler.Client.Images.List(projectId)
 		req.Filter("name=" + reqImageName)
 
@@ -600,27 +501,13 @@ func (imageHandler *GCPImageHandler) FindImageInfoByName(reqImageName string) (G
 		nextPageToken = res.NextPageToken
 		cblogger.Info("NestPageToken : ", nextPageToken)
 
-		//현재 페이지부터 마지막 페이지까지 조회
+		// Iterate from the current page to the last page
 		for {
-			/*
-				//list, err := imageHandler.Client.Images.List(projectId).Do() // 1000 // 500
-				req := imageHandler.Client.Images.List(projectId)
-				ret, err := req.Do()
-				cblogger.Info("First -------------> ", ret.NextPageToken)
-				list, err := req.PageToken(ret.NextPageToken).Do()
-				cblogger.Info("Second -------------> ", list.NextPageToken)
-			*/
-
-			//데이터 찾기
+			// Find the data
 			for _, item := range res.Items {
 				cnt++
 
-				//curImageLink = imageInfo.SourceImage //보통은 SelfLink에 정보가 있는데 혹시 몰라서 SourceImage 정보와 함께 비교 함. // SourceImage는 Name과 동일할 때가 있음.
 				cblogger.Debugf(" SourceImage : [%s]", curImageLink)
-
-				//SourceImage 정보가 없으면 SelfLink 정보를 이용함.
-				//SelfLink: [Output Only] Server-defined URL for the resource.
-				//if curImageLink == "" {
 
 				arrLink := strings.Split(item.SelfLink, "/")
 				if len(arrLink) > 0 {
@@ -628,18 +515,15 @@ func (imageHandler *GCPImageHandler) FindImageInfoByName(reqImageName string) (G
 				}
 				cblogger.Debugf("  [%d] : [%s] : [%s]", item.Id, item.SelfLink, curImageLink)
 				cblogger.Debug("")
-				//}
 
 				if strings.EqualFold(reqImageName, item.Name) || strings.EqualFold(reqImageName, curImageLink) {
-					//cblogger.Debug("=====************** 찾았다!!! *********======")
-					//cblogger.Infof("=====************** [%d]번째에 찾았다!!! *********======", cnt)
 					if item.SelfLink == "" {
 						cblogger.Errorf("We found information for the requested [%s] image, but there is no Image URL [SelfLink] available.", reqImageName)
 						return GcpImageInfo{}, errors.New("Not Found : [" + reqImageName + "] Image information does not contain URL information.")
 					}
 					//imageInfo.Id = item.Id
 					imageInfo.Id = strconv.FormatUint(item.Id, 10)
-					imageInfo.ImageUrl = item.SelfLink //item.SourceImage에 URL이 아닌 item.Name이 나와서 SelfLink만 이용함.
+					imageInfo.ImageUrl = item.SelfLink // item.SourceImage holds the name, not the URL, so use SelfLink only
 
 					imageInfo.GuestOS = item.Family
 					imageInfo.Status = item.Status
@@ -656,9 +540,9 @@ func (imageHandler *GCPImageHandler) FindImageInfoByName(reqImageName string) (G
 					}
 					return imageInfo, nil
 				}
-			} // for : 조회 결과에서 일치하는 데이터 찾기
+			}
 
-			//다음 페이지가 존재하면 호출
+			// Call the next page if there is one
 			if nextPageToken != "" {
 				res, err = req.PageToken(nextPageToken).Do()
 				nextPageToken = res.NextPageToken
@@ -666,58 +550,14 @@ func (imageHandler *GCPImageHandler) FindImageInfoByName(reqImageName string) (G
 			} else {
 				break
 			}
-		} // for : 멀티 페이지 처리
+		}
 	}
 
 	cblogger.Errorf("We couldn't find information for the requested [%s] image. - Total Image Check Count: [%d]", reqImageName, cnt)
 	return GcpImageInfo{}, errors.New("Not Found : [" + reqImageName + "] Image information not found")
 }
 
-/*
-//향후 필요하면 프로젝트Id를 입력 받도로 구현
-//이미지 설명 : https://cloud.google.com/compute/docs/images?hl=ko
-func (imageHandler *GCPImageHandler) FindImageInfo(projectId string, reqImageName string) (GcpImageInfo, error) {
-	cblogger.Infof("[%s] 프로젝트에서 [%s] 이미지 정보 찾기 ", projectId, reqImageName)
-
-	list, err := imageHandler.Client.Images.List(projectId).Do()
-	if err != nil {
-		cblogger.Error(err)
-		return GcpImageInfo{}, err
-	}
-
-	imageInfo := GcpImageInfo{}
-	curImageLink := ""
-	for _, item := range list.Items {
-		curImageLink = ""
-		arrLink := strings.Split(item.SelfLink, "/")
-		if len(arrLink) > 0 {
-			curImageLink = arrLink[len(arrLink)-1]
-		}
-		cblogger.Infof("  [%s] : [%s] : [%s]", item.Id, item.SelfLink, curImageLink)
-
-		if strings.EqualFold(reqImageName, item.Name) || strings.EqualFold(reqImageName, curImageLink) {
-			imageInfo.Id = item.Id
-			imageInfo.Url = curImageLink
-			return imageInfo, nil
-		}
-	}
-
-	cblogger.Errorf("요청 받은 [%s] 이미지에 대한 정보를 찾지 못 했습니다.", reqImageName)
-	return GcpImageInfo{}, errors.New("Not Found : [" + reqImageName + "] Image information not found")
-	//return GcpImageInfo{},nil
-}
-*/
-
 func mappingImageInfo(imageInfo *compute.Image) irs.ImageInfo {
-	//lArr := strings.Split(imageInfo.Licenses[0], "/")
-	//os := lArr[len(lArr)-1]
-
-	//cblogger.Info("===================================")
-
-	//"description": "Canonical, Ubuntu, 12.04 LTS,	amd64 precise image built on 2016-03-02",
-	//"description": "Microsoft, Windows Server, version 1709 Core for Containers (Beta), Server Core, x64 built on 2017-12-12",
-	//"description": "Canonical, Ubuntu, 18.04 LTS, amd64 bionic image built on 2022-05-05, supports Shielded VM features",
-
 	distribution := extractOsDistribution(imageInfo)
 	imageStatus := extractImageAvailability(imageInfo)
 
@@ -730,9 +570,8 @@ func mappingImageInfo(imageInfo *compute.Image) irs.ImageInfo {
 		}
 	}
 
-	// 2024-12-23 ImageInfo changed for meta. IID, GuestOS, Status deprecated.
-	// 2025-01-18: Postpone the deprecation of IID, so revoke IID changes.
-	imageInfo.ShieldedInstanceInitialState = nil // 너무 길어 임시로 주석처리함.
+	// IID, GuestOS and Status are deprecated in ImageInfo, but the IID deprecation is postponed, so IID is kept.
+	imageInfo.ShieldedInstanceInitialState = nil // Drop the long shielded-instance state
 	returnImageInfo := irs.ImageInfo{
 		IId: irs.IID{
 			NameId:   imageInfo.SelfLink,
@@ -776,17 +615,6 @@ func extractOsPlatform(orgImage *compute.Image) irs.OSPlatform {
 		osPlatform = irs.Linux_UNIX
 	}
 
-	// "centos-cloud",
-	// "cos-cloud",
-	// "coreos-cloud",
-	// "debian-cloud",
-	// "rhel-cloud",
-	// "rhel-sap-cloud",
-	// "suse-cloud",
-	// "suse-sap-cloud",
-	// "ubuntu-os-cloud",
-	// "windows-cloud",
-	// "windows-sql-cloud",
 	return osPlatform
 }
 
@@ -839,25 +667,15 @@ func extractOsDistribution(orgImage *compute.Image) string {
 	}
 }
 
-// Image Status 추출
+// extractImageAvailability extracts the image status
 func extractImageAvailability(orgImage *compute.Image) irs.ImageStatus {
-	//imageStatus := irs.ImageNA
 	imageStatus := irs.ImageAvailable
 
-	// Image를 만들 때 체크하는 상태로 보임.
-	//status := orgImage.Status
-	// if strings.Contains(strings.ToUpper(status), "READY") {
-	// 	imageStatus = irs.ImageAvailable
-	// } else if strings.Contains(strings.ToUpper(status), "FAILED") ||
-	// 	strings.Contains(strings.ToUpper(status), "PENDING") {
-	// 	imageStatus = irs.ImageUnavailable
-	// }
-
-	// deprecated 가 있는 경우 deprecated.state 가 ACTIVE, DEPRECATED, OBSOLETE, DELETED
-	// ACTIVE 는 deprecated가 없음.
-	// DEPRECATED인 경우 생성은 되나, warning이 발생함.
-	// OBSOLETE, DELETED는 생성도 안되고 error 발생함.
-	if orgImage.Deprecated != nil { // deprecated 필드가 nil인 경우
+	// With deprecated set, deprecated.state is ACTIVE, DEPRECATED, OBSOLETE or DELETED.
+	// ACTIVE has no deprecated field.
+	// DEPRECATED images can still be created, with a warning.
+	// OBSOLETE and DELETED images cannot be created and return an error.
+	if orgImage.Deprecated != nil {
 		if orgImage.Deprecated.State == "OBSOLETE" || orgImage.Deprecated.State == "DELETED" {
 			imageStatus = irs.ImageUnavailable
 		}
@@ -865,11 +683,10 @@ func extractImageAvailability(orgImage *compute.Image) irs.ImageStatus {
 	return imageStatus
 }
 
-// windows os 여부 return
+// CheckWindowsImage reports whether the image is a Windows OS
 func (imageHandler *GCPImageHandler) CheckWindowsImage(imageIID irs.IID) (bool, error) {
 	isWindows := false
 	resultImage, err := GetPublicImageInfo(imageHandler.Client, imageIID)
-	// resultImage, err := FindImageByID(imageHandler.Client, imageIID)
 	if err != nil {
 		return isWindows, err
 	}

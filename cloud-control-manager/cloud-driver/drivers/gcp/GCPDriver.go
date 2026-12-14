@@ -186,9 +186,6 @@ func (driver *GCPDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (icon.
 		iConn.DNSClient = dnsClient
 	}
 
-	//cblog.Info("################## resource ConnectionInfo ##################")
-	//cblog.Info("iConn : ", iConn)
-	//cblog.Info("################## resource ConnectionInfo ##################")
 	return &iConn, nil
 }
 
@@ -196,7 +193,7 @@ func (driver *GCPDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (icon.
 // cloud-platform, cloud-platform.read-only, compute, compute.readonly
 
 // auth scope : compute
-// 아래에서 cloud-platform을 사용하는데 vmClient 대체가 되는지 확인 필요.
+// TODO: check whether the cloud-platform scope below can replace the vmClient scope
 // gcpHTTPRequestTimeout bounds each API request, so that a request that never gets
 // a response does not block the caller (and the locks it holds) forever.
 // The handlers use context.Background(), which has no deadline.
@@ -249,17 +246,13 @@ func getVMClient(credential idrv.CredentialInfo) (context.Context, *compute.Serv
 // auth scope : cloud-platform
 func getContainerClient(credential idrv.CredentialInfo) (context.Context, *container.Service, error) {
 
-	// GCP 는  ClientSecret에
+	// GCP takes its credentials from ClientSecret
 	gcpType := "service_account"
 	data := make(map[string]string)
 
 	data["type"] = gcpType
 	data["private_key"] = credential.PrivateKey
 	data["client_email"] = credential.ClientEmail
-
-	//cblog.Debug("################## data ##################")
-	//cblog.Debug("data to json : ", data)
-	//cblog.Debug("################## data ##################")
 
 	res, _ := json.Marshal(data)
 	authURL := "https://www.googleapis.com/auth/cloud-platform"
@@ -284,7 +277,7 @@ func getContainerClient(credential idrv.CredentialInfo) (context.Context, *conta
 
 func getBillingCatalogClient(credential idrv.CredentialInfo) (context.Context, *cloudbilling.APIService, error) {
 
-	// GCP 는  ClientSecret에
+	// GCP takes its credentials from ClientSecret
 	gcpType := "service_account"
 	data := make(map[string]string)
 
@@ -292,14 +285,10 @@ func getBillingCatalogClient(credential idrv.CredentialInfo) (context.Context, *
 	data["private_key"] = credential.PrivateKey
 	data["client_email"] = credential.ClientEmail
 
-	//cblog.Debug("################## data ##################")
-	//cblog.Debug("data to json : ", data)
-	//cblog.Debug("################## data ##################")
 	// https://www.googleapis.com/auth/cloud-platform
 
 	// https://www.googleapis.com/auth/cloud-billing
 	res, _ := json.Marshal(data)
-	//authURL := "https://www.googleapis.com/auth/cloud-platform"
 	authURL := "https://www.googleapis.com/auth/cloud-billing"
 
 	conf, err := goo.JWTConfigFromJSON(res, authURL)
@@ -324,7 +313,7 @@ func getBillingCatalogClient(credential idrv.CredentialInfo) (context.Context, *
 
 func getCostEstimationClient(credential idrv.CredentialInfo) (context.Context, *cbb.Service, error) {
 
-	// GCP 는  ClientSecret에
+	// GCP takes its credentials from ClientSecret
 	gcpType := "service_account"
 	data := make(map[string]string)
 
@@ -332,14 +321,10 @@ func getCostEstimationClient(credential idrv.CredentialInfo) (context.Context, *
 	data["private_key"] = credential.PrivateKey
 	data["client_email"] = credential.ClientEmail
 
-	//cblog.Debug("################## data ##################")
-	//cblog.Debug("data to json : ", data)
-	//cblog.Debug("################## data ##################")
 	// https://www.googleapis.com/auth/cloud-platform
 
 	// https://www.googleapis.com/auth/cloud-billing
 	res, _ := json.Marshal(data)
-	//authURL := "https://www.googleapis.com/auth/cloud-platform"
 	authURL := "https://www.googleapis.com/auth/cloud-billing"
 
 	conf, err := goo.JWTConfigFromJSON(res, authURL)
@@ -364,17 +349,13 @@ func getCostEstimationClient(credential idrv.CredentialInfo) (context.Context, *
 
 func getFilestoreClient(credential idrv.CredentialInfo) (context.Context, *filestore.CloudFilestoreManagerClient, error) {
 
-	// GCP 는  ClientSecret에
+	// GCP takes its credentials from ClientSecret
 	gcpType := "service_account"
 	data := make(map[string]string)
 
 	data["type"] = gcpType
 	data["private_key"] = credential.PrivateKey
 	data["client_email"] = credential.ClientEmail
-
-	//cblog.Debug("################## data ##################")
-	//cblog.Debug("data to json : ", data)
-	//cblog.Debug("################## data ##################")
 
 	res, _ := json.Marshal(data)
 	authURL := "https://www.googleapis.com/auth/cloud-platform"

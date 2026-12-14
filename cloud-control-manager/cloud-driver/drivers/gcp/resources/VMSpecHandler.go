@@ -224,19 +224,12 @@ func (vmSpecHandler *GCPVMSpecHandler) GetOrgVMSpec(Name string) (string, error)
 	return string(j), err
 }
 
-// type GpuInfo struct {
-//     Count string `json:"Count" validate:"required" example:"1"`                    // Number of GPUs, "-1" when not applicable
-//     Mfr   string `json:"Mfr,omitempty" validate:"omitempty" example:"NVIDIA"`      // Manufacturer of the GPU, NA when not applicable
-//     Model string `json:"Model,omitempty" validate:"omitempty" example:"Tesla K80"` // Model of the GPU, NA when not applicable
-//     Mem   string `json:"Mem,omitempty" validate:"omitempty" example:"8192"`        // Memory size of the GPU in MB, "-1" when not applicable
-// }
-
-// accerators 목록을 GPU목록으로 변경
-// 이름에서 발견된 규칙
+// acceleratorsToGPUInfoList converts the accelerator list to a GPU list
+// Naming rule found in the accelerator names
 //
-//	0번째는 제조사
-//	마지막에 gb면 용량
-//	가운데는 모델
+//	Element 0 is the manufacturer
+//	A trailing "gb" element is the memory size
+//	The middle elements are the model
 //		"name": "nvidia-tesla-a100",
 //		"name": "nvidia-h100-80gb",
 //		"name": "nvidia-h100-mega-80gb",
@@ -254,28 +247,28 @@ func acceleratorsToGPUInfoList(accerators []*compute.MachineTypeAccelerators) []
 
 		accrType := strings.Split(accelerator.GuestAcceleratorType, "-")
 		if len(accrType) >= 3 {
-			// 첫 번째 요소를 Mfr에 할당
+			// Assign the first element to Mfr
 			gpuInfo.Mfr = strings.ToUpper(accrType[0])
 			gpuInfo.MemSizeGB = "-1"
 			gpuInfo.TotalMemSizeGB = "-1"
-			// 마지막 요소를 확인
+			// Check the last element
 			lastElement := accrType[len(accrType)-1]
 			if strings.HasSuffix(lastElement, "gb") {
-				// "gb"를 제거하고 숫자만 추출
+				// Strip "gb" and keep the number
 				numStr := strings.TrimSuffix(lastElement, "gb")
 				if num, err := strconv.Atoi(numStr); err == nil {
 					gpuInfo.MemSizeGB = strconv.Itoa(num)
 					gpuInfo.TotalMemSizeGB = strconv.Itoa(num * int(accelerator.GuestAcceleratorCount))
 				}
-				// 첫 번째와 마지막 요소를 제외한 나머지를 Model에 할당
+				// Assign everything between the first and last element to Model
 				if len(accrType) > 2 {
 					gpuInfo.Model = strings.ToUpper(strings.Join(accrType[1:len(accrType)-1], " "))
 				}
 			} else {
-				// 마지막 요소가 "gb"로 끝나지 않는 경우
-				gpuInfo.MemSizeGB = "-1" // Mem은 빈 문자열로 설정
+				// The last element does not end with "gb"
+				gpuInfo.MemSizeGB = "-1" // Memory size unknown
 				if len(accrType) > 1 {
-					// 첫 번째 요소를 제외한 나머지를 Model에 할당
+					// Assign everything after the first element to Model
 					gpuInfo.Model = strings.ToUpper(strings.Join(accrType[1:], " "))
 				}
 			}
@@ -287,7 +280,7 @@ func acceleratorsToGPUInfoList(accerators []*compute.MachineTypeAccelerators) []
 		}
 
 		gpuCount := accelerator.GuestAcceleratorCount
-		if gpuCount == 0 { // 값이 0이라면 기본값 -1
+		if gpuCount == 0 { // Default to -1 when the count is 0
 			gpuCount = -1
 		}
 		gpuInfo.Count = strconv.FormatInt(gpuCount, 10)
@@ -297,42 +290,10 @@ func acceleratorsToGPUInfoList(accerators []*compute.MachineTypeAccelerators) []
 	return gpuInfoList
 }
 
-// GPU 정보조회 미구현
-// accelerator 정보를 조회하여 set하려했으나, 해당정보안에 gpuInfo에 넣을 값이 없어서 미구현.
-// func getAcceleratorType(client *compute.Service, project string, region string, zone string, acceleratorNames []string)(irs.GpuInfo, error){
-// 	// logger for HisCall
-// 	callogger := call.GetLogger("HISCALL")
-// 	callLogInfo := call.CLOUDLOGSCHEMA{
-// 		CloudOS:      call.GCP,
-// 		RegionZone:   zone,
-// 		ResourceType: call.VMSPEC,
-// 		ResourceName: "VMSpec",
-// 		CloudOSAPI:   "AcceleratorTypes.Get()",
-// 		ElapsedTime:  "",
-// 		ErrorMSG:     "",
-// 	}
-// 	callLogStart := call.Start()
-//
-// 	for _, i := range acceleratorNames {
-// 	info, err := client.AcceleratorTypes.Get(project, zone, AcceleratorName).Do()
-// 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-//
-// 	if err != nil {
-// 		callLogInfo.ErrorMSG = err.Error()
-// 		callogger.Info(call.String(callLogInfo))
-// 		cblogger.Error(err)
-// 		return irs.GpuInfo{}, err
-// 	}
-// 	callogger.Info(call.String(callLogInfo))
-//
-// 	gpuInfo := irs.GpuInfo{}
-//
-// }
-
-// gcp 같은경우 n1 타입만 그래픽 카드가 추가 되며
-// 1. n1타입인지 확인하는 로직 필요
-// 2. 해당 카드에 관련된 정보를 조회하는 로직필요.
-// 3. 해당 리스트를 조회하고 해당 GPU를 선택하는 로직
+// GPU details are not looked up: the accelerator type API returns nothing usable for GpuInfo
+// On GCP only the n1 type can have a graphics card attached.
+// A GPU lookup would need: (1) a check that the type is n1,
+// (2) a lookup of the card details, (3) a selection from that list.
 
 func CheckMachineType(Name string) bool {
 	prefix := "n1"

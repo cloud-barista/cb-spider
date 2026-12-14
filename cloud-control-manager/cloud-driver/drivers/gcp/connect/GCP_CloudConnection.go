@@ -33,9 +33,9 @@ func init() {
 }
 
 // @Infomation
-// BillingCatalogClient 와 CostEstimationClient 분리
-// 현재(2024-01-02) 제공되는 BillingCatalogClient sdk 와 CostEstimationClient sdk 의 버전 차이로 인해 두 클라이언트 분리
-// 추후 api 통합 시 코드 통합 작업 필요
+// BillingCatalogClient and CostEstimationClient are kept separate
+// The BillingCatalog and CostEstimation SDK versions differ, so the two clients cannot share one
+// Merge the clients once the APIs are unified
 
 type GCPCloudConnection struct {
 	Region               idrv.RegionInfo
@@ -67,11 +67,6 @@ func (cloudConn *GCPCloudConnection) CreateFileSystemHandler() (irs.FileSystemHa
 }
 
 // func (cloudConn *GCPCloudConnection) CreateVNetworkHandler() (irs.VNetworkHandler, error) {
-// 	cblogger.Info("GCP Cloud Driver: called CreateVNetworkHandler()!")
-
-// 	vNetHandler := gcprs.GCPVNetworkHandler{cloudConn.Region, cloudConn.Ctx, cloudConn.VNetClient, cloudConn.Credential}
-// 	return &vNetHandler, nil
-// }
 
 func (cloudConn *GCPCloudConnection) CreateImageHandler() (irs.ImageHandler, error) {
 	cblogger.Info("GCP Cloud Driver: called CreateImageHandler()!")
@@ -90,12 +85,6 @@ func (cloudConn *GCPCloudConnection) CreateKeyPairHandler() (irs.KeyPairHandler,
 	keypairHandler := gcprs.GCPKeyPairHandler{cloudConn.Credential, cloudConn.Region}
 	return &keypairHandler, nil
 }
-
-// func (cloudConn *GCPCloudConnection) CreateVNicHandler() (irs.VNicHandler, error) {
-// 	cblogger.Info("GCP Cloud Driver: called CreateVNicHandler()!")
-// 	vNicHandler := gcprs.GCPVNicHandler{cloudConn.Region, cloudConn.Ctx, cloudConn.VNicClient, cloudConn.Credential}
-// 	return &vNicHandler, nil
-// }
 
 func (cloudConn *GCPCloudConnection) CreateDNSHandler() (irs.DNSHandler, error) {
 	cblogger.Info("GCP Cloud Driver: called CreateDNSHandler()!")
@@ -188,7 +177,6 @@ func (cloudConn *GCPCloudConnection) CreateRegionZoneHandler() (irs.RegionZoneHa
 func (cloudConn *GCPCloudConnection) CreatePriceInfoHandler() (irs.PriceInfoHandler, error) {
 	cblogger.Info("GCP Cloud Driver: called CreateRegionZoneHandler()!")
 
-	//priceInfoHandler := gcprs.GCPPriceInfoHandler{cloudConn.Region, cloudConn.Ctx, cloudConn.CloudBillingClient, cloudConn.Credential}
 	priceInfoHandler := gcprs.GCPPriceInfoHandler{
 		Region:               cloudConn.Region,
 		Ctx:                  cloudConn.Ctx,

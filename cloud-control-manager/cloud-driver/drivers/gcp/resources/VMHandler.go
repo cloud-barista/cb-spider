@@ -43,8 +43,7 @@ type GCPVMHandler struct {
 // https://cloud.google.com/compute/docs/disks#disk-types
 func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, error) {
 	// Set VM Create Information
-	// GCP 는 reqinfo에 ProjectID를 받아야 함.
-	//ctx := vmHandler.Ctx
+	// GCP needs the ProjectID in reqinfo
 	vmName := vmReqInfo.IId.NameId
 	projectID := vmHandler.Credential.ProjectID
 	prefix := "https://www.googleapis.com/compute/v1/projects/" + projectID
@@ -56,10 +55,8 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		zone = vmHandler.Region.TargetZone
 	}
 
-	// email을 어디다가 넣지? 이것또한 문제넹
 	clientEmail := vmHandler.Credential.ClientEmail
 
-	//imageURL := "projects/ubuntu-os-cloud/global/images/ubuntu-minimal-1804-bionic-v20191024"
 	imageURL := vmReqInfo.ImageIID.SystemId
 	isMyImage := false
 	isWindows := false
@@ -67,7 +64,7 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	// public Image vs myImage
 	if vmReqInfo.ImageType == irs.MyImage {
 		isMyImage = true
-		imageURL = "global/machineImages/" + imageURL // MyImage는 ImageURL 형태가 아니라 ID를 사용하므로 앞에 URL 형태를 붙여줌
+		imageURL = "global/machineImages/" + imageURL // MyImage uses an ID rather than an image URL, so prepend the URL prefix
 	}
 	isWindows = vmReqInfo.WindowsType // resolved by the common-runtime (no image lookup here)
 
@@ -75,61 +72,7 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	cblogger.Info("isMyImage = ", isMyImage)
 	cblogger.Info("isWindows = ", isWindows)
 
-	/* // 2020-05-15 Name 기반 로직을 임의로 막아 놓음 - 다음 버전에 적용 예정. 현재는 URL 방식
-	//이미지 URL처리
-	cblogger.Infof("[%s] Image Name에 해당하는 Image Url 정보를 조회합니다.", vmReqInfo.ImageIID.SystemId)
-	imageHandler := GCPImageHandler{Credential: vmHandler.Credential, Region: vmHandler.Region, Client: vmHandler.Client}
-	imageInfo, errImage := imageHandler.FindImageInfo(vmReqInfo.ImageIID.SystemId)
-	if errImage != nil {
-		return irs.VMInfo{}, nil
-	}
-	cblogger.Infof("ImageName: [%s] ---> ImageUrl : [%s]", vmReqInfo.ImageIID.SystemId, imageInfo.ImageUrl)
-	imageURL = imageInfo.ImageUrl
-	*/
-
-	//PublicIP처리
-	// var publicIPAddress string
-	// cblogger.Info("PublicIp 처리 시작")
-	// publicIpHandler := GCPPublicIPHandler{
-	// 	vmHandler.Region, vmHandler.Ctx, vmHandler.Client, vmHandler.Credential}
-
-	//PublicIp를 전달 받았으면 전달 받은 Ip를 할당
-	// if vmReqInfo.PublicIPId != "" {
-	// 	cblogger.Info("PublicIp 정보 조회 시작")
-	// 	publicIPInfo, err := publicIpHandler.GetPublicIP(vmReqInfo.PublicIPId)
-	// 	if err != nil {
-	// 		cblogger.Error(err)
-	// 		return irs.VMInfo{}, err
-	// 	}
-	// 	cblogger.Info("PublicIp 조회됨")
-	// 	cblogger.Info(publicIPInfo)
-	// 	publicIPAddress = publicIPInfo.PublicIP
-	// } else { //PublicIp가 없으면 직접 생성
-	// 	cblogger.Info("PublicIp 생성 시작")
-	// 	// PublicIPHandler  불러서 처리 해야 함.
-	// 	publicIpName := vmReqInfo.VMName
-	// 	publicIpReqInfo := irs.PublicIPReqInfo{Name: publicIpName}
-	// 	publicIPInfo, err := publicIpHandler.CreatePublicIP(publicIpReqInfo)
-
-	// 	if err != nil {
-	// 		cblogger.Error(err)
-	// 		return irs.VMInfo{}, err
-	// 	}
-	// 	cblogger.Info("PublicIp 생성됨")
-	// 	cblogger.Info(publicIPInfo)
-	// 	publicIPAddress = publicIPInfo.PublicIP
-	// }
-
-	/*
-		type GCPImageHandler struct {
-			Region     idrv.RegionInfo
-			Ctx        context.Context
-			Client     *compute.Service
-			Credential idrv.CredentialInfo
-		}
-	*/
-
-	// keyPair 정보는 window가 아닐 때만 Set
+	// Set keyPair info only for non-Windows VMs
 	if !isWindows && vmReqInfo.SkipDefaultUserSetup {
 		// No local key store: the public key is given directly and injected through the native
 		// ssh-keys metadata; GCP's guest agent creates the account named by VMUserId.
@@ -155,7 +98,6 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 			return irs.VMInfo{}, errPub
 		}
 
-		//pubKey := "cb-user:" + keypairInfo.PublicKey
 		pubKey = "cb-user:" + strings.TrimSpace(publicKey) + " " + "cb-user"
 		cblogger.Debug("keypairInfo Information")
 		cblogger.Debug(keypairInfo)
@@ -165,13 +107,10 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	// Security Group Tags
 	var securityTags []string
 	for _, item := range vmReqInfo.SecurityGroupIIDs {
-		//securityTags = append(securityTags, item.NameId)
 		securityTags = append(securityTags, item.SystemId)
 	}
 	cblogger.Info("Security Tags Information : ", securityTags)
-	//networkURL := prefix + "/global/networks/" + vmReqInfo.VpcIID.NameId
 	networkURL := prefix + "/global/networks/" + vmReqInfo.VpcIID.SystemId
-	//subnetWorkURL := prefix + "/regions/" + region + "/subnetworks/" + vmReqInfo.SubnetIID.NameId
 	subnetWorkURL := prefix + "/regions/" + region + "/subnetworks/" + vmReqInfo.SubnetIID.SystemId
 
 	cblogger.Info("networkURL 정보 : ", networkURL)
@@ -204,10 +143,6 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 				AutoDelete: true,
 				Boot:       true,
 				Type:       "PERSISTENT",
-				// InitializeParams: &compute.AttachedDiskInitializeParams{
-				// 	//DiskName:    vmName, //disk name 도 매번 바뀌어야 하는 값, 루트 디스크 이름은 특별히 지정하지 않는 경우 vm이름으로 생성됨
-				// 	SourceImage: imageURL,
-				// },
 			},
 		},
 		NetworkInterfaces: []*compute.NetworkInterface{
@@ -239,7 +174,7 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		}
 	}
 
-	//Windows OS인 경우 administrator 계정 비번 설정 및 계정 활성화
+	// Windows: set the administrator password and enable the account
 	if isWindows && !vmReqInfo.SkipDefaultUserSetup { // skip: no Windows password script (reset the password natively)
 		err := cdcom.ValidateWindowsPassword(vmReqInfo.VMUserPasswd)
 		if err != nil {
@@ -255,7 +190,7 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		instance.Metadata.Items = append(instance.Metadata.Items, &compute.MetadataItems{Key: "startup-script", Value: &userData})
 	}
 
-	// imageType이 MyImage인 경우 SourceMachineImage Setting
+	// For a MyImage, set SourceMachineImage
 	if isMyImage {
 		instance.SourceMachineImage = imageURL
 	} else {
@@ -265,29 +200,17 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 			Labels:      labels,
 		}
 
-		//이슈 #348에 의해 RootDisk 및 사이즈 변경 기능 지원
-		//=============================
-		// Root Disk Type 변경
-		//=============================
+		// Issue #348: support changing the root disk type and size
+		// Root disk type
 
-		//var validDiskSize = ""
 		if vmReqInfo.RootDiskType == "" || strings.EqualFold(vmReqInfo.RootDiskType, "default") {
-			//디스크 정보가 없으면 건드리지 않음.
+			// Leave the disk type untouched when none is given
 		} else {
 			//https://cloud.google.com/compute/docs/disks#disk-types
 			instance.Disks[0].InitializeParams.DiskType = prefix + "/zones/" + zone + "/diskTypes/" + vmReqInfo.RootDiskType
 		}
 
-		//=============================
-		// Root Disk Size 변경
-		//=============================
-		// if vmReqInfo.RootDiskSize == "" {
-		// 	//디스크 정보가 없으면 건드리지 않음.
-		// }
-
-		//=============================
-		// Root Disk Size 변경
-		//=============================
+		// Root disk size
 		if vmReqInfo.RootDiskSize == "" || strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
 			//instance.Disks[0].InitializeParams.DiskSizeGb = diskSize.minSize
 		} else {
@@ -301,18 +224,12 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 			var diskType = ""
 
 			if vmReqInfo.RootDiskType == "" || strings.EqualFold(vmReqInfo.RootDiskType, "default") {
-				// cloudOSMetaInfo, err := cim.GetCloudOSMetaInfo("GCP") // cloudos_meta 에 DiskType, min, max 값 정의 되어있음.
-				// if err != nil {
-				// 	cblogger.Error(err)
-				// 	return irs.VMInfo{}, err
-				// }
-				// diskType = cloudOSMetaInfo.RootDiskType[0]
+				// Leave diskType empty so that GCP applies its default disk type
 			} else {
 				diskType = vmReqInfo.RootDiskType
 				cblogger.Infof("Root disk type %s / size %dGB; validation is delegated to GCP.", diskType, iDiskSize)
 			}
 
-			//imageSize = imageResp.DiskSizeGb
 
 			cblogger.Infof("Requested root disk size %dGB; validation is delegated to GCP.", iDiskSize)
 
@@ -429,21 +346,7 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		time.Sleep(15 * time.Second)
 	}
 
-	/*
-		js, err := op.MarshalJSON()
-		if err != nil {
-			cblogger.Info("VM 생성 실패")
-			cblogger.Error(err)
-			return irs.VMInfo{}, err
-		}
-		cblogger.Info("Insert vm to marshal Json : ", string(js))
-		cblogger.Infof("Got compute.Operation, err: %#v, %v", op, err)
-	*/
 
-	// 이게 시작하는  api Start 내부 매개변수로 projectID, zone, InstanceID
-	//vm, err := vmHandler.Client.Instances.Start(project string, zone string, instance string)
-
-	//time.Sleep(time.Second * 10)
 
 	// With SourceMachineImage, the boot disk is created from the machine image and
 	// InitializeParams cannot carry labels, so set the VM labels on the boot disk after creation.
@@ -462,12 +365,12 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		}
 	}
 
-	//2021-05-11 WaitForRun을 호출하지 않아도 GetVM() 호출 시 에러가 발생하지 않는 것은 확인했음. (우선은 정책이 최종 확정이 아니라서 WaitForRun을 사용하도록 원복함.)
+	// GetVM works without WaitForRun too, but WaitForRun is kept until the policy is final
 	vmStatus, _ := vmHandler.WaitForRun(irs.IID{NameId: vmName, SystemId: vmName})
 	cblogger.Info("VM Status : ", vmStatus)
 
 	cblogger.Debug("VM information retrieval call - GetVM()")
-	//만약 30초 이내에 VM이 Running 상태가 되지 않더라도 GetVM으로 VM의 정보 조회를 요청해 봄.
+	// Query the VM info with GetVM even if the VM is not Running within 30 seconds
 	vmInfo, errVmInfo := vmHandler.GetVM(irs.IID{NameId: vmName, SystemId: vmName})
 	if errVmInfo != nil {
 		cblogger.Errorf("[%s] VM was created but the information retrieval failed.", vmName)
@@ -475,66 +378,15 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 
 		return irs.VMInfo{}, errVmInfo
 	}
-	//ImageIId의 NameId는 사용자가 요청한 값으로 리턴
+	// Return the NameId of ImageIId as requested by the user
 	vmInfo.ImageIId.NameId = vmReqInfo.ImageIID.NameId
 	return vmInfo, nil
-
-	/* 2020-05-13 Start & Get 요청 시의 리턴 정보 통일을 위해 기존 로직 임시 제거
-	vm, err2 := vmHandler.Client.Instances.Get(projectID, zone, vmName).Context(ctx).Do()
-	if err2 != nil {
-		cblogger.Error(err2)
-		return irs.VMInfo{}, err2
-	}
-	//vmInfo := vmHandler.mappingServerInfo(vm)
-	var securityTag []irs.IID
-	for _, item := range vm.Tags.Items {
-		iId := irs.IID{
-			NameId:   item,
-			SystemId: item,
-		}
-		securityTag = append(securityTag, iId)
-	}
-	//var vpcHandler *GCPVPCHandler
-	vmInfo := irs.VMInfo{
-		IId: irs.IID{
-			NameId: vm.Name,
-			//SystemId: strconv.FormatUint(vm.Id, 10),
-			SystemId: vm.Name,
-		},
-		Region: irs.RegionInfo{
-			Region: vmHandler.Region.Region,
-			Zone:   vmHandler.Region.Zone,
-		},
-		VMUserId:          "cb-user",
-		NICs: func() []irs.VMNICInfo { var nics []irs.VMNICInfo; for _, ni := range vm.NetworkInterfaces { nics = append(nics, irs.VMNICInfo{IId: irs.IID{NameId: ni.Name, SystemId: ni.Name}}) }; return nics }(),
-		SecurityGroupIIds: securityTag,
-		VMSpecName:        vm.MachineType,
-		KeyPairIId: irs.IID{
-			NameId:   vm.Labels["keypair"],
-			SystemId: vm.Labels["keypair"],
-		},
-		ImageIId:  vmHandler.getImageInfo(vm.Disks[0].Source),
-		PublicIP:  (func() string { if len(vm.NICs) > 0 { return vm.NICs[0].SystemId }; return "" })()s[0].AccessConfigs[0].NatIP,
-		PrivateIP: (func() string { if len(vm.NICs) > 0 { return vm.NICs[0].SystemId }; return "" })()s[0].NetworkIP,
-		VpcIID:    vmReqInfo.VpcIID,
-		SubnetIID: vmReqInfo.SubnetIID,
-		KeyValueList: []irs.KeyValue{
-			{"SubNetwork", (func() string { if len(vm.NICs) > 0 { return vm.NICs[0].SystemId }; return "" })()s[0].Subnetwork},
-			{"AccessConfigName", (func() string { if len(vm.NICs) > 0 { return vm.NICs[0].SystemId }; return "" })()s[0].AccessConfigs[0].Name},
-			{"NetworkTier", (func() string { if len(vm.NICs) > 0 { return vm.NICs[0].SystemId }; return "" })()s[0].AccessConfigs[0].NetworkTier},
-			{"DiskDeviceName", vm.Disks[0].DeviceName},
-			{"DiskName", vm.Disks[0].Source},
-		},
-	}
-	return vmInfo, nil
-	*/
 }
 
-// stop이라고 보면 될듯
+// SuspendVM stops the instance
 func (vmHandler *GCPVMHandler) SuspendVM(vmID irs.IID) (irs.VMStatus, error) {
 	projectID := vmHandler.Credential.ProjectID
 	zone := vmHandler.Region.Zone
-	//ctx := vmHandler.Ctx
 
 	// set zone if TargetZone is not empty
 	if vmHandler.Region.TargetZone != "" {
@@ -571,9 +423,8 @@ func (vmHandler *GCPVMHandler) SuspendVM(vmID irs.IID) (irs.VMStatus, error) {
 }
 
 // GCP Instance Stop
-// Spider 의 suspendVM와 reboot에서 공통으로 사용하기 위해 별도로 뺌
-// suspend/resume/reboot는 async 인데 다른 function에서 사용하려면 해당 operation이 종료됐는지 체크 필요
-// 호출하는 function에 operaion을 전달하여 종료여부 판단이 필요하면 사용
+// GCPInstanceStop is shared by SuspendVM and RebootVM.
+// Stop is async: a caller that needs to know when it finished must check the returned operation.
 func (vmHandler *GCPVMHandler) GCPInstanceStop(projectID string, zoneID string, gpcInstanceID string) (*compute.Operation, error) {
 	ctx := vmHandler.Ctx
 	inst, err := vmHandler.Client.Instances.Stop(projectID, zoneID, gpcInstanceID).Context(ctx).Do()
@@ -621,10 +472,9 @@ func (vmHandler *GCPVMHandler) ResumeVM(vmID irs.IID) (irs.VMStatus, error) {
 }
 
 // reboot vm : using reset function
-// Suspend/Resume/Reboot 는 async 이므로 바로 return
+// Suspend/Resume/Reboot are async, so return immediately
 func (vmHandler *GCPVMHandler) RebootVM(vmID irs.IID) (irs.VMStatus, error) {
 	projectID := vmHandler.Credential.ProjectID
-	//region := vmHandler.Region.Region
 	zone := vmHandler.Region.Zone
 
 	// set zone if TargetZone is not empty
@@ -654,7 +504,7 @@ func (vmHandler *GCPVMHandler) RebootVM(vmID irs.IID) (irs.VMStatus, error) {
 		callogger.Info(call.String(callLogInfo))
 		return irs.VMStatus("Failed"), err
 	}
-	// running 상태일 때는 reset
+	// Reset when running
 	if status == "Running" {
 		cblogger.Info("Since the VM is in a running state, reset is called.")
 		operation, err := vmHandler.Client.Instances.Reset(projectID, zone, vmID.SystemId).Context(ctx).Do()
@@ -674,72 +524,11 @@ func (vmHandler *GCPVMHandler) RebootVM(vmID irs.IID) (irs.VMStatus, error) {
 			return irs.VMStatus("Failed"), err
 		}
 	} else {
-		// running/suspended 이외에는 비정상
+		// Any state other than running/suspended is abnormal
 		return irs.VMStatus("Failed"), errors.New(string("The status of the VM is [" + status + "]."))
 	}
-	//cblogger.Info(vmID)
-	//cblogger.Info(status)
-
-	//operationType := 3 // operationZone := 3
-	//err = WaitOperationComplete(vmHandler.Client, projectID, region, zone, operation.Name, operationType)
-
-	//callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	//if err != nil {
-	//	callLogInfo.ErrorMSG = err.Error()
-	//	callogger.Info(call.String(callLogInfo))
-	//	return irs.VMStatus("Failed"), err // stop 자체는 에러가 없으므로 wait 오류는 기록만.
-	//}
-	//callogger.Info(call.String(callLogInfo))
-
 	return irs.VMStatus("Rebooting"), nil
 }
-
-// reboot : suspend -> resome
-//func (vmHandler *GCPVMHandler) RebootVM(vmID irs.IID) (irs.VMStatus, error) {
-//	projectID := vmHandler.Credential.ProjectID
-//	region := vmHandler.Region.Region
-//	zone := vmHandler.Region.Zone
-//
-//	// logger for HisCall
-//	callogger := call.GetLogger("HISCALL")
-//	callLogInfo := call.CLOUDLOGSCHEMA{
-//		CloudOS:      call.GCP,
-//		RegionZone:   vmHandler.Region.Zone,
-//		ResourceType: call.VM,
-//		ResourceName: vmID.SystemId,
-//		CloudOSAPI:   "SuspendVM()",
-//		ElapsedTime:  "",
-//		ErrorMSG:     "",
-//	}
-//	callLogStart := call.Start()
-//	//_, err := vmHandler.SuspendVM(vmID)
-//	operation, err := vmHandler.GCPInstanceStop(projectID, zone, vmID.SystemId)
-//
-//	if err != nil {
-//		callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-//		callLogInfo.ErrorMSG = err.Error()
-//		callogger.Info(call.String(callLogInfo))
-//		return irs.VMStatus("Failed"), err
-//	}
-//
-//	operationZone := 3
-//	err = WaitOperationComplete(vmHandler.Client, projectID, region, zone, operation.Name, operationZone)
-//
-//	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-//	if err != nil {
-//		callLogInfo.ErrorMSG = err.Error()
-//		callogger.Info(call.String(callLogInfo))
-//		//return irs.VMStatus("Failed"), err	// stop 자체는 에러가 없으므로 wait 오류는 기록만.
-//	}
-//	callogger.Info(call.String(callLogInfo))
-//
-//	_, err2 := vmHandler.ResumeVM(vmID)
-//	if err2 != nil {
-//		return irs.VMStatus("Failed"), err2
-//	}
-//
-//	return irs.VMStatus("Rebooting"), nil
-//}
 
 func (vmHandler *GCPVMHandler) TerminateVM(vmID irs.IID) (irs.VMStatus, error) {
 	projectID := vmHandler.Credential.ProjectID
@@ -856,7 +645,6 @@ func ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 
 	if strings.EqualFold(vmStatus, "PROVISIONING") {
 		resultStatus = "Creating"
-		//resultStatus = "Resuming" // Resume 요청을 받아서 재기동되는 단계에도 Pending이 있기 때문에 Pending은 Resuming으로 맵핑함.
 	} else if strings.EqualFold(vmStatus, "RUNNING") {
 		resultStatus = "Running"
 	} else if strings.EqualFold(vmStatus, "PENDING") {
@@ -873,7 +661,6 @@ func ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 	} else if strings.EqualFold(vmStatus, "STAGING") {
 		resultStatus = "Resuming"
 	} else {
-		//resultStatus = "Failed"
 		cblogger.Errorf("Couldn't find mapping information matching vmStatus [%s].", vmStatus)
 		return irs.VMStatus("Failed"), errors.New("Couldn't find CB VM status information matching vmStatus " + vmStatus)
 	}
@@ -881,7 +668,7 @@ func ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 	return irs.VMStatus(resultStatus), nil
 }
 
-func (vmHandler *GCPVMHandler) GetVMStatus(vmID irs.IID) (irs.VMStatus, error) { // GCP의 ID는 uint64 이므로 GCP에서는 Name을 ID값으로 사용한다.
+func (vmHandler *GCPVMHandler) GetVMStatus(vmID irs.IID) (irs.VMStatus, error) { // GCP instance IDs are uint64, so the Name is used as the ID
 	projectID := vmHandler.Credential.ProjectID
 	zone := vmHandler.Region.Zone
 
@@ -920,7 +707,6 @@ func (vmHandler *GCPVMHandler) GetVMStatus(vmID irs.IID) (irs.VMStatus, error) {
 	callogger.Info(call.String(callLogInfo))
 
 	// Get powerState, provisioningState
-	//vmStatus := instanceView.Status
 	vmStatus, errStatus := ConvertVMStatusString(instanceView.Status)
 	// GCP reports an instance being deleted as STOPPING, DEPROVISIONING and then TERMINATED (= stopped),
 	// exactly like a stop. Only in those states, check for a running delete operation to report Terminating.
@@ -930,7 +716,6 @@ func (vmHandler *GCPVMHandler) GetVMStatus(vmID irs.IID) (irs.VMStatus, error) {
 			vmStatus = irs.Terminating
 		}
 	}
-	//return irs.VMStatus(vmStatus), err
 	return vmStatus, errStatus
 }
 
@@ -1050,12 +835,8 @@ func (vmHandler *GCPVMHandler) GetVM(vmID irs.IID) (irs.VMInfo, error) {
 	return vmInfo, nil
 }
 
-/*
-GCP에서 instance 조회는 Project, ZONE 이 필수임.
-경우에 따라서 Zone 없이 VM ID만으로 조회하느 기능이 필요하여
-전체 목록에서 id를 filter해서 가져옴.
-vmID는 project에서 unique
-*/
+// GetVmById finds a VM by ID alone. Instance lookup in GCP needs project and zone,
+// so it lists all instances and filters by id (the id is unique within a project).
 func (vmHandler *GCPVMHandler) GetVmById(vmID irs.IID) (irs.VMInfo, error) {
 	projectID := vmHandler.Credential.ProjectID
 
@@ -1085,7 +866,7 @@ func (vmHandler *GCPVMHandler) GetVmById(vmID irs.IID) (irs.VMInfo, error) {
 	foundVm := false
 	for _, item := range instanceListByzone.Items {
 		if foundVm {
-			break // 찾았으면 더 돌 필요 없음.
+			break // Found, stop iterating
 		}
 		if item.Instances != nil {
 			for _, instance := range item.Instances {
@@ -1103,33 +884,6 @@ func (vmHandler *GCPVMHandler) GetVmById(vmID irs.IID) (irs.VMInfo, error) {
 	return vmInfo, nil
 }
 
-// func getVmStatus(vl *compute.Service) string {
-// 	var powerState, provisioningState string
-
-// 	for _, stat := range vl {
-// 		statArr := strings.Split(*stat.Code, "/")
-
-// 		if statArr[0] == "PowerState" {
-// 			powerState = statArr[1]
-// 		} else if statArr[0] == "ProvisioningState" {
-// 			provisioningState = statArr[1]
-// 		}
-// 	}
-
-// 	// Set VM Status Info
-// 	var vmState string
-// 	if powerState != "" && provisioningState != "" {
-// 		vmState = powerState + "(" + provisioningState + ")"
-// 	} else if powerState != "" && provisioningState == "" {
-// 		vmState = powerState
-// 	} else if powerState == "" && provisioningState != "" {
-// 		vmState = provisioningState
-// 	} else {
-// 		vmState = "-"
-// 	}
-// 	return vmState
-// }
-
 func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.VMInfo {
 	cblogger.Debug("================Mapping=====================================")
 	cblogger.Debug("server: ", server)
@@ -1139,7 +893,7 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	subnetArr := strings.Split(server.NetworkInterfaces[0].Subnetwork, "/")
 	vpcName := vpcArr[len(vpcArr)-1]
 	subnetName := subnetArr[len(subnetArr)-1]
-	// root disk의 type이 instance의 get으로 조회되지 않아서 getDiskInfo 호출
+	// The root disk type is not returned by instances.get, so call getDiskInfo
 	// The boot disk can be gone while the VM is being deleted (autoDelete): leave the root disk fields
 	// empty and keep mapping the VM, instead of returning an empty VMInfo with a nil error.
 	diskType := ""
@@ -1173,7 +927,7 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 
 	var attachedDisk IIDBox
 	for idx, disk := range server.Disks {
-		// index 0은 root disk
+		// Index 0 is the root disk
 		if idx > 0 {
 			diskArr := strings.Split(disk.Source, "/")
 			diskName := diskArr[len(diskArr)-1]
@@ -1226,16 +980,6 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 		RootDiskSize:   rootDiskSize,
 		RootDeviceName: server.Disks[0].DeviceName,
 		DataDiskIIDs:   attachedDisk.Items,
-		// KeyValueList: []irs.KeyValue{
-		// 	{"SubNetwork", server.NetworkInterfaces[0].Subnetwork},
-		// 	{"AccessConfigName", server.NetworkInterfaces[0].AccessConfigs[0].Name},
-		// 	{"NetworkTier", server.NetworkInterfaces[0].AccessConfigs[0].NetworkTier},
-		// 	{"DiskDeviceName", server.Disks[0].DeviceName},
-		// 	{"DiskName", server.Disks[0].Source},
-
-		// 	{"Kind", server.Kind},
-		// 	{"ZoneUrl", server.Zone},
-		// },
 	}
 
 	// Populate flat PrivateIPs / PublicIPs across all NICs
@@ -1290,7 +1034,6 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	}
 	vmInfo.TagList = tags
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	vmInfo.KeyValueList = irs.StructToKeyValueList(server)
 	return vmInfo
 }
@@ -1342,8 +1085,7 @@ func (vmHandler *GCPVMHandler) getImageType(sourceMachineImage string) irs.Image
 	return imageType
 }
 
-// 이미지 URL 방식 대신 이름을 사용하도록 변경 중
-// @TODO : 2020-05-15 카푸치노 버전에서는 이름 대신 URL을 사용하기로 했음.
+// getImageIID returns the image IID; moving from image URLs to image names (in progress)
 func getImageIID(server *compute.Instance, bootDisk *compute.Disk) irs.IID {
 	if server.SourceMachineImage != "" {
 		return irs.IID{NameId: server.SourceMachineImage, SystemId: server.SourceMachineImage}
@@ -1375,32 +1117,12 @@ func (vmHandler *GCPVMHandler) getDiskInfo(diskname string) (*compute.Disk, erro
 	return info, nil
 }
 
-// func (vmHandler *GCPVMHandler) getKeyPairInfo(diskname string) irs.IID {
-// 	projectID := vmHandler.Credential.ProjectID
-// 	zone := vmHandler.Region.Zone
-// 	var gcpKeyPairHandler *GCPKeyPairHandler
-// 	iId := irs.IID{
-// 		NameId:   "cb-user",
-// 		SystemId: "cb-user",
-// 	}
-// 	result, err := gcpKeyPairHandler.GetKey(iId)
-// 	if err != nil {
-// 		cblogger.Error(err)
-// 		return result
-// 	}
-
-// 	return result
-// }
-
-// VM 정보를 조회할 수 있을 때까지 최대 30초간 대기
+// WaitForRun waits until the VM is running (up to 10 minutes)
 func (vmHandler *GCPVMHandler) WaitForRun(vmIID irs.IID) (irs.VMStatus, error) {
 	cblogger.Info("======> Waiting for the VM to be running to verify the final information of the created VM.")
 
 	waitStatus := "Running"
 
-	//===================================
-	// Suspending 되도록 3초 정도 대기 함.
-	//===================================
 	curRetryCnt := 0
 	maxRetryCnt := 40 // 15sec * 40 = 600sec = 10min
 	for {
@@ -1410,12 +1132,11 @@ func (vmHandler *GCPVMHandler) WaitForRun(vmIID irs.IID) (irs.VMStatus, error) {
 		}
 
 		cblogger.Info("===>VM Status : ", curStatus)
-		if curStatus == irs.VMStatus(waitStatus) { //|| curStatus == irs.VMStatus("Running") {
+		if curStatus == irs.VMStatus(waitStatus) {
 			cblogger.Infof("===> Stopping the wait because the VM status is [%s].", curStatus)
 			break
 		}
 
-		//if curStatus != irs.VMStatus(waitStatus) {
 		curRetryCnt++
 		cblogger.Debugf("The VM status is not [%s], so waiting for 1 second before querying.", waitStatus)
 		time.Sleep(time.Second * 15)

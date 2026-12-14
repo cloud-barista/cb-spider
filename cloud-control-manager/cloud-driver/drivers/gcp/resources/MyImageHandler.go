@@ -172,7 +172,6 @@ func (MyImageHandler *GCPMyImageHandler) convertMyImageInfo(myImageResp *compute
 		myImageInfo.TagList = append(myImageInfo.TagList, irs.KeyValue{Key: k, Value: v})
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	myImageInfo.KeyValueList = irs.StructToKeyValueList(myImageResp)
 
 	return myImageInfo, nil
@@ -192,7 +191,7 @@ func convertMyImageStatus(status string) (irs.MyImageStatus, error) {
 }
 
 // https://cloud.google.com/compute/docs/reference/rest/beta/machineImages/list
-// machine Image에서 os속성이 없음.
+// Machine images have no OS attribute
 func (MyImageHandler *GCPMyImageHandler) CheckWindowsImage(myImageIID irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(MyImageHandler.Region, call.MYIMAGE, myImageIID.NameId, "CheckWindowsImage()")
 	start := call.Start()

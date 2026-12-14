@@ -32,8 +32,8 @@ type GCPVPCHandler struct {
 	Credential idrv.CredentialInfo
 }
 
-// @TODO : VPC 생성 로직 변경 필요 / 서브넷이 백그라운드로 생성되기 때문에 조회 시 모두 생성될 때까지 대기하는 로직 필요(그렇지 않으면 일부 정보가 누락됨)
-// #1067 : gcp는 subnet 생성시 zone을 사용하지 않음.
+// TODO: subnets are created in the background, so VPC creation should wait until all of them are visible (otherwise some info is missing)
+// #1067 GCP does not use a zone when creating a subnet
 func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCInfo, error) {
 	cblogger.Debug(vpcReqInfo)
 
@@ -58,12 +58,12 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 	region := vVPCHandler.Region.Region
 	name := vpcReqInfo.IId.NameId
 
-	autoCreateSubnetworks := false // VPC에 서브넷을 자동으로 생성하지 않도록 함.
+	autoCreateSubnetworks := false // Do not auto-create subnets in the VPC
 
 	network := &compute.Network{
 		Name: name,
 		//Name:                  GetCBDefaultVNetName(),
-		AutoCreateSubnetworks: autoCreateSubnetworks, // subnet 유무에 따라서 달라짐 true, false
+		AutoCreateSubnetworks: autoCreateSubnetworks,
 		ForceSendFields:       []string{"AutoCreateSubnetworks"},
 	}
 
@@ -104,16 +104,7 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 		return irs.VPCInfo{}, errWait
 	}
 
-	/*
-		//VPC를 생성하면 생성된 정보가 조회되기전까지는 다른 작업을 할 수 없기 때문에 대기함.
-		errChkVpcStatus := vVPCHandler.WaitForRunVpc(name, true)
-		if errChkVpcStatus != nil {
-			cblogger.Errorf("생성된 VPC[%s] 정보 조회 실패", name)
-			return irs.VPCInfo{}, errChkVpcStatus
-		}
-	*/
-
-	//서브넷 생성
+	// Create subnets
 	vpcNetworkUrl := "https://www.googleapis.com/compute/v1/projects/" + projectID + "/global/networks/" + vpcReqInfo.IId.NameId
 	for _, item := range vpcReqInfo.SubnetInfoList {
 		subnetName := item.IId.NameId
@@ -125,7 +116,7 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 		}
 		cblogger.Info(" Subnet info : ", checkInfo)
 
-		//서브네 생성
+		// Create the subnet
 		subnetWork := &compute.Subnetwork{
 			Name:        subnetName,
 			IpCidrRange: item.IPv4_CIDR,
@@ -140,15 +131,6 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 			return irs.VPCInfo{}, errors.New("Making Subnet Error - " + subnetName)
 		}
 
-		//cblogger.Debug(infoSubnet)
-		//생성된 서브넷이 조회되는데 시간이 필요하기 때문에 홀딩 함.
-		/*
-			errChkSubnetStatus := vVPCHandler.WaitForRunSubnet(subnetName, true)
-			if errChkSubnetStatus != nil {
-				cblogger.Errorf("생성된 Subnet[%s] 정보 조회 실패", subnetName)
-				return irs.VPCInfo{}, errChkSubnetStatus
-			}
-		*/
 		cblogger.Infof("[%s] Subnet creation successful - Resource ID: [%d]", subnetName, infoSubnet.Id)
 		errWait := vVPCHandler.WaitUntilComplete(strconv.FormatUint(infoSubnet.Id, 10), false)
 		if errWait != nil {
@@ -161,7 +143,7 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 		cblogger.Debug(infoSubnet)
 	}
 
-	//최신 정보로 리턴 함.
+	// Return the latest info
 	vpcInfo, errVPC := vVPCHandler.GetVPC(irs.IID{SystemId: vpcReqInfo.IId.NameId})
 	if errVPC != nil {
 		cblogger.Errorf("Failed to retrieve the final information of the [%s] VPC created.", vpcReqInfo.IId.NameId)
@@ -173,22 +155,21 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 	return vpcInfo, nil
 }
 
-// VPC 정보가 조회될때까지 대기
-// waitFound : true - 정보가 조회될때까지 대기(생성 시) / false - 정보가 조회되지 않을때까지 대기(삭제 시)
+// Wait until the VPC info can (or can no longer) be retrieved
+// waitFound: true waits until the info is found (create) / false waits until it is gone (delete)
 func (vVPCHandler *GCPVPCHandler) WaitForRunVpc(name string, waitFound bool) error {
 	cblogger.Info("======> Waiting for the VPC information to be retrieved.")
 
 	before_time := time.Now()
-	max_time := 300 //최대 300초간 체크
+	max_time := 300 // Check for at most 300 seconds
 
 	cblogger.Infof("Checking every 1 second until VPC information retrieval is %v.", waitFound)
 	for {
 		cblogger.Infof("==> Retrieving [%s] VPC information", name)
 		vpcInfo, errVnet := vVPCHandler.Client.Networks.Get(vVPCHandler.Credential.ProjectID, name).Do()
-		//cblogger.Debug(vpcInfo)
 
 		//============================
-		//정보가 조회될때까지 대기
+		// Wait until the info is found
 		//============================
 		if waitFound {
 			if errVnet != nil {
@@ -205,16 +186,14 @@ func (vVPCHandler *GCPVPCHandler) WaitForRunVpc(name string, waitFound bool) err
 			} else {
 				cblogger.Infof("==> [%s] VPC information retrieval complete", name)
 				cblogger.Debug(vpcInfo)
-				//cblogger.Info(vpcInfo)
 				return nil
 			}
 		} else {
 			//============================
-			//정보가 조회되지 않을때까지 대기
+			// Wait until the info is gone
 			//============================
 			if errVnet == nil {
 				cblogger.Errorf("==> [%s] VPC information retrieval successful", name)
-				//cblogger.Info(vpcInfo)
 				cblogger.Debug(vpcInfo)
 
 				time.Sleep(time.Second * 1)
@@ -228,27 +207,26 @@ func (vVPCHandler *GCPVPCHandler) WaitForRunVpc(name string, waitFound bool) err
 				cblogger.Infof("==> [%s] VPC information has disappeared", name)
 				return nil
 			}
-		} //end of if waitFound : 조회 옵션
+		} // end of waitFound
 	}
 
 	return nil
 }
 
-// Subnet 정보가 조회될때까지 대기
-// waitFound : true - 정보가 조회될때까지 대기(생성 시) / false - 정보가 조회되지 않을때까지 대기(삭제 시)
+// Wait until the subnet info can (or can no longer) be retrieved
+// waitFound: true waits until the info is found (create) / false waits until it is gone (delete)
 func (vVPCHandler *GCPVPCHandler) WaitForRunSubnet(subnetName string, waitFound bool) error {
 	cblogger.Info("======> Waiting for Subnet information to be retrieved.")
 
 	before_time := time.Now()
-	max_time := 300 //최대 300초간 체크
+	max_time := 300 // Check for at most 300 seconds
 
 	cblogger.Infof("Checking every 1 second until Subnet information retrieval is %v.", waitFound)
 	for {
 		cblogger.Infof("--> Checking if the created [%s] Subnet exists.", subnetName)
 		chkInfo, err := vVPCHandler.Client.Subnetworks.Get(vVPCHandler.Credential.ProjectID, vVPCHandler.Region.Region, subnetName).Do()
-		//cblogger.Debug(chkInfo)
 		//============================
-		//정보가 조회될때까지 대기
+		// Wait until the info is found
 		//============================
 		if waitFound {
 			if err != nil {
@@ -264,17 +242,15 @@ func (vVPCHandler *GCPVPCHandler) WaitForRunSubnet(subnetName string, waitFound 
 				}
 			} else {
 				cblogger.Infof("==> [%s] Subnet information retrieval complete", subnetName)
-				//cblogger.Info(chkInfo)
 				cblogger.Debug(chkInfo)
 				return nil
 			}
 		} else {
 			//============================
-			//정보가 조회되지 않을때까지 대기
+			// Wait until the info is gone
 			//============================
 			if err == nil {
 				cblogger.Errorf("==> [%s] Subnet information retrieval complete", subnetName)
-				//cblogger.Info(chkInfo)
 				cblogger.Debug(chkInfo)
 
 				time.Sleep(time.Second * 1)
@@ -289,7 +265,7 @@ func (vVPCHandler *GCPVPCHandler) WaitForRunSubnet(subnetName string, waitFound 
 				cblogger.Infof("==> [%s] Subnet information has disappeared", subnetName)
 				return nil
 			}
-		} // end of if : 정보 조회 옵션
+		} // end of waitFound
 	}
 
 	return nil
@@ -302,23 +278,20 @@ func (vVPCHandler *GCPVPCHandler) WaitForRunSubnet(subnetName string, waitFound 
 
 // https://cloud.google.com/compute/docs/reference/rest/v1/globalOperations/get
 //
-// resourceId : API 호출후 받은 리소스 값
-// VPC : 글로벌
+// resourceId: the resource value returned by the API call
+// VPC: global
 // https://www.googleapis.com/compute/v1/projects/mcloud-barista2020/global/networks/cb-vpc-load-test
 // Subnet : Regions
 // https://www.googleapis.com/compute/v1/projects/mcloud-barista2020/regions/asia-northeast3/operations/operation-1590139586815-5a6393937274c-71aebdca-1574e4d7
-// 404 에러 체크해서 global과 region 자동으로 처리 가능하니 필요하면 나중에 공통 유틸로 변경할 것
+// TODO: the 404 error could be used to pick global or regional automatically; move to a common util if needed
 func (vVPCHandler *GCPVPCHandler) WaitUntilComplete(resourceId string, isGlobalAction bool) error {
-	//compute.ZoneOperationsGetCall
-	//chkInfo, err := vVPCHandler.Client.Subnetworks.Get(vVPCHandler.Credential.ProjectID, vVPCHandler.Region.Region, subnetName).Do()
 
 	//project string, operation string
 	project := vVPCHandler.Credential.ProjectID
 	region := vVPCHandler.Region.Region
-	//resourceId := ""
 
 	before_time := time.Now()
-	max_time := 300 //최대 300초간 체크
+	max_time := 300 // Check for at most 300 seconds
 
 	var opSatus *compute.Operation
 	var err error
@@ -341,7 +314,6 @@ func (vVPCHandler *GCPVPCHandler) WaitUntilComplete(resourceId string, isGlobalA
 		cblogger.Infof("==> Status : Progress : [%d] / [%s]", opSatus.Progress, opSatus.Status)
 
 		//PENDING, RUNNING, or DONE.
-		//if (opSatus.Status == "RUNNING" || opSatus.Status == "DONE") && opSatus.Progress >= 100 {
 		if opSatus.Status == "DONE" {
 			// Check if the operation completed with errors
 			if opSatus.Error != nil {
@@ -377,7 +349,6 @@ func (vVPCHandler *GCPVPCHandler) WaitUntilComplete(resourceId string, isGlobalA
 
 func (vVPCHandler *GCPVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	projectID := vVPCHandler.Credential.ProjectID
-	//region := vVPCHandler.Region.Region
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
 	callLogInfo := call.CLOUDLOGSCHEMA{
@@ -446,11 +417,8 @@ func (vVPCHandler *GCPVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 
 	projectID := vVPCHandler.Credential.ProjectID
 	region := vVPCHandler.Region.Region
-	//name := VPCID
 	systemId := vpcIID.SystemId
-	//name := vpcIID.NameId
 
-	//cblogger.Infof("NameID : [%s] / SystemID : [%s]", name, systemId)
 	cblogger.Infof("SystemID : [%s]", systemId)
 	subnetInfoList := []irs.SubnetInfo{}
 
@@ -474,7 +442,6 @@ func (vVPCHandler *GCPVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 		callLogInfo.ErrorMSG = err.Error()
 
 		callogger.Info(call.String(callLogInfo))
-		// cblogger.Error(err) // Call GetVPC during creation to check if the VPC already exists. This situation is not an error.
 		return irs.VPCInfo{}, err
 	}
 	callogger.Info(call.String(callLogInfo))
@@ -508,21 +475,12 @@ func (vVPCHandler *GCPVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 		},
 		IPv4_CIDR:      "GCP VPC does not support IPv4_CIDR",
 		SubnetInfoList: subnetInfoList,
-		// KeyValueList: []irs.KeyValue{
-		// 	{"RoutingMode", infoVPC.RoutingConfig.RoutingMode},
-		// 	{"Description", infoVPC.Description},
-		// 	{"SelfLink", infoVPC.SelfLink},
-		// },
 	}
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	networkInfo.KeyValueList = irs.StructToKeyValueList(infoVPC)
 	return networkInfo, nil
 }
 
 func mappingSubnet(subnet *compute.Subnetwork) irs.SubnetInfo {
-	//str := subnet.SelfLink
-	//str := strings.Split(subnet.SelfLink, "/")
-	//subnetName := str[len(str)-1]
 	regionStr := strings.Split(subnet.Region, "/")
 	region := regionStr[len(regionStr)-1]
 	subnetInfo := irs.SubnetInfo{
@@ -532,13 +490,8 @@ func mappingSubnet(subnet *compute.Subnetwork) irs.SubnetInfo {
 			SystemId: subnet.Name,
 		},
 		IPv4_CIDR: subnet.IpCidrRange,
-		// KeyValueList: []irs.KeyValue{
-		// 	{"region", region},
-		// 	{"subnet", subnetName},
-		// },
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	subnetInfo.KeyValueList = irs.StructToKeyValueList(subnet)
 
 	// Add region and subnet information for DeleteVPC functionality
@@ -550,9 +503,6 @@ func mappingSubnet(subnet *compute.Subnetwork) irs.SubnetInfo {
 
 func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 	projectID := vVPCHandler.Credential.ProjectID
-	//region := vVPCHandler.Region.Region
-	//name := VPCID
-	//name := vpcID.NameId
 	name := vpcID.SystemId
 	cblogger.Infof("Name : [%s]", name)
 	subnetInfo, subErr := vVPCHandler.GetVPC(vpcID)
@@ -567,14 +517,11 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 					region := si.Value
 					infoSubnet, infoSubErr := vVPCHandler.Client.Subnetworks.Delete(projectID, region, item.IId.NameId).Do()
 					if infoSubErr != nil {
-						//cblogger.Error(infoSubErr)
 						return false, infoSubErr
 					}
 					cblogger.Info("Delete subnet result :", infoSubnet)
-					//cblogger.Info("Subnet Deleting....wait 10seconds")
-					//time.Sleep(time.Second * 10)
 
-					//서브넷이 완전히 삭제될때까지 대기
+					// Wait until the subnet is fully deleted
 					/*
 						errChkSubnetStatus := vVPCHandler.WaitForRunSubnet(item.IId.NameId, false)
 						if errChkSubnetStatus != nil {
@@ -594,8 +541,6 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 			}
 		}
 	}
-	//cblogger.Info("VPC Deleting....wait 15seconds")
-	//time.Sleep(time.Second * 15)
 	cblogger.Info("[NOW Delete VPC]")
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -613,7 +558,6 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 	info, err := vVPCHandler.Client.Networks.Delete(projectID, name).Do()
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
-	//time.Sleep(time.Second * 15)
 	cblogger.Debug(info)
 	if err != nil {
 		cblogger.Error(err)
@@ -622,7 +566,7 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 		return false, err
 	}
 
-	//삭제될때까지 대기
+	// Wait until it is deleted
 	/*
 		errChkVpcStatus := vVPCHandler.WaitForRunVpc(name, false)
 		if errChkVpcStatus != nil {
@@ -641,7 +585,6 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 		return false, errChkVpcStatus
 	}
 
-	//fmt.Println(info)
 	return true, nil
 }
 
@@ -654,14 +597,14 @@ func (VPCHandler *GCPVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.Subnet
 	return VPCHandler.GetVPC(vpcIID)
 }
 
-// 리턴 값은 구현하지 않고 nil을 리턴함. - 현재 사용되는 곳이 없어서 시간상 누락 시킴.
+// Returns an empty SubnetInfo and nil: the result is not used anywhere yet
 func (vVPCHandler *GCPVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.SubnetInfo) (irs.SubnetInfo, error) {
 	cblogger.Debug(reqSubnetInfo)
 
 	projectID := vVPCHandler.Credential.ProjectID
 	region := vVPCHandler.Region.Region
 
-	//서브넷 생성
+	// Create the subnet
 	vpcNetworkUrl := "https://www.googleapis.com/compute/v1/projects/" + projectID + "/global/networks/" + vpcId
 	subnetName := reqSubnetInfo.IId.NameId
 	cblogger.Infof("Checking if the [%s] Subnet to be created exists.", subnetName)
@@ -689,7 +632,7 @@ func (vVPCHandler *GCPVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.S
 	callogger.Info(call.String(callLogInfo))
 	cblogger.Info("Subnet info : ", checkInfo)
 
-	//서브넷 생성
+	// Create the subnet
 	subnetWork := &compute.Subnetwork{
 		Name:        subnetName,
 		IpCidrRange: reqSubnetInfo.IPv4_CIDR,
@@ -705,7 +648,7 @@ func (vVPCHandler *GCPVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.S
 	}
 
 	cblogger.Debug(infoSubnet)
-	//생성된 서브넷이 조회되는데 시간이 필요하기 때문에 홀딩 함.
+	// Subnet creation takes time to become visible, so wait
 	cblogger.Infof("[%s] Subnet creation successful - Resource ID: [%d]", subnetName, infoSubnet.Id)
 	errWait := vVPCHandler.WaitUntilComplete(strconv.FormatUint(infoSubnet.Id, 10), false)
 	if errWait != nil {
@@ -716,9 +659,6 @@ func (vVPCHandler *GCPVPCHandler) CreateSubnet(vpcId string, reqSubnetInfo irs.S
 
 	cblogger.Infof("[%s] Subnet creation complete", subnetName)
 	cblogger.Debug(infoSubnet)
-
-	//생성된 정보 조회
-	//mappingSubnet() 이용하면 되지만 수정해야 함.
 
 	return irs.SubnetInfo{}, nil
 }
@@ -754,7 +694,7 @@ func (vVPCHandler *GCPVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs.IID
 	callogger.Info(call.String(callLogInfo))
 	cblogger.Info("Delete subnet result :", infoSubnet)
 
-	//서브넷이 완전히 삭제될때까지 대기
+	// Wait until the subnet is fully deleted
 	cblogger.Infof("[%s] Subnet deletion successful - Resource ID: [%d]", subnetIID.SystemId, infoSubnet.Id)
 	errWait := vVPCHandler.WaitUntilComplete(strconv.FormatUint(infoSubnet.Id, 10), false)
 	if errWait != nil {
