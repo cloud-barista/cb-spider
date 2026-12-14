@@ -57,10 +57,6 @@ func (cloudConn *NcpVpcCloudConnection) CreateVMHandler() (irs.VMHandler, error)
 	cblogger.Info("NCP VPC Cloud Driver: called CreateVMHandler()!")
 
 	//NOTE Just for Test!!
-	// cblogger.Info("cloudConn.CredentialInfo.ClientId : ")
-	// spew.Dump(cloudConn.CredentialInfo.ClientId)
-	// cblogger.Info("cloudConn.RegionInfo : ")
-	// spew.Dump(cloudConn.RegionInfo)
 
 	vmHandler := ncprs.NcpVpcVMHandler{
 		CredentialInfo: cloudConn.CredentialInfo,
@@ -119,9 +115,6 @@ func (cloudConn *NcpVpcCloudConnection) CreateNLBHandler() (irs.NLBHandler, erro
 
 func (cloudConn *NcpVpcCloudConnection) CreateDiskHandler() (irs.DiskHandler, error) {
 	cblogger.Info("NCP VPC Cloud Driver: called CreateDiskHandler()!")
-	// cblogger.Info("\n### cloudConn.RegionInfo : ")
-	// spew.Dump(cloudConn.RegionInfo)
-	// cblogger.Info("\n")
 
 	diskHandler := ncprs.NcpVpcDiskHandler{RegionInfo: cloudConn.RegionInfo, VMClient: cloudConn.VmClient}
 

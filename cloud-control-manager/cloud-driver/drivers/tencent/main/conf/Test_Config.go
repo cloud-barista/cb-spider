@@ -30,7 +30,7 @@ func init() {
 	cblog.SetLevel("debug")
 }
 
-// 환경 설정 파일
+// Config file
 type Config struct {
 	Tencent struct {
 		SecretId  string `yaml:"tencent_secret_id"`
@@ -40,8 +40,8 @@ type Config struct {
 	} `yaml:"tencent"`
 }
 
-// 환경 설정 파일 읽기
-// 환경변수 CBSPIDER_PATH 설정 후 해당 폴더 하위에 /config/configTencent.yaml 파일 생성해야 함.
+// Read the config file
+// Set the CBSPIDER_PATH environment variable and create /config/configTencent.yaml under it.
 func ReadConfigFile() Config {
 	// Set Environment Value of Project Root Path
 	testFilePath := os.Getenv("CBSPIDER_TEST_CONF_PATH")
@@ -49,7 +49,6 @@ func ReadConfigFile() Config {
 	cblogger.Infof("OS environment variable [CBSPIDER_TEST_CONF_PATH] : [%s]", testFilePath)
 
 	// testFilePath := "./conf/testConfigTencent.yaml"
-	// cblogger.Debugf("Test Data 설정파일 : [%]", testFilePath)
 
 	data, err := ioutil.ReadFile(testFilePath)
 	if err != nil {
@@ -63,15 +62,12 @@ func ReadConfigFile() Config {
 	}
 
 	cblogger.Info("Loaded ConfigFile...")
-	//spew.Dump(config)
-	//cblogger.Info(config)
 	cblogger.Debug(config.Tencent.SecretId, " ", config.Tencent.Region)
-	//cblogger.Debug(config.Tencent.Region)
 	return config
 }
 
-// handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-// (예) ImageHandler.go -> "Image"
+// handlerType: the part of xxxHandler.go in the resources folder before "Handler"
+// e.g. ImageHandler.go -> "Image"
 func GetResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(tdrv.TencentDriver)

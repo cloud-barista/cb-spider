@@ -39,7 +39,6 @@ func handleFileSystemInfo() {
 	cblogger.Debug("Start FileSystemHandler Resource Test")
 
 	config := readConfigFile()
-	// spew.Dump(config)
 
 	ResourceHandler, err := getResourceHandler("FileSystem")
 	if err != nil {
@@ -226,8 +225,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	}
 
 	// NOTE Just for test
-	//fmt.Println(config.Ncp.NcpAccessKeyID)
-	//fmt.Println(config.Ncp.NcpSecretKey)
 
 	cloudConnection, errCon := cloudDriver.ConnectCloud(connectionInfo)
 	if errCon != nil {
@@ -260,16 +257,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	return resourceHandler, nil
 }
 
-// Region: Name of the region to use
-// ImageID: Image ID to use when creating the VM
-// BaseName: Prefix to use when creating multiple VMs (VMs are created in the format “BaseName” + ‘_’ + “number”). (e.g., mcloud-barista)
-// VmID: EC2 instance ID to use for testing the lifecycle
-// InstanceType : Instance type to use when creating the VM (e.g., t2.micro)
-// KeyName : Key pair name to use when creating the VM (e.g., mcloud-barista-keypair)
-// MinCount :
-// MaxCount :
-// SubnetId : Subnet ID of the VPC where the VM will be created (e.g., subnet-cf9ccf83)
-// SecurityGroupID: The security group ID to apply to the VM being created (e.g., sg-0df1c209ea1915e4b)
 type Config struct {
 	Ncp struct {
 		NcpAccessKeyID string `yaml:"ncp_access_key_id"`
@@ -309,10 +296,6 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	// # Set Environment Value of Project Root Path
-	// goPath := os.Getenv("GOPATH")
-	// rootPath := goPath + "/src/github.com/cloud-barista/ncp/ncp/main"
-	// cblogger.Debugf("Test Config file : [%]", rootPath+"/config/config.yaml")
 	rootPath := os.Getenv("CBSPIDER_ROOT")
 	configPath := rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)

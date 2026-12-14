@@ -33,14 +33,6 @@ import (
 // calllogger
 // Used before creating a common logger
 // var once sync.Once
-// var calllogger *logrus.Logger
-
-// func init() {
-// 	once.Do(func() {
-// 		calllogger = call.GetLogger("HISCALL")
-// 	})
-// }
-
 const (
 	defaultContainerRuntime = "containerd"
 
@@ -115,13 +107,6 @@ func (clusterHandler *TencentClusterHandler) CreateCluster(clusterReqInfo irs.Cl
 	// - NodeGroup creation is possible only after Cluster creation is complete.
 	// - Cluster creation takes at least 10 minutes.
 	// - Must wait until success before attempting creation.
-	// for _, node_group := range clusterReqInfo.NodeGroupList {
-	// 	res, err := clusterHandler.AddNodeGroup(clusterReqInfo.IId, node_group)
-	// 	if err != nil {
-	// 		cblogger.Error(err)
-	// 		return irs.ClusterInfo{}, err
-	// 	}
-	// }
 
 	cluster_info, err := getClusterInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, *res.Response.ClusterId)
 	if err != nil {
@@ -312,55 +297,6 @@ func (clusterHandler *TencentClusterHandler) AddNodeGroup(clusterIID irs.IID, no
 	return *node_group_info, nil
 }
 
-// func (clusterHandler *TencentClusterHandler) ListNodeGroup(clusterIID irs.IID) ([]*irs.NodeGroupInfo, error) {
-// 	cblogger.Info("Tencent Cloud Driver: called ListNodeGroup()")
-// 	callLogInfo := getCallLogScheme(clusterHandler.RegionInfo.Region, call.CLUSTER, clusterIID.NameId, "ListNodeGroup()")
-
-// 	start := call.Start()
-// 	node_group_info_list := []*irs.NodeGroupInfo{}
-// 	res, err := tencent.ListNodeGroup(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
-// 	callLogInfo.ElapsedTime = call.Elapsed(start)
-// 	if err != nil {
-// 		err := fmt.Errorf("Failed to List Node Group :  %v", err)
-// 		cblogger.Error(err)
-// 		callLogInfo.ErrorMSG = err.Error()
-// 		calllogger.Error(call.String(callLogInfo))
-// 		return node_group_info_list, err
-// 	}
-// 	calllogger.Info(call.String(callLogInfo))
-
-// 	for _, node_group := range res.Response.NodePoolSet {
-// 		node_group_info, err := getNodeGroupInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, *node_group.NodePoolId)
-// 		if err != nil {
-// 			err := fmt.Errorf("Failed to Get Node Group Info:  %v", err)
-// 			cblogger.Error(err)
-// 			return nil, err
-// 		}
-// 		node_group_info_list = append(node_group_info_list, node_group_info)
-// 	}
-
-// 	return node_group_info_list, nil
-// }
-
-// func (clusterHandler *TencentClusterHandler) GetNodeGroup(clusterIID irs.IID, nodeGroupIID irs.IID) (irs.NodeGroupInfo, error) {
-// 	cblogger.Info("Tencent Cloud Driver: called GetNodeGroup()")
-// 	callLogInfo := getCallLogScheme(clusterHandler.RegionInfo.Region, call.CLUSTER, clusterIID.NameId, "GetNodeGroup()")
-
-// 	start := call.Start()
-// 	temp, err := getNodeGroupInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, nodeGroupIID.SystemId)
-// 	callLogInfo.ElapsedTime = call.Elapsed(start)
-// 	if err != nil {
-// 		err := fmt.Errorf("Failed to Get Node Group Info:  %v", err)
-// 		cblogger.Error(err)
-// 		callLogInfo.ErrorMSG = err.Error()
-// 		calllogger.Error(call.String(callLogInfo))
-// 		return irs.NodeGroupInfo{}, err
-// 	}
-// 	calllogger.Info(call.String(callLogInfo))
-
-// 	return *temp, nil
-// }
-
 func (clusterHandler *TencentClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGroupIID irs.IID, on bool) (bool, error) {
 	cblogger.Info("Tencent Cloud Driver: called SetNodeGroupAutoScaling()")
 	callLogInfo := GetCallLogScheme(clusterHandler.RegionInfo, call.CLUSTER, clusterIID.NameId, "SetNodeGroupAutoScaling()")
@@ -538,9 +474,6 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 	} else {
 		cluster_status = irs.ClusterInactive
 	}
-	// else if strings.EqualFold(health_status, "") { // tencent has no "delete" state
-	// cluster_status = irs.ClusterDeleting
-	//}
 
 	created_at := *res.Response.Clusters[0].CreatedTime // "2022-09-09T13:10:06Z",
 	datetime, err := time.Parse(time.RFC3339, created_at)
@@ -626,27 +559,6 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 	// 2025-03-13 Changed to use StructToKeyValueList
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(res.Response.Clusters[0])
 	// Extract & add k, v
-
-	// KeyValueList: []irs.KeyValue{}, // Input flatten data
-	// temp, err := json.Marshal(*res.Response.Clusters[0])
-	// if err != nil {
-	// 	err := fmt.Errorf("Failed to Marshal Cluster Info :  %v", err)
-	// 	cblogger.Error(err)
-	// 	panic(err)
-	// }
-	// var json_obj map[string]interface{}
-	// json.Unmarshal([]byte(temp), &json_obj)
-
-	// flat, err := flatten.Flatten(json_obj, "", flatten.DotStyle)
-	// if err != nil {
-	// 	err := fmt.Errorf("Failed to Flatten Cluster Info :  %v", err)
-	// 	cblogger.Error(err)
-	// 	return nil, err
-	// }
-	// for k, v := range flat {
-	// 	temp := fmt.Sprintf("%v", v)
-	// 	clusterInfo.KeyValueList = append(clusterInfo.KeyValueList, irs.KeyValue{Key: k, Value: temp})
-	// }
 
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(*res.Response.Clusters[0])
 
@@ -1095,25 +1007,6 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 	nodeGroupInfo.KeyValueList = irs.StructToKeyValueList(res.Response.NodePool)
 	// add key value list
 
-	// temp, err := json.Marshal(*res.Response.NodePool)
-	// if err != nil {
-	// 	err := fmt.Errorf("Failed to Marshal NodeGroup Info :  %v", err)
-	// 	cblogger.Error(err)
-	// 	panic(err)
-	// }
-	// var json_obj map[string]interface{}
-	// json.Unmarshal([]byte(temp), &json_obj)
-	// flat, err := flatten.Flatten(json_obj, "", flatten.DotStyle)
-	// if err != nil {
-	// 	err := fmt.Errorf("Failed to Flatten NodeGroup Info :  %v", err)
-	// 	cblogger.Error(err)
-	// 	return nil, err
-	// }
-	// for k, v := range flat {
-	// 	temp := fmt.Sprintf("%v", v)
-	// 	nodeGroupInfo.KeyValueList = append(nodeGroupInfo.KeyValueList, irs.KeyValue{Key: k, Value: temp})
-	// }
-
 	nodeGroupInfo.KeyValueList = irs.StructToKeyValueList(*res.Response.NodePool)
 
 	return nodeGroupInfo, nil
@@ -1352,33 +1245,12 @@ func getNodeGroupRequest(clusterHandler *TencentClusterHandler, cluster_id strin
 	request.LaunchConfigurePara = common.StringPtr(launch_config_json_str)
 	request.AutoScalingGroupPara = common.StringPtr(auto_scaling_group_json_str)
 	request.EnableAutoscale = common.BoolPtr(nodeGroupReqInfo.OnAutoScaling)
-	request.InstanceAdvancedSettings = &tke.InstanceAdvancedSettings{
-		// DataDisks: []*tke.DataDisk{
-		// 	{
-		// 		DiskType: common.StringPtr(nodeGroupReqInfo.RootDiskType), //ex. "CLOUD_PREMIUM"
-		// 		DiskSize: common.Int64Ptr(disk_size),                      //ex. 50
-		// 	},
-		// },
-	}
+	request.InstanceAdvancedSettings = &tke.InstanceAdvancedSettings{}
 	// List of registrable image names: https://www.tencentcloud.com/document/product/457/46750
 	request.NodePoolOs = common.StringPtr(resolveNodePoolOs(nodeGroupReqInfo.ImageIID.SystemId)) // ex: "tlinux3.1x86_64"
-	// request.ContainerRuntime = common.StringPtr("docker")
-	// request.RuntimeVersion = common.StringPtr("19.3")
-	// print(request.ToJsonString())
 
 	return request, err
 }
-
-// func getCallLogScheme(region string, resourceType call.RES_TYPE, resourceName string, apiName string) call.CLOUDLOGSCHEMA {
-// 	cblogger.Info(fmt.Sprintf("Call %s %s", call.TENCENT, apiName))
-// 	return call.CLOUDLOGSCHEMA{
-// 		CloudOS:      call.TENCENT,
-// 		RegionZone:   region,
-// 		ResourceType: resourceType,
-// 		ResourceName: resourceName,
-// 		CloudOSAPI:   apiName,
-// 	}
-// }
 
 // resolveNodePoolOs returns the TKE NodePoolOs for the requested NodeGroup image.
 // An empty image or "default" (case-insensitive, as in the AWS/GCP drivers) means

@@ -219,17 +219,17 @@ func (fsHandler *TencentFileSystemHandler) GetMetaInfo() (irs.FileSystemMetaInfo
 func (fsHandler *TencentFileSystemHandler) ListIID() ([]*irs.IID, error) {
 	cblogger.Info("Start ListIID()")
 
-	// 공통 함수를 사용하여 모든 파일시스템 조회 (필터 없음)
+	// Query all file systems with the common function (no filter)
 	fileSystems, err := fsHandler.describeCfsFileSystem(nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	// IID 목록으로 변환
+	// Convert to an IID list
 	var allIidList []*irs.IID
 	for _, fs := range fileSystems {
 		iid := &irs.IID{
-			//NameId:   *fs.FsName, // NameId 는 나중에 설정 됨.
+			//NameId:   *fs.FsName, // NameId is set later
 			SystemId: *fs.FileSystemId,
 		}
 		allIidList = append(allIidList, iid)
@@ -242,16 +242,6 @@ func (fsHandler *TencentFileSystemHandler) ListIID() ([]*irs.IID, error) {
 // CreateFileSystem creates a new file system
 func (fsHandler *TencentFileSystemHandler) CreateFileSystem(reqInfo irs.FileSystemInfo) (irs.FileSystemInfo, error) {
 	cblogger.Info("Start CreateFileSystem()")
-
-	// Check if file system already exists :
-	// exist, err := fsHandler.fileSystemExist(reqInfo.IId)
-	// if err != nil {
-	// 	return irs.FileSystemInfo{}, err
-	// }
-
-	// if exist {
-	// 	return irs.FileSystemInfo{}, errors.New("file system already exists")
-	// }
 
 	// Get meta info for validation and default values
 	metaInfo, err := fsHandler.GetMetaInfo()
@@ -290,30 +280,6 @@ func (fsHandler *TencentFileSystemHandler) CreateFileSystem(reqInfo irs.FileSyst
 	storageType := string(TfsStorageTypeStandard) // Default to Standard
 
 	if reqInfo.PerformanceInfo != nil {
-		// FileSystemType를 Tier로 보면 되나?
-		// if fileSystemType, exists := reqInfo.PerformanceInfo["FileSystemType"]; exists {
-		// 	switch fileSystemType {
-		// 	case "Standard":
-		// 		storageType = "SD"
-		// 		// Throughput:Max 300 MiB/s
-		// 		// IOPS:Max 15,000
-		// 		// Latency:Milliseconds
-		// 		// Capacity:0-160TiB
-
-		// 		// available Region check
-		// 	case "High-Performance":
-		// 		storageType = "HP"
-		// 		// Throughput:Max 1 GiB/s
-		// 		// IOPS:Max 30,000
-		// 		// Latency:Submillisecond
-		// 		// Capacity:0-32TiB
-
-		// 		// available Region check
-		// 	default:
-		// 		cblogger.Warnf("Unknown file system type: %s, using default SD", fileSystemType)
-		// 	}
-		// }
-
 		if tier, exists := reqInfo.PerformanceInfo["Tier"]; exists {
 			// Map performance tier to storage type
 			switch tier {
@@ -361,7 +327,7 @@ func (fsHandler *TencentFileSystemHandler) CreateFileSystem(reqInfo irs.FileSyst
 		request.NetInterface = common.StringPtr(string(TfsNetInterfaceTypeVPC))
 		// For VPC, we need VpcId and SubnetId
 		request.VpcId = common.StringPtr(reqInfo.VpcIID.SystemId)
-		request.SubnetId = common.StringPtr(reqInfo.AccessSubnetList[0].SystemId) // 1개의 subnet만 허용
+		request.SubnetId = common.StringPtr(reqInfo.AccessSubnetList[0].SystemId) // only one subnet is allowed
 	}
 
 	// Set protocol based on storage type and NFS version( NFS, CIFS, TURBO)
@@ -421,7 +387,7 @@ func (fsHandler *TencentFileSystemHandler) CreateFileSystem(reqInfo irs.FileSyst
 	request.PGroupId = common.StringPtr(pGroupId)
 	//request.ClientToken = common.StringPtr(fmt.Sprintf("cb-%d", time.Now().Unix()))// valid for 2 hours
 
-	// Tag 추가
+	// Add tags
 	var tags []*cfs.TagInfo
 	for _, tag := range reqInfo.TagList {
 		tags = append(tags, &cfs.TagInfo{
@@ -437,15 +403,15 @@ func (fsHandler *TencentFileSystemHandler) CreateFileSystem(reqInfo irs.FileSyst
 		return irs.FileSystemInfo{}, err
 	}
 
-	//////// 생성 후 조회 //////////////////////////
+	// Query after creation
 	// Wait for file system to be available
 	fileSystemId := *response.Response.FileSystemId
-	availableFileSystem, err := fsHandler.waitForFileSystemAvailable(fileSystemId) //wait 안에 describeCfsFileSystem 호출
+	availableFileSystem, err := fsHandler.waitForFileSystemAvailable(fileSystemId) // describeCfsFileSystem is called inside the wait
 	if err != nil {
 		return irs.FileSystemInfo{}, err
 	}
 
-	// 이미 조회된 파일시스템 정보를 CB-Spider 형식으로 변환하여 반환
+	// Convert the already queried file system info to CB-Spider form
 	resultFileSystemInfo, err := fsHandler.convertToFileSystemInfo(availableFileSystem)
 	if err != nil {
 		return resultFileSystemInfo, err
@@ -476,57 +442,13 @@ func (fsHandler *TencentFileSystemHandler) CreateFileSystem(reqInfo irs.FileSyst
 func (fsHandler *TencentFileSystemHandler) ListFileSystem() ([]*irs.FileSystemInfo, error) {
 	cblogger.Info("Start ListFileSystem()")
 
-	// 공통 함수를 사용하여 모든 파일시스템 조회 (필터 없음)
+	// Query all file systems with the common function (no filter)
 	fileSystems, err := fsHandler.describeCfsFileSystem(nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	///// Response 예시
-	// {
-	// 	"Response": {
-	// 	  "FileSystems": [
-	// 		{
-	// 		  "AppId": 111111,
-	// 		  "AutoScaleUpRule": null,
-	// 		  "AutoSnapshotPolicyId": "",
-	// 		  "BandwidthLimit": 100,
-	// 		  "BandwidthResourcePkg": "",
-	// 		  "Capacity": 163840,
-	// 		  "CreationTime": "2025-08-11 09:39:57",
-	// 		  "CreationToken": "cbspider-file-system01",
-	// 		  "Encrypted": false,
-	// 		  "FileSystemId": "cfs-l7gz8wif",
-	// 		  "FsName": "cbspider-file-system01",
-	// 		  "KmsKeyId": "",
-	// 		  "LifeCycleState": "available",
-	// 		  "PGroup": {
-	// 			"Name": "default",
-	// 			"PGroupId": "pgroupbasic"
-	// 		  },
-	// 		  "Protocol": "NFS",
-	// 		  "SizeByte": 1048576,
-	// 		  "SizeLimit": 0,
-	// 		  "SnapStatus": "normal",
-	// 		  "StorageResourcePkg": "",
-	// 		  "StorageType": "SD",
-	// 		  "Tags": [],
-	// 		  "TieringDetail": {
-	// 			"SecondaryTieringSizeInBytes": 0,
-	// 			"TieringSizeInBytes": 0
-	// 		  },
-	// 		  "TieringState": "NotAvailable",
-	// 		  "Version": "v1.5",
-	// 		  "Zone": "ap-seoul-1",
-	// 		  "ZoneId": 180001
-	// 		}
-	// 	  ],
-	// 	  "RequestId": "d489d0ae-9719-40d4-84a4-b5dab387be84",
-	// 	  "TotalCount": 1
-	// 	}
-	//   }
-
-	// 파일시스템들을 CB-Spider 형식으로 변환
+	// Convert the file systems to CB-Spider form
 	var allFileSystemList []*irs.FileSystemInfo
 	for _, fs := range fileSystems {
 		fileSystemInfo, err := fsHandler.convertToFileSystemInfo(fs)
@@ -550,7 +472,7 @@ func (fsHandler *TencentFileSystemHandler) GetFileSystem(iid irs.IID) (irs.FileS
 		return irs.FileSystemInfo{}, errors.New("file system ID is required")
 	}
 
-	// 공통 함수를 사용하여 특정 파일시스템 ID로 조회
+	// Query a file system by ID with the common function
 	fileSystems, err := fsHandler.describeCfsFileSystem(&iid.SystemId, nil, nil)
 	if err != nil {
 		cblogger.Error(err)
@@ -588,42 +510,14 @@ func (fsHandler *TencentFileSystemHandler) DeleteFileSystem(iid irs.IID) (bool, 
 // AddAccessSubnet adds a subnet to the file system access list
 func (fsHandler *TencentFileSystemHandler) AddAccessSubnet(iid irs.IID, subnetIID irs.IID) (irs.FileSystemInfo, error) {
 
-	// Tencent filesystem 은 생성시 subnet을 지정하고 추가/제거, 수정이 불가하다.
+	// A Tencent file system takes its subnet at creation; it cannot be added, removed or changed.
 	return irs.FileSystemInfo{}, errors.New("only a single network is supported")
-
-	// cblogger.Info("Start AddAccessSubnet()")
-
-	// // IID check
-	// if iid.SystemId == "" {
-	// 	return irs.FileSystemInfo{}, errors.New("file system ID is required")
-	// }
-
-	// if subnetIID.SystemId == "" {
-	// 	return irs.FileSystemInfo{}, errors.New("subnet ID is required")
-	// }
-
-	// // subnetIID가 존재하는지 확인
-	// subnetRequest := vpc.NewDescribeSubnetsRequest()
-	// subnetRequest.SubnetIds = []*string{&subnetIID.SystemId}
-	// subnetResponse, err := fsHandler.VPCClient.DescribeSubnets(subnetRequest)
-	// if err != nil {
-	// 	return irs.FileSystemInfo{}, err
-	// }
-	// if len(subnetResponse.Response.SubnetSet) == 0 {
-	// 	return irs.FileSystemInfo{}, errors.New("subnet not found")
-	// }
-
-	// // In Tencent Cloud, file systems are created with a specific subnet
-	// // Adding additional subnets requires creating mount targets
-	// // For now, we'll return the current file system info
-	// return fsHandler.GetFileSystem(iid)
 }
 
 // RemoveAccessSubnet removes a subnet from the file system access list
 func (fsHandler *TencentFileSystemHandler) RemoveAccessSubnet(iid irs.IID, subnetIID irs.IID) (bool, error) {
-	//cblogger.Info("Start RemoveAccessSubnet()")
 
-	// Tencent filesystem 은 생성시 subnet을 지정하고 추가/제거, 수정이 불가하다.
+	// A Tencent file system takes its subnet at creation; it cannot be added, removed or changed.
 	return false, errors.New("only a single network is supported")
 }
 
@@ -638,7 +532,6 @@ func (fsHandler *TencentFileSystemHandler) ListAccessSubnet(iid irs.IID) ([]irs.
 
 	accessSubnetList := fileSystemInfo.AccessSubnetList
 
-	// FileSystemInfo 에서 조회하는 방법이 없다.(create객체에는 있으나 response객체에는 없다. GetFileSystem에서 해결하자.)
 	//return nil, errors.New("only a single network is supported")
 	return accessSubnetList, nil
 }
@@ -696,19 +589,19 @@ func (fsHandler *TencentFileSystemHandler) describeCfsFileSystem(fileSystemId *s
 
 	var fileSystems []*cfs.FileSystemInfo
 	offset := uint64(0)
-	limit := uint64(100) // 한 번에 최대 100개씩 조회
+	limit := uint64(100) // query at most 100 at a time
 
 	for {
 		request := cfs.NewDescribeCfsFileSystemsRequest()
-		// Note: Tencent CFS API는 클라이언트 생성 시 Region이 설정되어 있음
-		// CFS API는 특정 region들만 지원: ap-bangkok, ap-beijing, ap-chengdu, ap-chongqing,
+		// Note: the Tencent CFS API client is created with a region.
+		// The CFS API supports only some regions: ap-bangkok, ap-beijing, ap-chengdu, ap-chongqing,
 		// ap-guangzhou, ap-hongkong, ap-jakarta, ap-mumbai, ap-nanjing, ap-seoul,
 		// ap-shanghai, ap-shanghai-fsi, ap-shenzhen-fsi, ap-singapore, ap-tokyo,
 		// eu-frankfurt, na-ashburn, na-siliconvalley
 		request.Offset = common.Uint64Ptr(offset)
 		request.Limit = common.Uint64Ptr(limit)
 
-		// 선택적 필터 적용
+		// Apply the optional filter
 		if fileSystemId != nil {
 			request.FileSystemId = fileSystemId
 		}
@@ -725,25 +618,25 @@ func (fsHandler *TencentFileSystemHandler) describeCfsFileSystem(fileSystemId *s
 			return nil, err
 		}
 
-		// 응답이 없거나 파일시스템이 없으면 종료
+		// Stop if there is no response or no file system
 		if response.Response.FileSystems == nil || len(response.Response.FileSystems) == 0 {
 			break
 		}
 
-		// 현재 페이지의 파일시스템들을 추가
+		// Add the file systems of this page
 		fileSystems = append(fileSystems, response.Response.FileSystems...)
 
-		// 특정 파일시스템 ID로 조회한 경우는 페이징 불필요
+		// No paging when querying by file system ID
 		if fileSystemId != nil {
 			break
 		}
 
-		// 다음 페이지가 있는지 확인
+		// Check for a next page
 		if len(response.Response.FileSystems) < int(limit) {
 			break
 		}
 
-		// 다음 페이지로 이동
+		// Move to the next page
 		offset += limit
 	}
 
@@ -753,7 +646,7 @@ func (fsHandler *TencentFileSystemHandler) describeCfsFileSystem(fileSystemId *s
 
 // fileSystemExist checks if a file system with the given ID exists
 func (fsHandler *TencentFileSystemHandler) fileSystemExist(fsIID irs.IID) (bool, error) {
-	// 공통 함수를 사용하여 특정 파일시스템 ID로 조회
+	// Query a file system by ID with the common function
 	fileSystems, err := fsHandler.describeCfsFileSystem(&fsIID.SystemId, nil, nil)
 	if err != nil {
 		return false, err
@@ -768,7 +661,7 @@ func (fsHandler *TencentFileSystemHandler) waitForFileSystemAvailable(fileSystem
 
 	maxRetryCnt := 60
 	for i := 0; i < maxRetryCnt; i++ {
-		// 공통 함수를 사용하여 특정 파일시스템 ID로 조회
+		// Query a file system by ID with the common function
 		fileSystems, err := fsHandler.describeCfsFileSystem(&fileSystemId, nil, nil)
 		if err != nil {
 			cblogger.Error(err)
@@ -821,11 +714,11 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 	}
 
 	// Parse NFS version from protocol
-	nfsVersion := "4.0" // 기본값
+	nfsVersion := "4.0" // default
 	if fs.Protocol != nil {
 		protocol := *fs.Protocol
-		// Protocol이 "NFS"인 경우 기본값 4.0 사용
-		// 만약 "NFS3", "NFS4" 등으로 명시되어 있다면 해당 버전 사용
+		// use 4.0 when the protocol is "NFS"
+		// use the given version when it is "NFS3", "NFS4", etc.
 		if strings.HasPrefix(protocol, "NFS") {
 			version := strings.TrimPrefix(protocol, "NFS")
 			if version != "" {
@@ -838,7 +731,7 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 	status := fsHandler.convertStatus(*fs.LifeCycleState)
 
 	// Parse creation time from CreationTime field
-	createdTime := time.Now() // 기본값
+	createdTime := time.Now() // default
 	if fs.CreationTime != nil {
 		// CreationTime format: "2025-08-11 09:39:57"
 		parsedTime, err := time.Parse("2006-01-02 15:04:05", *fs.CreationTime)
@@ -850,28 +743,28 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 	}
 
 	// Parse used size from SizeByte field (if available)
-	usedSizeGB := int64(0) // 기본값
+	usedSizeGB := int64(0) // default
 	if fs.SizeByte != nil {
 		// SizeByte is in bytes, convert to GB
 		usedSizeGB = int64(*fs.SizeByte) / (1024 * 1024 * 1024)
 	}
 
-	///////////////////// 마운트 타겟 정보 설정 ///////////////////////
-	// DescribeMountTargets API를 사용하여 실제 마운트 타겟 정보 가져오기
+	// Mount target info
+	// Get the actual mount targets with the DescribeMountTargets API
 	mountTargets, err := fsHandler.getMountTargets(*fs.FileSystemId)
 	if err != nil {
 		cblogger.Errorf("Failed to get mount targets: %v", err)
 	}
 	mountTargetList, vpcID, accessSubnetList := fsHandler.convertMountTargetsToInfo(mountTargets, nfsVersion)
 
-	///////////////////// PerformanceInfo 추가 - 성능 관련 정보 ///////////////////////
+	// PerformanceInfo
 	performanceInfo := make(map[string]string)
 
-	// StorageType 매핑 및 상세 성능 정보 설정
+	// Map StorageType and set the detailed performance info
 	if fs.StorageType != nil {
 		storageType := TfsStorageType(*fs.StorageType)
 		if spec, exists := performanceSpecs[storageType]; exists {
-			// 상수에서 정의된 성능 정보를 사용
+			// use the performance info defined by the constants
 			performanceInfo["Tier"] = spec.Tier
 			performanceInfo["MaxSystemCapacity"] = spec.MaxSystemCapacity
 			if spec.MinSystemCapacity != "" {
@@ -894,7 +787,7 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 			performanceInfo["SupportedOS"] = spec.SupportedOS
 			performanceInfo["Notes"] = spec.Notes
 		} else {
-			// 기본값으로 STANDARD 사용
+			// default to STANDARD
 			defaultSpec := performanceSpecs[TfsStorageTypeStandard]
 			performanceInfo["Tier"] = defaultSpec.Tier
 			performanceInfo["MaxSystemCapacity"] = defaultSpec.MaxSystemCapacity
@@ -917,17 +810,17 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 		}
 	}
 
-	// BandwidthLimit 설정
+	// BandwidthLimit
 	if fs.BandwidthLimit != nil {
 		performanceInfo["BandwidthLimit"] = fmt.Sprintf("%d", *fs.BandwidthLimit)
 	}
 
-	// TieringState 설정
+	// TieringState
 	if fs.TieringState != nil {
 		performanceInfo["TieringState"] = *fs.TieringState
 	}
 
-	// TieringDetail 설정
+	// TieringDetail
 	if fs.TieringDetail != nil {
 		if fs.TieringDetail.TieringSizeInBytes != nil {
 			performanceInfo["TieringSizeInBytes"] = fmt.Sprintf("%d", *fs.TieringDetail.TieringSizeInBytes)
@@ -937,32 +830,32 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 		}
 	}
 
-	// SizeLimit 설정
+	// SizeLimit
 	if fs.SizeLimit != nil {
 		performanceInfo["SizeLimit"] = fmt.Sprintf("%d", *fs.SizeLimit)
 	}
 
-	// SnapStatus 설정
+	// SnapStatus
 	if fs.SnapStatus != nil {
 		performanceInfo["SnapStatus"] = *fs.SnapStatus
 	}
 
-	// AutoSnapshotPolicyId 설정
+	// AutoSnapshotPolicyId
 	if fs.AutoSnapshotPolicyId != nil && *fs.AutoSnapshotPolicyId != "" {
 		performanceInfo["AutoSnapshotPolicyId"] = *fs.AutoSnapshotPolicyId
 	}
 
-	// Encrypted 설정
+	// Encrypted
 	if fs.Encrypted != nil {
 		performanceInfo["Encrypted"] = fmt.Sprintf("%t", *fs.Encrypted)
 	}
 
-	// KmsKeyId 설정 (암호화된 경우)
+	// KmsKeyId (when encrypted)
 	if fs.KmsKeyId != nil && *fs.KmsKeyId != "" {
 		performanceInfo["KmsKeyId"] = *fs.KmsKeyId
 	}
 
-	///////////////////// Tag 추가 ///////////////////////
+	// Tags
 	var tagList []irs.KeyValue
 	if fs.Tags != nil {
 		for _, tag := range fs.Tags {
@@ -973,7 +866,7 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 		}
 	}
 
-	// KeyValueList 추가
+	// KeyValueList
 	var keyValueList []irs.KeyValue
 	pgroup := fs.PGroup
 	if pgroup != nil {
@@ -989,7 +882,7 @@ func (fsHandler *TencentFileSystemHandler) convertToFileSystemInfo(fs *cfs.FileS
 			SystemId: *fs.FileSystemId,
 		},
 		Region:           fsHandler.Region.Region,
-		Zone:             *fs.Zone, // JSON에서 Zone 필드 사용
+		Zone:             *fs.Zone, // Zone field from the JSON
 		VpcIID:           irs.IID{SystemId: vpcID},
 		AccessSubnetList: accessSubnetList,
 		FileSystemType:   irs.ZoneType,
@@ -1019,23 +912,23 @@ func (fsHandler *TencentFileSystemHandler) convertMountTargetsToInfo(mountTarget
 		return mountTargetInfoList, vpcID, accessSubnetList
 	}
 
-	// 한 번의 순회로 모든 작업 처리
+	// Handle everything in one pass
 	for i, mountTarget := range mountTargets {
-		// 첫 번째 마운트 타겟에서 VPC ID 추출
+		// Take the VPC ID from the first mount target
 		if i == 0 {
 			vpcID = *mountTarget.VpcId
-			// 서브넷 정보를 AccessSubnetList에 추가
+			// Add the subnet to AccessSubnetList
 			accessSubnetList = append(accessSubnetList, irs.IID{
 				SystemId: *mountTarget.SubnetId,
 			})
 		}
 
-		// 마운트 타겟 정보를 MountTargetInfo로 변환
+		// Convert the mount target to MountTargetInfo
 		mountTargetInfo := irs.MountTargetInfo{
 			SubnetIID:           irs.IID{SystemId: *mountTarget.SubnetId},
 			Endpoint:            *mountTarget.IpAddress,
 			MountCommandExample: fsHandler.generateMountCommandExample(*mountTarget.IpAddress, nfsVersion),
-			// KeyValueList에 추가 마운트 타겟 정보 저장
+			// Store the extra mount target info in KeyValueList
 			KeyValueList: []irs.KeyValue{
 				{Key: "MountTargetId", Value: *mountTarget.MountTargetId},
 				{Key: "FileSystemId", Value: *mountTarget.FileSystemId},
@@ -1049,7 +942,7 @@ func (fsHandler *TencentFileSystemHandler) convertMountTargetsToInfo(mountTarget
 			},
 		}
 
-		// CCN ID가 유효한 경우에만 추가 (CCN은 CFS Turbo에서 사용)
+		// add the CCN ID only when valid (CCN is used by CFS Turbo)
 		if mountTarget.CcnID != nil && *mountTarget.CcnID != "-" {
 			mountTargetInfo.KeyValueList = append(mountTargetInfo.KeyValueList, irs.KeyValue{
 				Key: "CcnID", Value: *mountTarget.CcnID,
@@ -1072,13 +965,13 @@ func (fsHandler *TencentFileSystemHandler) convertFileSystemClientsToMountInfo(c
 		return mountTargetInfoList
 	}
 
-	// 각 클라이언트 정보를 MountTargetInfo로 변환
+	// Convert each client to MountTargetInfo
 	for _, client := range clients {
 		mountTargetInfo := irs.MountTargetInfo{
-			// CFS 클라이언트 정보를 기반으로 설정
-			Endpoint:            *client.CfsVip, // CFS VIP 주소 사용
+			// based on the CFS client info
+			Endpoint:            *client.CfsVip, // use the CFS VIP address
 			MountCommandExample: fsHandler.generateMountCommandExample(*client.CfsVip, nfsVersion),
-			// KeyValueList에 추가 클라이언트 정보 저장
+			// Store the extra client info in KeyValueList
 			KeyValueList: []irs.KeyValue{
 				{Key: "ClientIp", Value: *client.ClientIp},
 				{Key: "MountDirectory", Value: *client.MountDirectory},
@@ -1096,10 +989,10 @@ func (fsHandler *TencentFileSystemHandler) convertFileSystemClientsToMountInfo(c
 
 // generateMountCommandExample generates mount command examples for specific NFS version and platform
 func (fsHandler *TencentFileSystemHandler) generateMountCommandExample(ipAddress string, nfsVersion string) string {
-	// Linux 명령어를 저장할 문자열 초기화
+	// Initialize the string for the Linux commands
 	linuxCommands := ""
 
-	// Windows 마운트 명령어는 NFS 버전과 관계없이 동일
+	// The Windows mount command is the same for every NFS version
 	windowsMountCommand := `Mount under Windows:
 mount -o nolock mtype=hard ` + ipAddress + `:/1age0tne x:`
 
@@ -1127,14 +1020,14 @@ sudo mount -t cfs -o vers=4.0,noresvport,tls,cert=/path/to/pem ` + ipAddress + `
 		linuxCommands = linuxCommandsNFS3 + linuxCommandsNFS4
 	}
 
-	// Note 정보 추가
+	// Add the note
 	noteInfo := `
 
 Note:
     "localfolder" refers to the local directory you create, and "subfolder" is the subdirectory created in the CFS instance.
     You are advised to mount using the NFSv3 protocol for better performance. If your application requires file locking, that is, multiple CVM instances need to edit one single file, use NFSv4.`
 
-	// Linux 명령어, Windows 명령어, Note 정보를 조합하여 반환
+	// Combine and return the Linux commands, Windows commands and note
 	return linuxCommands + windowsMountCommand + noteInfo
 }
 

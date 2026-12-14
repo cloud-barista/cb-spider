@@ -214,10 +214,6 @@ func (keyPairHandler *NcpVpcKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, err
 		},
 	}
 
-	// Caution!! : In case, server.~~
-	// keypairDelReq := server.DeleteLoginKeyRequest{
-	// 	KeyName: ncloud.String(keyIID.NameId),
-	// }
 	callLogStart := call.Start()
 	result, err := keyPairHandler.VMClient.V2Api.DeleteLoginKeys(&keypairDelReq)
 	if err != nil {

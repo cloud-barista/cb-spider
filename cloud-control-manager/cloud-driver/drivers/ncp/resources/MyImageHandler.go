@@ -77,10 +77,6 @@ func (myImageHandler *NcpVpcMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 	}
 	LoggingInfo(callLogInfo, callLogStart)
 
-	// cblogger.Info("\n\n### result.ServerImageList : ")
-	// spew.Dump(result.ServerImageList)
-	// cblogger.Info("\n")
-
 	if len(result.ServerImageList) < 1 {
 		newErr := fmt.Errorf("Failed to Create New VM Snapshot. Snapshot does Not Exist!!")
 		cblogger.Error(newErr.Error())
@@ -130,10 +126,6 @@ func (myImageHandler *NcpVpcMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, e
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, callLogStart)
-
-	// cblogger.Info("\n\n### MyImageList : ")
-	// spew.Dump(result)
-	// cblogger.Info("\n")
 
 	var imageInfoList []*irs.MyImageInfo
 	if len(result.ServerImageList) < 1 {
@@ -345,7 +337,6 @@ func (myImageHandler *NcpVpcMyImageHandler) waitForImageSnapshot(myImageIID irs.
 		} else {
 			cblogger.Infof("Succeeded in Getting the Image Status : [%s]", string(curStatus))
 		}
-		// cblogger.Infof("\n ### Image Status : [%s]", string(curStatus))
 
 		if strings.EqualFold(string(curStatus), "Unavailable") {
 			curRetryCnt++
@@ -422,10 +413,6 @@ func convertImageStatus(myImageStatus string) irs.MyImageStatus {
 func (myImageHandler *NcpVpcMyImageHandler) mappingMyImageInfo(myImage *vserver.ServerImage) (*irs.MyImageInfo, error) {
 	cblogger.Info("NCP VPC Cloud Driver: called mappingMyImageInfo()!")
 
-	// cblogger.Info("\n\n### myImage in mappingMyImageInfo() : ")
-	// spew.Dump(myImage)
-	// cblogger.Info("\n")
-
 	var createdTime time.Time
 	if myImage.CreateDate != nil {
 		// NCP VPC returns createDate as "2006-01-02T15:04:05+0900" (no colon in offset).
@@ -483,7 +470,6 @@ func (myImageHandler *NcpVpcMyImageHandler) getOriginImageOSPlatform(myImageIID 
 			break
 		}
 	}
-	// cblogger.Infof("\n### OriginalServerImageProductCode : [%s]", originalImageProductCode)
 
 	var originImagePlatform string
 	if strings.Contains(strings.ToUpper(originalImageProductCode), "UBUNTU") {

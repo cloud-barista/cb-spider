@@ -109,7 +109,7 @@ func getVmClient(connectionInfo idrv.ConnectionInfo) (*cvm.Client, error) {
 
 	cpf := profile.NewClientProfile()
 	cpf.HttpProfile.Endpoint = "cvm.tencentcloudapi.com"
-	cpf.Language = "en-US" //메시지를 영어로 설정
+	cpf.Language = "en-US" // return messages in English
 	client, err := cvm.NewClient(credential, connectionInfo.RegionInfo.Region, cpf)
 
 	if err != nil {
@@ -140,7 +140,7 @@ func getVpcClient(connectionInfo idrv.ConnectionInfo) (*vpc.Client, error) {
 
 	cpf := profile.NewClientProfile()
 	cpf.HttpProfile.Endpoint = "vpc.tencentcloudapi.com"
-	cpf.Language = "en-US" //메시지를 영어로 설정
+	cpf.Language = "en-US" // return messages in English
 	client, err := vpc.NewClient(credential, connectionInfo.RegionInfo.Region, cpf)
 
 	if err != nil {
@@ -171,7 +171,7 @@ func getClbClient(connectionInfo idrv.ConnectionInfo) (*clb.Client, error) {
 
 	cpf := profile.NewClientProfile()
 	cpf.HttpProfile.Endpoint = "clb.tencentcloudapi.com"
-	cpf.Language = "en-US" //메시지를 영어로 설정
+	cpf.Language = "en-US" // return messages in English
 	client, err := clb.NewClient(credential, connectionInfo.RegionInfo.Region, cpf)
 
 	if err != nil {
@@ -202,7 +202,7 @@ func getCbsClient(connectionInfo idrv.ConnectionInfo) (*cbs.Client, error) {
 
 	cpf := profile.NewClientProfile()
 	cpf.HttpProfile.Endpoint = "cbs.tencentcloudapi.com"
-	cpf.Language = "en-US" //메시지를 영어로 설정
+	cpf.Language = "en-US" // return messages in English
 	client, err := cbs.NewClient(credential, connectionInfo.RegionInfo.Region, cpf)
 
 	if err != nil {
@@ -224,7 +224,7 @@ func getTagClient(connectionInfo idrv.ConnectionInfo) (*tag.Client, error) {
 
 	cpf := profile.NewClientProfile()
 	cpf.HttpProfile.Endpoint = "tag.tencentcloudapi.com"
-	cpf.Language = "en-US" //메시지를 영어로 설정
+	cpf.Language = "en-US" // return messages in English
 	client, err := tag.NewClient(credential, "", cpf)
 	if err != nil {
 		cblogger.Error("Could not create New Session")
@@ -348,10 +348,6 @@ func (driver *TencentDriver) ValidateCredential(credentialInfo idrv.CredentialIn
 }
 
 func (driver *TencentDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (icon.CloudConnection, error) {
-	// 1. get info of credential and region for Test A Cloud from connectionInfo.
-	// 2. create a client object(or service  object) of Test A Cloud with credential info.
-	// 3. create CloudConnection Instance of "connect/TDA_CloudConnection".
-	// 4. return CloudConnection Interface of TDA_CloudConnection.
 
 	// Initialize Logger
 	trs.InitLog()
@@ -434,16 +430,3 @@ func (driver *TencentDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (i
 
 	return &iConn, nil // return type: (icon.CloudConnection, error)
 }
-
-/*
-func (TencentDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (icon.CloudConnection, error) {
-	// 1. get info of credential and region for Test A Cloud from connectionInfo.
-	// 2. create a client object(or service  object) of Test A Cloud with credential info.
-	// 3. create CloudConnection Instance of "connect/TDA_CloudConnection".
-	// 4. return CloudConnection Interface of TDA_CloudConnection.
-	// sample code, do not user like this^^
-	var iConn icon.CloudConnection
-	iConn = tcon.TencentCloudConnection{}
-	return iConn, nil // return type: (icon.CloudConnection, error)
-}
-*/

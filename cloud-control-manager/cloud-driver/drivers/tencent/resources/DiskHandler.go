@@ -25,9 +25,9 @@ const (
 )
 
 /*
-CreateDisk 이후에 DescribeDisks 호출하여 상태가 UNATTACHED 또는 ATTACHED면 정상적으로 생성된 것임
-비동기로 처리되기는 하나 생성 직후 호출해도 정상적으로 상태값을 받아옴
-따라서 Operation이 완료되길 기다리는 function(WaitForXXX)은 만들지 않음
+After CreateDisk, DescribeDisks returns UNATTACHED or ATTACHED once the disk is created.
+Creation is asynchronous, but the status is available right after the call,
+so there is no WaitForXXX function.
 */
 func (DiskHandler *TencentDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, diskReqInfo.IId.NameId, "CreateDisk()")
@@ -42,7 +42,7 @@ func (DiskHandler *TencentDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 		return irs.DiskInfo{}, errors.New("A disk with the name " + diskReqInfo.IId.NameId + " already exists.")
 	}
 
-	// region base이므로 특정 zone을 지정시 해당 zone에 생성.
+	// Disks are region based; created in the given zone if one is specified.
 	zone := DiskHandler.Region.Zone
 	if diskReqInfo.Zone != "" {
 		zone = diskReqInfo.Zone
@@ -280,7 +280,6 @@ func convertDiskInfo(diskResp *cbs.Disk) (irs.DiskInfo, error) {
 		}
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	diskInfo.KeyValueList = irs.StructToKeyValueList(diskResp)
 	return diskInfo, nil
 }
@@ -341,8 +340,8 @@ func validateChangeDiskSize(diskInfo irs.DiskInfo, newSize string) error {
 }
 
 /*
-disk가 존재하는지 check
-동일이름이 없으면 false, 있으면 true
+diskExist checks whether a disk with the given name exists.
+Returns false if no resource has the name, true otherwise.
 */
 func (DiskHandler *TencentDiskHandler) diskExist(chkName string) (bool, error) {
 	cblogger.Debugf("chkName : %s", chkName)

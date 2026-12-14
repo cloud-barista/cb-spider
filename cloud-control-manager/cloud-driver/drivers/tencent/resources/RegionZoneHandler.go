@@ -113,15 +113,6 @@ func (regionZoneHandler *TencentRegionZoneHandler) GetRegionZone(Name string) (i
 		zoneInfo.DisplayName = *zone.ZoneName
 		zoneInfo.Status = GetZoneStatus(*zone.ZoneState)
 
-		// keyValueList 삭제 https://github.com/cloud-barista/cb-spider/issues/930#issuecomment-1734817828
-		// keyValueList, err := ConvertKeyValueList(zone)
-		// if err != nil {
-		// 	cblogger.Errorf("err : ConvertKeyValueList [%s]", *zone.ZoneName)
-		// 	cblogger.Error(err)
-		// 	keyValueList = nil
-		// }
-		// zoneInfo.KeyValueList = keyValueList
-
 		zoneInfoList = append(zoneInfoList, zoneInfo)
 	}
 
@@ -129,15 +120,6 @@ func (regionZoneHandler *TencentRegionZoneHandler) GetRegionZone(Name string) (i
 	regionZoneInfo.Name = *targetRegion.Region
 	regionZoneInfo.DisplayName = *targetRegion.RegionName
 	regionZoneInfo.ZoneList = zoneInfoList
-
-	// keyValueList 삭제 https://github.com/cloud-barista/cb-spider/issues/930#issuecomment-1734817828
-	// keyValueList, err := ConvertKeyValueList(targetRegion)
-	// if err != nil {
-	// 	cblogger.Errorf("err : ConvertKeyValueList [%s]", Name)
-	// 	cblogger.Error(err)
-	// 	keyValueList = nil
-	// }
-	// regionZoneInfo.KeyValueList = keyValueList
 
 	return regionZoneInfo, nil
 }

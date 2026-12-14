@@ -54,11 +54,10 @@ func handleVMSpec() {
 	handler := ResourceHandler.(irs.VMSpecHandler)
 
 	//config := testconf.ReadConfigFile()
-	reqVMSpec := "C2.4XLARGE64" // GPU 1개
+	reqVMSpec := "C2.4XLARGE64" // 1 GPU
 
 	//reqZone := config.Tencent.Zone
 
-	//cblogger.Info("reqZone : ", reqZone)
 	cblogger.Info("reqVMSpec : ", reqVMSpec)
 
 	for {
@@ -112,7 +111,6 @@ func handleVMSpec() {
 				} else {
 					cblogger.Info("VMSpec list lookup results")
 					cblogger.Info(result)
-					//spew.Dump(result)
 				}
 
 				fmt.Println("Finish ListOrgVMSpec()")
@@ -125,7 +123,6 @@ func handleVMSpec() {
 				} else {
 					cblogger.Infof("VMSpec[%s] info lookup results", reqVMSpec)
 					cblogger.Info(result)
-					//spew.Dump(result)
 				}
 				fmt.Println("Finish GetOrgVMSpec()")
 
@@ -180,7 +177,6 @@ func handleSecurity() {
 					cblogger.Infof(" Security list lookup failed : ", err)
 				} else {
 					cblogger.Info("Security list lookup results")
-					//cblogger.Info(result)
 					spew.Dump(result)
 					if result != nil {
 						securityId = result[0].IId.SystemId // Change to generated ID for lookup and deletion
@@ -194,7 +190,7 @@ func handleSecurity() {
 					// VpcIID: irs.IID{SystemId: vpcId},
 					VpcIID: irs.IID{SystemId: "vpc-nqjv5krw"},
 					SecurityRules: &[]irs.SecurityRuleInfo{ //Security policy configuration
-						//CIDR 테스트
+						// CIDR test
 						{
 							FromPort:   "-1",
 							ToPort:     "-1",
@@ -202,77 +198,6 @@ func handleSecurity() {
 							Direction:  "inbound",
 							CIDR:       "0.0.0.0/0",
 						},
-						/*{
-							FromPort:   "-1",
-							ToPort:     "-1",
-							IPProtocol: "all",
-							Direction:  "inbound",
-							CIDR:       "0.0.0.0/0",
-						},*/
-
-						/*{
-							FromPort:   "8080",
-							ToPort:     "",
-							IPProtocol: "tcp",
-							Direction:  "inbound",
-							CIDR:       "0.0.0.0/0",
-						},*/
-
-						// {
-						// 	FromPort:   "40",
-						// 	ToPort:     "",
-						// 	IPProtocol: "tcp",
-						// 	Direction:  "outbound",
-						// 	CIDR:       "10.13.1.10/32",
-						// },
-						/*
-							{
-								FromPort:   "20",
-								ToPort:     "22",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-
-							{
-								FromPort:   "80",
-								ToPort:     "",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{
-								FromPort:   "8080",
-								ToPort:     "",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{
-								FromPort:   "ALL",
-								ToPort:     "",
-								IPProtocol: "icmp",
-								Direction:  "inbound",
-							},
-						*/
-
-						// {
-						// 	FromPort:   "443",
-						// 	ToPort:     "",
-						// 	IPProtocol: "tcp",
-						// 	Direction:  "outbound",
-						// },
-						// {
-						// 	FromPort:   "8443",
-						// 	ToPort:     "9999",
-						// 	IPProtocol: "tcp",
-						// 	Direction:  "outbound",
-						// },
-						/*
-							{
-								//FromPort:   "8443",
-								//ToPort:     "9999",
-								IPProtocol: "ALL", // 모두 허용 (포트 정보 없음)
-								Direction:  "inbound",
-							},
-						*/
 					},
 					TagList: testReourceTags,
 				}
@@ -309,164 +234,13 @@ func handleSecurity() {
 				securityRules := &[]irs.SecurityRuleInfo{
 
 					{
-						//20-22 Prot로 등록
+						// ports 20-22
 						FromPort:   "-1",
 						ToPort:     "-1",
 						IPProtocol: "tcp",
 						Direction:  "inbound",
 						CIDR:       "0.0.0.0/0",
 					},
-					// {
-					// 	//20-22 Prot로 등록
-					// 	FromPort:   "22",
-					// 	ToPort:     "22",
-					// 	IPProtocol: "tcp",
-					// 	Direction:  "inbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "88",
-					// 	ToPort:     "90",
-					// 	IPProtocol: "tcp",
-					// 	Direction:  "inbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					/*{
-						FromPort:   "3000",
-						ToPort:     "3000",
-						IPProtocol: "udp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						FromPort:   "3000",
-						ToPort:     "3000",
-						IPProtocol: "udp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					// {
-					// 	FromPort:   "1000",
-					// 	ToPort:     "",
-					// 	IPProtocol: "udp",
-					// 	Direction:  "inbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					/*{
-						// 8080 Port로 등록
-						FromPort:   "8080",
-						ToPort:     "-1", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{ // 1323 Prot로 등록
-						FromPort:   "-1", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						ToPort:     "1323",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// All Port로 등록
-						FromPort:   "",
-						ToPort:     "",
-						IPProtocol: "icmp", //icmp는 포트 정보가 없음
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "20",
-						ToPort:     "22",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-					},*/
-					/*{
-						// 80 Port로 등록
-						FromPort:   "80",
-						ToPort:     "80",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "all",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "443",
-						ToPort:     "443",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "8443",
-						ToPort:     "9999",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-					},*/
-					// {
-					// 	FromPort:   "22",
-					// 	ToPort:     "22",
-					// 	IPProtocol: "tcp",
-					// 	Direction:  "inbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "1000",
-					// 	ToPort:     "1000",
-					// 	IPProtocol: "tcp",
-					// 	Direction:  "inbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "1",
-					// 	ToPort:     "65535",
-					// 	IPProtocol: "udp",
-					// 	Direction:  "inbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "-1",
-					// 	ToPort:     "-1",
-					// 	IPProtocol: "icmp",
-					// 	Direction:  "inbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "22",
-					// 	ToPort:     "22",
-					// 	IPProtocol: "tcp",
-					// 	Direction:  "outbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "1000",
-					// 	ToPort:     "1000",
-					// 	IPProtocol: "tcp",
-					// 	Direction:  "outbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "1",
-					// 	ToPort:     "65535",
-					// 	IPProtocol: "udp",
-					// 	Direction:  "outbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-					// {
-					// 	FromPort:   "-1",
-					// 	ToPort:     "-1",
-					// 	IPProtocol: "icmp",
-					// 	Direction:  "outbound",
-					// 	CIDR:       "0.0.0.0/0",
-					// },
-
 				}
 
 				result, err := handler.AddRules(irs.IID{SystemId: securityId}, securityRules)
@@ -479,88 +253,6 @@ func handleSecurity() {
 			case 6:
 				cblogger.Infof("[%s] Rule 삭제 테스트", securityId)
 				securityRules := &[]irs.SecurityRuleInfo{
-					/*{
-							//20-22 Prot로 등록
-							FromPort:   "20",
-							ToPort:     "21",
-							IPProtocol: "tcp",
-							Direction:  "inbound",
-							CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "20",
-						ToPort:     "21",
-						IPProtocol: "udp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// 8080 Port로 등록
-						FromPort:   "8080",
-						ToPort:     "-1", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{ // 1323 Prot로 등록
-						FromPort:   "-1", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						ToPort:     "1323",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// All Port로 등록
-						FromPort:   "",
-						ToPort:     "",
-						IPProtocol: "icmp", //icmp는 포트 정보가 없음
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "all",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// 80 Port로 등록
-						FromPort:   "88",
-						ToPort:     "90",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						FromPort:   "22",
-						ToPort:     "22",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "1000",
-						ToPort:     "1000",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						FromPort:   "1",
-						ToPort:     "65535",
-						IPProtocol: "udp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "icmp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
 					{
 						FromPort:   "-10",
 						ToPort:     "-10",
@@ -568,41 +260,6 @@ func handleSecurity() {
 						Direction:  "inbound",
 						CIDR:       "0.0.0.0/0",
 					},
-					/*{
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "all",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "22",
-						ToPort:     "22",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						FromPort:   "1000",
-						ToPort:     "1000",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						FromPort:   "1",
-						ToPort:     "65535",
-						IPProtocol: "udp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "icmp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
 				}
 
 				result, err := handler.RemoveRules(irs.IID{SystemId: securityId}, securityRules)
@@ -639,7 +296,7 @@ func handleKeyPair() {
 	}
 	handler := ResourceHandler.(irs.KeyPairHandler)
 
-	//KeyPair 생성은 알파벳, 숫자 또는 밑줄 "_"만 지원
+	// KeyPair names support only letters, digits and underscores ("_")
 	keyPairName := "CB_KeyPairTest123123"
 	keyPairId := ""
 
@@ -669,10 +326,9 @@ func handleKeyPair() {
 					cblogger.Infof(" 키 페어 목록 조회 실패 : ", err)
 				} else {
 					cblogger.Info("키 페어 목록 조회 결과")
-					//cblogger.Info(result)
 					spew.Dump(result)
 					if result != nil {
-						keyPairId = result[0].IId.SystemId // 조회 및 삭제를 위해 생성된 ID로 변경
+						keyPairId = result[0].IId.SystemId // switch to the created ID for later get/delete
 						keyPairName = result[0].IId.NameId
 					}
 				}
@@ -771,7 +427,7 @@ func handleVPC() {
 		},
 		TagList: testReourceTags,
 		//Id:   "subnet-044a2b57145e5afc5",
-		//Name: "CB-VNet-Subnet", // 웹 도구 등 외부에서 전달 받지 않고 드라이버 내부적으로 자동 구현때문에 사용하지 않음.
+		//Name: "CB-VNet-Subnet", // not used: the driver generates it internally
 		//CidrBlock: "10.0.0.0/16",
 		//CidrBlock: "192.168.0.0/16",
 	}
@@ -806,16 +462,15 @@ func handleVPC() {
 					cblogger.Infof(" VPC 목록 조회 실패 : ", err)
 				} else {
 					cblogger.Info("VPC 목록 조회 결과")
-					//cblogger.Info(result)
 					spew.Dump(result)
 
-					// 내부적으로 1개만 존재함.
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 서브넷 ID를 요청ID로 자동 갱신함.
+					// only one exists internally
+					// use the first subnet ID in the list as the request ID for get/delete tests
 					if result != nil {
-						reqVpcId = result[0].IId    // 조회 및 삭제를 위해 생성된 ID로 변경
-						subnetReqVpcInfo = reqVpcId //Subnet 추가/삭제 테스트용
+						reqVpcId = result[0].IId    // switch to the created ID for later get/delete
+						subnetReqVpcInfo = reqVpcId // for subnet add/delete tests
 						if len(result[0].SubnetInfoList) > 0 {
-							reqSubnetId = result[0].SubnetInfoList[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+							reqSubnetId = result[0].SubnetInfoList[0].IId // switch to the created ID for later get/delete
 						}
 					}
 				}
@@ -828,7 +483,7 @@ func handleVPC() {
 					cblogger.Infof(reqVpcId.NameId, " VPC 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("VPC 생성 결과 : ", result)
-					reqVpcId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					reqVpcId = result.IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
@@ -858,7 +513,7 @@ func handleVPC() {
 					cblogger.Infof(reqSubnetId.NameId, " Subnet 추가 실패 : ", err)
 				} else {
 					cblogger.Infof("Subnet 추가 결과 : ", result)
-					reqSubnetId = result.SubnetInfoList[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					reqSubnetId = result.SubnetInfoList[0].IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
@@ -931,9 +586,9 @@ func handleImage() {
 					cblogger.Info("출력 결과 수 : ", len(result))
 					spew.Dump(result)
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// use the first ID in the list as the request ID for get/delete tests
 					if result != nil {
-						imageReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						imageReqInfo.IId = result[0].IId // switch to the created ID for later get/delete
 					}
 				}
 
@@ -944,7 +599,7 @@ func handleImage() {
 					cblogger.Infof(imageReqInfo.IId.NameId, " Image 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("Image 생성 결과 : ", result)
-					imageReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					imageReqInfo.IId = result.IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
@@ -1021,12 +676,12 @@ func handleVM() {
 					SecurityGroupIIDs: []irs.IID{{SystemId: "sg-mezlp15n"}},
 					VMSpecName:        "SA2.MEDIUM2",
 					KeyPairIID:        irs.IID{SystemId: "skey-6zud5qb7"}, //cb_user_test
-					//VMUserId:          "root", //root만 가능
-					//VMUserPasswd: "Cbuser!@#", //대문자 소문자 모두 사용되어야 함. 그리고 숫자나 특수 기호 중 하나가 포함되어야 함.
+					//VMUserId:          "root", // only root is allowed
+					//VMUserPasswd: "Cbuser!@#", // needs upper and lower case letters plus a digit or special character
 					//RootDiskType: "CLOUD_PREMIUM", //LOCAL_BASIC/LOCAL_SSD/CLOUD_BASIC/CLOUD_SSD/CLOUD_PREMIUM
 					RootDiskType: "CLOUD_SSD", //LOCAL_BASIC/LOCAL_SSD/CLOUD_BASIC/CLOUD_SSD/CLOUD_PREMIUM
-					RootDiskSize: "60",        //Image Size 보다 작으면 에러 남
-					//RootDiskSize: "Default", //Image Size 보다 작으면 에러 남
+					RootDiskSize: "60",        // fails if smaller than the image size
+					//RootDiskSize: "Default", // fails if smaller than the image size
 					// DataDiskIIDs: []irs.IID{{SystemId: "disk-d0wn492r"}},
 					TagList: testReourceTags,
 				}
@@ -1040,7 +695,6 @@ func handleVM() {
 					spew.Dump(vmInfo)
 					VmID = vmInfo.IId
 				}
-				//cblogger.Info(vm)
 
 				cblogger.Info("Finish Create VM")
 
@@ -1208,7 +862,6 @@ func handleNLB() {
 					cblogger.Infof(" NLB 목록 조회 실패 : ", err)
 				} else {
 					cblogger.Info("NLB 목록 조회 결과")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -1220,7 +873,7 @@ func handleNLB() {
 					cblogger.Infof(nlbReqInfo.IId.NameId, " NLB 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("NLB 생성 결과 : ", result)
-					//reqNLBId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					//reqNLBId = result.IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
@@ -1250,7 +903,7 @@ func handleNLB() {
 					cblogger.Infof("VM 추가 실패 : ", err)
 				} else {
 					cblogger.Infof("VM 추가 결과 : ", result)
-					//reqSubnetId = result.SubnetInfoList[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					//reqSubnetId = result.SubnetInfoList[0].IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
@@ -1372,12 +1025,7 @@ func handleDisk() {
 					cblogger.Info(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 					spew.Dump(result)
-					//spew.Dump(result)
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
-					// if result != nil {
-					// 	diskReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
-					// }
 				}
 
 			case 2:
@@ -1388,7 +1036,7 @@ func handleDisk() {
 					cblogger.Infof(diskReqInfo.IId.NameId, " Disk 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("Disk 생성 결과 : ", result)
-					diskReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					diskReqInfo.IId = result.IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
@@ -1495,12 +1143,7 @@ func handleMyImage() {
 					cblogger.Info(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 					spew.Dump(result)
-					//spew.Dump(result)
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
-					// if result != nil {
-					// 	diskReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
-					// }
 				}
 
 			case 2:
@@ -1511,7 +1154,7 @@ func handleMyImage() {
 					cblogger.Infof(myImageReqInfo.IId.NameId, " MyImage 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("MyImage 생성 결과 : ", result)
-					myImageReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					myImageReqInfo.IId = result.IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
@@ -1583,10 +1226,8 @@ func handleRegionZone() {
 					cblogger.Infof("ListRegionZone 목록 조회 실패 : %s", err)
 				} else {
 					cblogger.Info("ListRegionZone 목록 조회 결과")
-					// cblogger.Debugf("결과 %s", result[0])
 					spew.Dump(result)
 					cblogger.Infof("로그 레벨 : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 				}
 			case 2:
@@ -1595,10 +1236,8 @@ func handleRegionZone() {
 					cblogger.Infof("ListRegionZone 목록 조회 실패 : %s", err)
 				} else {
 					cblogger.Info("ListRegionZone 목록 조회 결과")
-					// cblogger.Debugf("결과 %s", result[0])
 					spew.Dump(result)
 					cblogger.Infof("로그 레벨 : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 				}
 			case 3:
 				result, err := handler.ListOrgRegion()
@@ -1606,10 +1245,8 @@ func handleRegionZone() {
 					cblogger.Infof("ListRegionZone 목록 조회 실패 : %s", err)
 				} else {
 					cblogger.Info("ListRegionZone 목록 조회 결과")
-					// cblogger.Debugf("결과 %s", result[0])
 					cblogger.Info(result)
 					cblogger.Infof("로그 레벨 : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 				}
 			case 4:
@@ -1618,10 +1255,8 @@ func handleRegionZone() {
 					cblogger.Infof("ListRegionZone 목록 조회 실패 : %s", err)
 				} else {
 					cblogger.Info("ListRegionZone 목록 조회 결과")
-					// cblogger.Debugf("결과 %s", result[0])
 					cblogger.Info(result)
 					cblogger.Infof("로그 레벨 : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 				}
 			}
@@ -1646,19 +1281,6 @@ func handleTag() {
 	reqKey = "tagkey5"
 	// reqType = irs.ALL
 
-	// tags := []irs.KeyValue{
-	// 	{
-	// 		Key:   "allTestKey",
-	// 		Value: "allTestValue",
-	// 	},
-	// 	{
-	// 		Key:   "allTestKey2",
-	// 		Value: "allTestValue2",
-	// 	},
-	// }
-
-	// vpcSystemId := ""
-
 	for {
 		fmt.Println("TagHandler Management")
 		fmt.Println("0. Quit")
@@ -1667,9 +1289,6 @@ func handleTag() {
 		fmt.Println("3. Tag Get")
 		fmt.Println("4. Tag Delete")
 		fmt.Println("5. Tag Find")
-		// fmt.Println("6. ALL Create And Tagging")
-		// fmt.Println("7. ALL Created Resource Delete")
-		// fmt.Println("8. print ALL Created Resource SystemId")
 
 		var commandNum int
 		inputCnt, err := fmt.Scan(&commandNum)
@@ -1694,12 +1313,11 @@ func handleTag() {
 					cblogger.Info("Tag list lookup results")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// use the first ID in the list as the request ID for get/delete tests
 					if result != nil {
-						//tagReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						//tagReqInfo.IId = result[0].IId // switch to the created ID for later get/delete
 					}
 				}
 
@@ -1745,111 +1363,6 @@ func handleTag() {
 					spew.Dump(result)
 					cblogger.Infof("Tag search Results : [%d]건", len(result))
 				}
-
-				// case 6:
-				// 	MyImageResourceHandler, err := testconf.GetResourceHandler("MyImage")
-				// 	if err != nil {
-				// 		panic(err)
-				// 	}
-				// 	MyImageHandler := MyImageResourceHandler.(irs.MyImageHandler)
-
-				// 	SecurityResourceHandler, err := testconf.GetResourceHandler("Security")
-				// 	if err != nil {
-				// 		panic(err)
-				// 	}
-				// 	SecurityHandler := SecurityResourceHandler.(irs.SecurityHandler)
-
-				// 	KeyPairResourceHandler, err := testconf.GetResourceHandler("KeyPair")
-				// 	if err != nil {
-				// 		panic(err)
-				// 	}
-				// 	KeyPairHandler := KeyPairResourceHandler.(irs.KeyPairHandler)
-
-				// 	VPCResourceHandler, err := testconf.GetResourceHandler("VPC")
-				// 	if err != nil {
-				// 		panic(err)
-				// 	}
-				// 	VPCHandler := VPCResourceHandler.(irs.VPCHandler)
-
-				// 	NLBResourceHandler, err := testconf.GetResourceHandler("NLB")
-				// 	if err != nil {
-				// 		panic(err)
-				// 	}
-				// 	NLBHandler := NLBResourceHandler.(irs.NLBHandler)
-
-				// 	DiskResourceHandler, err := testconf.GetResourceHandler("Disk")
-				// 	if err != nil {
-				// 		panic(err)
-				// 	}
-				// 	DiskHandler := DiskResourceHandler.(irs.DiskHandler)
-
-				// 	var errs []error
-				// 	fmt.Println("@@ START VPCHandler")
-				// 	fmt.Println("@ CreateVPC")
-				// 	vpcReqInfo := irs.VPCReqInfo{
-				// 		IId:       irs.IID{NameId: "TAG-VPC"},
-				// 		IPv4_CIDR: "10.0.0.0/16",
-				// 		SubnetInfoList: []irs.SubnetInfo{
-				// 			{
-				// 				IId:       irs.IID{NameId: "TAG-Subnet-1"},
-				// 				IPv4_CIDR: "10.0.1.0/24",
-				// 				TagList:   tags,
-				// 			},
-				// 			// {
-				// 			// 	IId:       irs.IID{NameId: "New-TAG-Subnet-2"},
-				// 			// 	IPv4_CIDR: "10.0.2.0/24",
-				// 			// },
-				// 		},
-				// 		TagList: tags,
-				// 	}
-				// 	createVPCRes, err := VPCHandler.CreateVPC(vpcReqInfo)
-				// 	if err != nil {
-				// 		errs = append(errs, err)
-				// 		fmt.Println("@@@@@@@@@@@@ " + err.Error())
-				// 	} else {
-				// 		fmt.Printf("Res : %+v \n", createVPCRes)
-				// 		vpcSystemId = createVPCRes.IId.SystemId
-				// 	}
-				// 	fmt.Println("@ AddSubnet")
-				// 	subnetReqVpcInfo := irs.IID{SystemId: vpcSystemId}
-				// 	subnetReqInfo := irs.SubnetInfo{
-				// 		IId:       irs.IID{NameId: "TAG-Subnet-2"},
-				// 		IPv4_CIDR: "10.0.3.0/24",
-				// 		TagList:   tags,
-				// 	}
-				// 	addSubnetRes, err := VPCHandler.AddSubnet(subnetReqVpcInfo, subnetReqInfo)
-				// 	if err != nil {
-				// 		errs = append(errs, err)
-				// 		fmt.Println("@@@@@@@@@@@@ " + err.Error())
-				// 	} else {
-				// 		fmt.Printf("Res : %+v \n", addSubnetRes)
-				// 	}
-
-				// 	fmt.Println("@@ START MyImageHandler")
-				// 	myImageReqInfo := irs.MyImageInfo{
-				// 		SourceVM: irs.IID{SystemId: instanceId},
-				// 		TagList:  tags,
-				// 	}
-				// 	myIamgeRes, err := MyImageHandler.SnapshotVM(myImageReqInfo)
-				// 	if err != nil {
-				// 		errs = append(errs, err)
-				// 	}
-				// 	fmt.Printf("Res : %+v \n", myIamgeRes)
-
-				// 	fmt.Println("@@ START MyImageHandler")
-				// 	myImageReqInfo := irs.SecurityReqInfo{
-				// 		SourceVM: irs.IID{SystemId: instanceId},
-				// 		TagList:  tags,
-				// 	}
-				// 	myIamgeRes, err := SecurityHandler.CreateSecurity()
-				// 	if err != nil {
-				// 		errs = append(errs, err)
-				// 	}
-				// 	fmt.Printf("Res : %+v \n", myIamgeRes)
-
-				// case 8:
-				// 	fmt.Println("### vpcSystemId:", vpcSystemId)
-
 			}
 		}
 	}
@@ -1887,10 +1400,8 @@ func handlePriceInfo() {
 					cblogger.Infof("ListProductFamily 목록 조회 실패 : %s", err)
 				} else {
 					cblogger.Info("ListProductFamily 목록 조회 결과")
-					// cblogger.Debugf("결과 %s", result[0])
 					spew.Dump(result)
 					cblogger.Infof("로그 레벨 : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 				}
 			case 2:
@@ -1904,20 +1415,16 @@ func handlePriceInfo() {
 					cblogger.Infof("GetPriceInfo 목록 조회 실패 : %s", err)
 				} else {
 					cblogger.Info("GetPriceInfo 목록 조회 결과")
-					// cblogger.Debugf("결과 %s", result[0])
-					//spew.Dump(result)
 					cblogger.Info(result)
 
-					// fmt.Printf("[Length of Byte] %s\n", len(result))
 					cblogger.Infof("로그 레벨 : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 				}
 			}
 		}
 	}
 }
 
-// 파일시스템 테스트
+// file system test
 func handleFileSystem() {
 	cblogger.Debug("Start FileSystemHandler Resource Test")
 
@@ -1964,7 +1471,7 @@ func handleFileSystem() {
 			IId: irs.IID{
 				NameId: fsName,
 			},
-			Zone: "ap-seoul-1", //region일 때 오류남
+			Zone: "ap-seoul-1", // fails with a region
 			PerformanceInfo: map[string]string{
 
 				"BandwidthLimit":              "1000",
@@ -2136,7 +1643,6 @@ func main() {
 	//handleVM()
 	//handleDisk()
 	//handleMyImage()
-	//handlePublicIP() // PublicIP 생성 후 conf
 	// handleRegionZone()
 	//handleVNic() //Lancard
 	// handlePriceInfo()

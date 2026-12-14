@@ -64,8 +64,8 @@ func handleImage() {
 		imageReqInfo := irs.ImageReqInfo{
 			IId: irs.IID{NameId: "Test OS Image", SystemId: "23214590"}, //NCP : ubuntu-22.04, Ubuntu Server 64-bit
 
-			// NCP VPC 공공
-			// IId: irs.IID{NameId: "Test OS Image", SystemId: "SW.VSVR.OS.LNX64.UBNTU.SVR2004.B050"}, //NCP VPC 공공 : Ubuntu Server 20.04 (64-bit)
+			// NCP VPC public
+			// IId: irs.IID{NameId: "Test OS Image", SystemId: "SW.VSVR.OS.LNX64.UBNTU.SVR2004.B050"}, //NCP VPC public: Ubuntu Server 20.04 (64-bit)
 
 			// IId: irs.IID{NameId: "Test OS Image", SystemId: "SW.VSVR.OS.WND64.WND.SVR2019EN.B100"}, //NCP : Windows Server 2019 (64-bit) English Edition			
 		}
@@ -91,9 +91,9 @@ func handleImage() {
 
 					cblogger.Infof("전체 Image list 개수 : [%d]", len(result))
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// use the first ID in the list as the request ID for get/delete tests
 					if result != nil {
-						imageReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						imageReqInfo.IId = result[0].IId // switch to the created ID for later get/delete
 					}
 				}
 
@@ -132,18 +132,10 @@ func handleImage() {
 					cblogger.Infof(imageReqInfo.IId.NameId, " Image 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("Image 생성 결과 : ", result)
-					imageReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					imageReqInfo.IId = result.IId // switch to the created ID for later get/delete
 					spew.Dump(result)
 				}
 
-			// case 5:
-			// 	cblogger.Infof("[%s] Image 삭제 테스트", imageReqInfo.IId.NameId)
-			// 	result, err := handler.DeleteImage(imageReqInfo.IId)
-			// 	if err != nil {
-			// 		cblogger.Infof("[%s] Image 삭제 실패 : ", imageReqInfo.IId.NameId, err)
-			// 	} else {
-			// 		cblogger.Infof("[%s] Image 삭제 결과 : [%s]", imageReqInfo.IId.NameId, result)
-			// 	}
 			}
 		}
 	}
@@ -152,7 +144,6 @@ func handleImage() {
 func testErr() error {
 	//return awserr.Error("")
 	return errors.New("")
-	// return ncloud.New("504", "찾을 수 없음", nil)
 }
 
 func main() {
@@ -161,8 +152,8 @@ func main() {
 	handleImage()
 }
 
-//handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-//(예) ImageHandler.go -> "Image"
+//handlerType: the part of xxxHandler.go in the resources folder before "Handler"
+//e.g. ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ncpdrv.NcpVpcDriver)
@@ -180,8 +171,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	}
 
 	// NOTE Just for test
-	//cblogger.Info(config.Ncp.NcpAccessKeyID)
-	//cblogger.Info(config.Ncp.NcpSecretKey)
 
 	cloudConnection, errCon := cloudDriver.ConnectCloud(connectionInfo)
 	if errCon != nil {
@@ -210,16 +199,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	return resourceHandler, nil
 }
 
-// Region : 사용할 리전명 (ex) ap-northeast-2
-// ImageID : VM 생성에 사용할 AMI ID (ex) ami-047f7b46bd6dd5d84
-// BaseName : 다중 VM 생성 시 사용할 Prefix이름 ("BaseName" + "_" + "숫자" 형식으로 VM을 생성 함.) (ex) mcloud-barista
-// VmID : 라이프 사이트클을 테스트할 EC2 인스턴스ID
-// InstanceType : VM 생성시 사용할 인스턴스 타입 (ex) t2.micro
-// KeyName : VM 생성시 사용할 키페어 이름 (ex) mcloud-barista-keypair
-// MinCount :
-// MaxCount :
-// SubnetId : VM이 생성될 VPC의 SubnetId (ex) subnet-cf9ccf83
-// SecurityGroupID : 생성할 VM에 적용할 보안그룹 ID (ex) sg-0df1c209ea1915e4b
 type Config struct {
 	Ncp struct {
 		NcpAccessKeyID string `yaml:"ncp_access_key_id"`
@@ -244,10 +223,6 @@ type Config struct {
 }
 
 func readConfigFile() Config {
-	// # Set Environment Value of Project Root Path
-	// goPath := os.Getenv("GOPATH")
-	// rootPath := goPath + "/src/github.com/cloud-barista/ncp/ncp/main"
-	// cblogger.Debugf("Test Config file : [%]", rootPath+"/config/config.yaml")
 	rootPath 	:= os.Getenv("CBSPIDER_ROOT")
 	configPath 	:= rootPath + "/cloud-control-manager/cloud-driver/drivers/ncp/main/config/config.yaml"
 	cblogger.Debugf("Test Config file : [%s]", configPath)

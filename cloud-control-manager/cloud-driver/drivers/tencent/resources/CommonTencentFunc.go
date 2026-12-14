@@ -32,7 +32,6 @@ const CBDefaultVNetName string = "CB-VNet"          // CB Default Virtual Networ
 const CBDefaultSubnetName string = "CB-VNet-Subnet" // CB Default Subnet Name
 const CBDefaultCidrBlock string = "192.168.0.0/16"  // CB Default CidrBlock
 
-// 2021-10-27 이슈#480에 의해 Local Key 로직 제거
 // const CBKeyPairPath string = "/meta_db/.ssh-tencent/"
 const CBCloudInitFilePath string = "/cloud-driver-libs/.cloud-init-tencent/cloud-init"
 const CBDefaultVmUserName string = "cb-user" // default VM User Name
@@ -48,8 +47,8 @@ type TencentCBNetworkInfo struct {
 	SubnetId   string
 }
 
-const CUSTOM_ERR_CODE_TOOMANY string = "600"  //"n개 이상의 xxxx 정보가 존재합니다."
-const CUSTOM_ERR_CODE_NOTFOUND string = "404" //"XXX 정보가 존재하지 않습니다."
+const CUSTOM_ERR_CODE_TOOMANY string = "600"  // "more than n xxxx found"
+const CUSTOM_ERR_CODE_NOTFOUND string = "404" // "XXX not found"
 
 var once sync.Once
 var cblogger *logrus.Logger
@@ -106,7 +105,7 @@ func JSONMarshal(t interface{}) ([]byte, error) {
 	return buffer.Bytes(), err
 }
 
-// Cloud Object를 JSON String 타입으로 변환
+// Convert a cloud object to a JSON string
 func ConvertJsonStringNoEscape(v interface{}) (string, error) {
 	//jsonBytes, errJson := json.Marshal(v)
 
@@ -127,7 +126,7 @@ func ConvertJsonStringNoEscape(v interface{}) (string, error) {
 	return jsonString, nil
 }
 
-// Cloud Object를 JSON String 타입으로 변환
+// Convert a cloud object to a JSON string
 func ConvertJsonString(v interface{}) (string, error) {
 	jsonBytes, errJson := json.Marshal(v)
 
@@ -142,7 +141,7 @@ func ConvertJsonString(v interface{}) (string, error) {
 	return jsonString, nil
 }
 
-// CB-KeyValue 등을 위해 String 타입으로 변환
+// Convert to a string, e.g. for CB-KeyValue
 func ConvertToString(value interface{}) (string, error) {
 	if value == nil {
 		cblogger.Debugf("Nil Value")
@@ -168,7 +167,7 @@ func ConvertToString(value interface{}) (string, error) {
 	return result, nil
 }
 
-// Cloud Object를 CB-KeyValue 형식으로 변환이 필요할 경우 이용
+// Use when a cloud object must be converted to CB-KeyValue form
 func ConvertKeyValueList(v interface{}) ([]irs.KeyValue, error) {
 	var keyValueList []irs.KeyValue
 	var i map[string]interface{}
@@ -184,39 +183,19 @@ func ConvertKeyValueList(v interface{}) ([]irs.KeyValue, error) {
 
 	for k, v := range i {
 		cblogger.Debugf("K:[%s]====>", k)
-		/*
-			cblogger.Infof("v:[%s]====>", reflect.ValueOf(v))
-
-			vv := reflect.ValueOf(v)
-			cblogger.Infof("value ====>[%s]", vv.String())
-			s := fmt.Sprint(v)
-			cblogger.Infof("value2 ====>[%s]", s)
-		*/
-		//value := fmt.Sprint(v)
 		value, errString := ConvertToString(v)
 		if errString != nil {
-			//cblogger.Errorf("Key[%s]의 값은 변환 불가 - [%s]", k, errString)
-			cblogger.Debugf("Key[%s] values are not convertible - [%s]", k, errString) //요구에 의해서 Error에서 Warn으로 낮춤
+			cblogger.Debugf("Key[%s] values are not convertible - [%s]", k, errString) // log level lowered from Error on request
 			continue
 		}
 		keyValueList = append(keyValueList, irs.KeyValue{k, value})
-
-		/*
-			_, ok := v.(string)
-			if !ok {
-				cblogger.Errorf("Key[%s]의 값은 변환 불가", k)
-				continue
-			}
-			keyValueList = append(keyValueList, irs.KeyValue{k, v.(string)})
-		*/
 	}
 	cblogger.Debug("getKeyValueList : ", keyValueList)
-	//keyValueList = append(keyValueList, irs.KeyValue{"test", typeToString([]float32{3.14, 1.53, 2.0000000000000})})
 
 	return keyValueList, nil
 }
 
-// array에 주어진 string이 있는지 체크
+// Check whether the array contains the given string
 func ContainString(s []string, str string) bool {
 	for _, v := range s {
 		cblogger.Debug(v + " : " + str)
@@ -228,7 +207,7 @@ func ContainString(s []string, str string) bool {
 	return false
 }
 
-// ZoneStatus 일반화
+// Normalize the zone status
 func GetZoneStatus(status string) irs.ZoneStatus {
 	if status == "AVAILABLE" {
 		return irs.ZoneAvailable
@@ -236,8 +215,6 @@ func GetZoneStatus(status string) irs.ZoneStatus {
 		return irs.ZoneUnavailable
 	}
 }
-
-//아래 function 주석추가
 
 func strPtrNilCheck(t *string) string {
 	if t != nil {

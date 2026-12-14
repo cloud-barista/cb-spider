@@ -59,29 +59,6 @@ func (imageHandler *NcpVpcImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	InitLog()
 	callLogInfo := GetCallLogScheme(imageHandler.RegionInfo.Zone, call.VMIMAGE, "ListImage()", "ListImage()")
 
-	// // Search NCP VPC All Region
-	// if len(imageHandler.RegionInfo.Region) > 0 {
-	// 	regionListReq := vserver.GetRegionListRequest{}
-
-	// 	regionListResult, err := imageHandler.VMClient.V2Api.GetRegionList(&regionListReq)
-	// 	if err != nil {
-	// 		cblogger.Error(*regionListResult.ReturnMessage)
-	// 		newErr := fmt.Errorf("Failed to Get Region list!! : [%v]", err)
-	// 		cblogger.Error(newErr.Error())
-	// 		LoggingError(callLogInfo, newErr)
-	// 	}
-
-	// 	if *regionListResult.TotalRows < 1 {
-	// 		cblogger.Info("### Region info does Not Exist!!")
-	// 	}  else {
-	// 		cblogger.Infof("Succeeded in Getting NCP VPC Region list!! : ")
-	// 	}
-
-	// 	cblogger.Infof("# Supporting All Region (by NCP VPC) Count : [%d]", len(regionListResult.RegionList))
-	// 	cblogger.Info("\n# Supporting All Region (by NCP VPC) List : ")
-	// 	spew.Dump(regionListResult.RegionList)
-	// }
-
 	imageReq := vserver.GetServerImageListRequest{
 		RegionCode:              ncloud.String(imageHandler.RegionInfo.Region), // CAUTION!! : Searching VM Image Info by RegionCode (Not RegionNo)
 		ServerImageTypeCodeList: []*string{ncloud.String("NCP")},               // Options: SELF | NCP
@@ -102,19 +79,16 @@ func (imageHandler *NcpVpcImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		cblogger.Info("### Image info does Not Exist!!")
 		return nil, nil
 	} else {
-		// cblogger.Info("Succeeded in Getting NCP VPC Image list.")
 		for _, image := range result.ServerImageList {
 			imageInfo := mappingImageInfo(image)
 			vmImageList = append(vmImageList, &imageInfo)
 		}
 	}
-	// cblogger.Infof("# Supported image count : [%d]", len(vmImageList))
 	return vmImageList, nil
 }
 
 func mappingImageInfo(serverImage *vserver.ServerImage) irs.ImageInfo {
 	cblogger.Debugf("Mapping Image Info!! ")
-	// spew.Dump(serverImage)
 
 	var architectureType irs.OSArchitecture
 	if serverImage.CpuArchitectureType != nil {

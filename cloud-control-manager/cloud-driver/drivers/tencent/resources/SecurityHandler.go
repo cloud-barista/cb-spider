@@ -44,19 +44,19 @@ const (
 //https://intl.cloud.tencent.com/document/product/213/34272
 //https://intl.cloud.tencent.com/ko/document/api/215/36083
 /*
-@TODO 포트 다양하게 처리 가능해야 함. - 현재는 콤머는 에러 처리
-  사용가능 포트 규칙 : 콤머(,) / 대쉬(-) / ALL(전체)
+TODO: support more port forms; currently a comma is an error.
+    Port rules: comma (,) / dash (-) / ALL
 Port: A single port number, or a port range in the format of “8000-8010”. The Port field is accepted only if the value of the Protocol field is TCP or UDP. Otherwise Protocol and Port are mutually exclusive.
 Action : ACCEPT or DROP
 */
-// Tencent의 경우 : If no rules are set, all traffic is rejected by default
-// CB Spider의 outbound default는 All Open이므로 기본 Egress는 모두 open : CreateSecurityGroupWithPolicies
-// 사용자의 policy를 추가로 적용 : CreateSecurityGroupPolicies
+// On Tencent, all traffic is rejected by default if no rules are set
+// CB Spider's default outbound is all open, so open all egress by default: CreateSecurityGroupWithPolicies
+// then apply the user's policies: CreateSecurityGroupPolicies
 // Only one direction (Ingress or Egress) is allowed per API request in Tencent Cloud
 func (securityHandler *TencentSecurityHandler) CreateSecurity(securityReqInfo irs.SecurityReqInfo) (irs.SecurityInfo, error) {
 	cblogger.Infof("securityReqInfo : ", securityReqInfo)
 	//=================================================
-	// 동일 이름 생성 방지 추가(cb-spider 요청 필수 기능)
+	// Prevent duplicate names (required by cb-spider)
 	//=================================================
 	isExist, errExist := securityHandler.isExist(securityReqInfo.IId.NameId)
 	if errExist != nil {
@@ -81,13 +81,13 @@ func (securityHandler *TencentSecurityHandler) CreateSecurity(securityReqInfo ir
 
 	defaultEgressRequest := vpc.NewCreateSecurityGroupWithPoliciesRequest()
 	defaultEgressRequest.GroupName = common.StringPtr(securityReqInfo.IId.NameId)
-	defaultEgressRequest.GroupDescription = common.StringPtr(securityReqInfo.IId.NameId) //설명 없으면 에러
+	defaultEgressRequest.GroupDescription = common.StringPtr(securityReqInfo.IId.NameId) // error if empty
 
-	// default outbound는 All open 인데 tencent는 All block이므로 포트 열어 줌.
+	// The default outbound is all open but Tencent blocks all, so open the ports.
 	egressSecurityGroupPolicySet := &vpc.SecurityGroupPolicySet{}
 	egressSecurityGroupPolicy := new(vpc.SecurityGroupPolicy)
 	egressSecurityGroupPolicy.Protocol = common.StringPtr("ALL")
-	egressSecurityGroupPolicy.CidrBlock = common.StringPtr("0.0.0.0/0") // TODO : 넣어줘야 할 지 확인
+	egressSecurityGroupPolicy.CidrBlock = common.StringPtr("0.0.0.0/0") // TODO: confirm whether this is needed
 	egressSecurityGroupPolicy.Action = common.StringPtr("accept")
 	egressSecurityGroupPolicy.Port = common.StringPtr("ALL")
 	egressSecurityGroupPolicySet.Egress = append(egressSecurityGroupPolicySet.Egress, egressSecurityGroupPolicy)
@@ -107,7 +107,6 @@ func (securityHandler *TencentSecurityHandler) CreateSecurity(securityReqInfo ir
 		return irs.SecurityInfo{}, err
 	}
 
-	//cblogger.Debug(defaultEgressResponse)
 	cblogger.Debug(defaultEgressResponse.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
@@ -301,7 +300,7 @@ func (securityHandler *TencentSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 	return results, nil
 }
 
-// cb-spider 정책상 이름 기반으로 중복 생성을 막아야 함.
+// cb-spider policy: block duplicate creation by name
 func (securityHandler *TencentSecurityHandler) isExist(chkName string) (bool, error) {
 	cblogger.Debugf("chkName : %s", chkName)
 
@@ -354,7 +353,6 @@ func (securityHandler *TencentSecurityHandler) GetSecurity(securityIID irs.IID) 
 		cblogger.Error(err)
 		return irs.SecurityInfo{}, err
 	}
-	//cblogger.Debug(response)
 	cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
@@ -380,7 +378,6 @@ func (securityHandler *TencentSecurityHandler) GetSecurity(securityIID irs.IID) 
 			return irs.SecurityInfo{}, err
 		}
 
-		// 2025-03-13 StructToKeyValueList 사용으로 변경
 		securityInfo.KeyValueList = irs.StructToKeyValueList(response.Response.SecurityGroupSet)
 		return securityInfo, nil
 	} else {
@@ -400,7 +397,6 @@ func (securityHandler *TencentSecurityHandler) GetSecurityRuleInfo(securityIID i
 		cblogger.Error(err)
 		return nil, err
 	}
-	//cblogger.Debug(response)
 	cblogger.Debug(response.ToJsonString())
 
 	var securityRuleInfos []irs.SecurityRuleInfo
@@ -423,7 +419,7 @@ func (securityHandler *TencentSecurityHandler) GetSecurityRuleInfo(securityIID i
 	return &securityRuleInfos, nil
 }
 
-// @TODO Port에 콤머가 사용된 정책 처리해야 함.
+// TODO: handle policies whose port contains a comma
 // direction : inbound / outbound
 func (securityHandler *TencentSecurityHandler) ExtractPolicyGroups(policyGroups []*vpc.SecurityGroupPolicy, direction string) ([]irs.SecurityRuleInfo, error) {
 	var results []irs.SecurityRuleInfo
@@ -431,22 +427,10 @@ func (securityHandler *TencentSecurityHandler) ExtractPolicyGroups(policyGroups 
 	var fromPort string
 	var toPort string
 
-	/*
-		var newDirection string
-		//ingress -> inbound
-		if strings.EqualFold(direction, "ingress") {
-			newDirection = "inbound"
-		} else if strings.EqualFold(direction, "egress") {
-			newDirection = "outbound"
-		} else { //UnKnown
-			newDirection = direction
-		}
-	*/
-
 	for _, curPolicy := range policyGroups {
 		if len(*curPolicy.Port) > 0 {
 
-			//WEB UI에서는 입력 자체가 불 가능한 것 같지만 혹시 몰라서 콤머 기반으로 파싱 후 대쉬(-)를 처리함.
+			// The web UI probably cannot enter this, but parse by comma first and then handle the dash (-) just in case.
 			portArr := strings.Split(*curPolicy.Port, ",")
 			for _, curPort := range portArr {
 				portRange := strings.Split(curPort, "-")
@@ -505,17 +489,15 @@ func (securityHandler *TencentSecurityHandler) DeleteSecurity(securityIID irs.II
 		cblogger.Error(err)
 		return false, err
 	}
-	//cblogger.Debug(response)
 	cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
 	return true, nil
 }
 
-// SecurityGroupRule추가
-// 추가 후 SecurityGroup return
-// CreateSecurityGroupPolicies inbound, outbound 동시 호출 불가 > 각각 호출
-// ModifySecurityGroupPolicies Version을 0으로 set하면 초기화(모든 룰 사라짐), 설정하지 않으면 모두 삭제 후 insert(기존 값 사라짐, 넘어온 값만 사용)
+// AddRules adds security group rules and returns the SecurityGroup
+// CreateSecurityGroupPolicies cannot take inbound and outbound together; call it once for each
+// ModifySecurityGroupPolicies: Version 0 resets all rules; if unset, it deletes all and inserts only the given rules
 func (securityHandler *TencentSecurityHandler) AddRules(securityIID irs.IID, reqSecurityRules *[]irs.SecurityRuleInfo) (irs.SecurityInfo, error) {
 	////////
 	// logger for HisCall
@@ -556,20 +538,16 @@ func (securityHandler *TencentSecurityHandler) AddRules(securityIID irs.IID, req
 	securityGroupPolicyIngressSet := &vpc.SecurityGroupPolicySet{}
 	securityGroupPolicyEgressSet := &vpc.SecurityGroupPolicySet{}
 
-	// rule 생성 시에는 ingress와 egress가 동시에 생성되지 않기 때문에 ingress, egress 따로 호촐함
+	// ingress and egress rules cannot be created together, so call them separately
 	for _, curPolicy := range *reqSecurityRules {
-
-		// if !strings.EqualFold(curPolicy.Direction, commonDirection) {
-		// 	return irs.SecurityInfo{}, errors.New("invalid - The parameter `Egress and Ingress` cannot be imported at the same time in the request.")
-		// }
 
 		securityGroupPolicy := new(vpc.SecurityGroupPolicy)
 		securityGroupPolicy.Protocol = common.StringPtr(curPolicy.IPProtocol)
 		//securityGroupPolicy.CidrBlock = common.StringPtr("0.0.0.0/0")
 		securityGroupPolicy.CidrBlock = common.StringPtr(curPolicy.CIDR)
-		securityGroupPolicy.Action = common.StringPtr("accept") // 하드코딩으로 Set되고 있음.
+		securityGroupPolicy.Action = common.StringPtr("accept") // hard-coded
 
-		// 포트 번호에 "-"가 오면 모든 포트로 설정
+		// a port of "-" means all ports
 		if curPolicy.FromPort == "-1" || curPolicy.ToPort == "-1" {
 			securityGroupPolicy.Port = common.StringPtr("ALL")
 		} else if curPolicy.ToPort != "" && curPolicy.ToPort != curPolicy.FromPort {
@@ -602,7 +580,6 @@ func (securityHandler *TencentSecurityHandler) AddRules(securityIID irs.IID, req
 			cblogger.Error(err)
 			return irs.SecurityInfo{}, err
 		}
-		//cblogger.Debug(response)
 		cblogger.Debug(ingressResponse.ToJsonString())
 		callogger.Info(call.String(callLogInfo))
 	}
@@ -624,7 +601,6 @@ func (securityHandler *TencentSecurityHandler) AddRules(securityIID irs.IID, req
 			cblogger.Error(err)
 			return irs.SecurityInfo{}, err
 		}
-		//cblogger.Debug(response)
 		cblogger.Debug(egressResponse.ToJsonString())
 		callogger.Info(call.String(callLogInfo))
 	}
@@ -637,7 +613,7 @@ func (securityHandler *TencentSecurityHandler) AddRules(securityIID irs.IID, req
 	return securityInfo, errSecurity
 }
 
-// DeleteSecurityGroupPolicies inbound, outbound 동시 호출 불가 > 각각 호출
+// DeleteSecurityGroupPolicies cannot take inbound and outbound together; call it once for each
 func (securityHandler *TencentSecurityHandler) RemoveRules(securityIID irs.IID, reqSecurityRules *[]irs.SecurityRuleInfo) (bool, error) {
 	////////
 	// logger for HisCall
@@ -679,9 +655,9 @@ func (securityHandler *TencentSecurityHandler) RemoveRules(securityIID irs.IID, 
 		securityGroupPolicy.Protocol = common.StringPtr(curPolicy.IPProtocol)
 		//securityGroupPolicy.CidrBlock = common.StringPtr("0.0.0.0/0")
 		securityGroupPolicy.CidrBlock = common.StringPtr(curPolicy.CIDR)
-		securityGroupPolicy.Action = common.StringPtr("accept") // 하드코딩으로 Set되고 있음.
+		securityGroupPolicy.Action = common.StringPtr("accept") // hard-coded
 
-		// 포트 번호에 "-"가 오면 모든 포트로 설정
+		// a port of "-" means all ports
 		if curPolicy.FromPort == "-1" || curPolicy.ToPort == "-1" {
 			securityGroupPolicy.Port = common.StringPtr("ALL")
 		} else if curPolicy.ToPort != "" && curPolicy.ToPort != curPolicy.FromPort {
@@ -713,7 +689,6 @@ func (securityHandler *TencentSecurityHandler) RemoveRules(securityIID irs.IID, 
 			cblogger.Error(err)
 			return false, err
 		}
-		//cblogger.Debug(response)
 		cblogger.Debug(ingressResponse.ToJsonString())
 		callogger.Info(call.String(callLogInfo))
 	}
@@ -734,7 +709,6 @@ func (securityHandler *TencentSecurityHandler) RemoveRules(securityIID irs.IID, 
 			cblogger.Error(err)
 			return false, err
 		}
-		//cblogger.Debug(response)
 		cblogger.Debug(egressResponse.ToJsonString())
 		callogger.Info(call.String(callLogInfo))
 	}
@@ -748,8 +722,8 @@ func (securityHandler *TencentSecurityHandler) RemoveRules(securityIID irs.IID, 
 	return true, nil
 }
 
-// 동일한 rule이 있는지 체크
-// RuleAction이 Add면 중복인 rule 리턴, Remove면 없는 rule 리턴
+// Check for an identical rule
+// For Add, return the duplicate rules; for Remove, return the missing rules
 func sameRulesCheck(presentSecurityRules *[]irs.SecurityRuleInfo, reqSecurityRules *[]irs.SecurityRuleInfo, action RuleAction) *[]irs.SecurityRuleInfo {
 	var checkResult []irs.SecurityRuleInfo
 	for _, reqRule := range *reqSecurityRules {
@@ -798,7 +772,7 @@ func sameRulesCheck(presentSecurityRules *[]irs.SecurityRuleInfo, reqSecurityRul
 			break
 		}
 
-		// Remove일때는 못 찾아야 append
+		// for Remove, append only when not found
 		if action == Remove && !hasFound {
 			checkResult = append(checkResult, reqRule)
 		}

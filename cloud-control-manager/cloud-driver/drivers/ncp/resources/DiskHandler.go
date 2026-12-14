@@ -83,12 +83,6 @@ func (diskHandler *NcpVpcDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.
 	reqDiskSizeGbInt32 := int32(reqDiskSizeGbInt64)
 	cblogger.Infof("==> reqDiskSizeGbInt32 : [%d]", reqDiskSizeGbInt32)
 
-	// if reqDiskSizeInt < 10 || reqDiskSizeInt > 2000 {   // Range : 10~2000(GB)
-	// 	newErr := fmt.Errorf("Invalid Disk Size. Disk Size Must be between 10 and 2000(GB).")
-	// 	cblogger.Error(newErr.Error())
-	// 	return irs.DiskInfo{}, newErr
-	// }
-
 	// For Zone-based control!!
 	var reqZoneId string
 	if strings.EqualFold(diskReqInfo.Zone, "") {
@@ -109,9 +103,6 @@ func (diskHandler *NcpVpcDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.
 		BlockStorageVolumeTypeCode:		ncloud.String(reqDiskTypeKVM),			// *** Required for KVM block storage. Options : FB1 | CB1 (Not SSD or HDD)
 		// ServerInstanceNo: 				ncloud.String(instanceNo),				// *** Required for XEN block storage.
 	}
-	// cblogger.Info("\n\n### storageReq : ")
-	// spew.Dump(storageReq)
-	// cblogger.Info("\n")
 
 	callLogStart := call.Start()
 	result, err := diskHandler.VMClient.V2Api.CreateBlockStorageInstance(&storageReq)
@@ -143,121 +134,6 @@ func (diskHandler *NcpVpcDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.
 		return irs.DiskInfo{}, newErr
 	}
 	cblogger.Infof("==> New Disk Volume Status : [%s]", curStatus)
-
-	// ### In case of XEN based VM and Bockstorage
-	/*
-	instanceList, err := diskHandler.getNcpVMList()
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Get NCP VPC Instacne List. [%v]", err.Error())
-		cblogger.Error(newErr.Error())
-		LoggingError(callLogInfo, newErr)
-		return irs.DiskInfo{}, newErr
-	}
-
-	instanceNo := *instanceList[0].ServerInstanceNo  // InstanceNo of any VM on the Zone 
-	// cblogger.Infof("# instanceNo : [%v]", instanceNo)
-
-	hypervisorType := *instanceList[0].HypervisorType.CodeName
-	cblogger.Infof("\n\n# hypervisorType : [%s]", hypervisorType)
-	
-	reqDiskType := diskReqInfo.DiskType  // Option : 'default', 'SSD' or 'HDD'
-	reqDiskSize := diskReqInfo.DiskSize  // Range : 10~2000(GB)
-
-	if strings.EqualFold(reqDiskType, "") || strings.EqualFold(reqDiskType, "default") {
-		reqDiskType = "SSD"  // In case, Volume Type is not specified.
-	}
-	if strings.EqualFold(reqDiskSize, "") || strings.EqualFold(reqDiskSize, "default") {
-		reqDiskSize = DefaultDiskSize  // In case, Volume Size is not specified.
-	}
-		
-	// Covert String to Int32
-	i, err := strconv.ParseInt(reqDiskSize, 10, 32)
-	if err != nil {
-		panic(err)
-	}
-	reqDiskSizeInt := int32(i)
-
-
-	// For Zone-based control!!
-	var reqZoneId string
-	if strings.EqualFold(diskReqInfo.Zone, "") {
-		reqZoneId = diskHandler.RegionInfo.Zone
-	} else {
-		reqZoneId = diskReqInfo.Zone
-	}
-
-	// Caution) Different for Zen hypervisor and KVM hypervisor
-	// Ref) https://api.ncloud-docs.com/docs/compute-vserver-storage-createblockstorageinstance
-
-	// For XEN block storage, must be assigned to a server when the block storage is initially created 
-    // KVM block storage must not have a serverInstanceNo because it is not supported to be assigned to a server at creation time.
-    // Bloack storage size : XEN Block Storage : Min: 10, Max: 2000 GB, KVM Block Storage : Min : 10, Max : 16380 GB(in 10 GB increments)
-	storageReq := vserver.CreateBlockStorageInstanceRequest{
-		RegionCode: 					ncloud.String(diskHandler.RegionInfo.Region),
-		ZoneCode: 						ncloud.String(reqZoneId), 				// *** Required for KVM block storage
-		BlockStorageName: 				ncloud.String(diskReqInfo.IId.NameId),
-		BlockStorageSize: 				&reqDiskSizeInt,						// *** Required (Not Optional)
-		BlockStorageDiskDetailTypeCode: ncloud.String(reqDiskType),				// Only XEN block storage is valid. Options : SSD | HDD (Default : SSD)
-		BlockStorageVolumeTypeCode:		ncloud.String(reqDiskTypeKVM),			// *** Required for KVM block storage. Options : FB1 | CB1 (Not SSD or HDD)
-		ServerInstanceNo: 				ncloud.String(instanceNo),				// *** Required for XEN block storage.
-	}
-
-	callLogStart := call.Start()
-	result, err := diskHandler.VMClient.V2Api.CreateBlockStorageInstance(&storageReq)
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Create New Disk Volume. : [%v]", err)
-		cblogger.Error(newErr.Error())
-		LoggingError(callLogInfo, newErr)
-		return irs.DiskInfo{}, newErr
-	}
-	LoggingInfo(callLogInfo, callLogStart)
-
-	if *result.TotalRows < 1 {
-		newErr := fmt.Errorf("Failed to Find the Created New Disk Volume Info!!")
-		cblogger.Error(newErr.Error())
-		LoggingError(callLogInfo, newErr)
-		return irs.DiskInfo{}, newErr
-	} else {
-		cblogger.Info("Succeeded in Creating the Block Storage Volume.")
-	}
-
-	newDiskIID := irs.IID{NameId: *result.BlockStorageInstanceList[0].BlockStorageName, SystemId: *result.BlockStorageInstanceList[0].BlockStorageInstanceNo}
-
-	// Wait for Disk Creation Process finished
-	curStatus, err := diskHandler.waitForDiskCreation(newDiskIID)
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Wait for the Disk Creation. [%v]", err.Error())
-		cblogger.Error(newErr.Error())
-		LoggingError(callLogInfo, newErr)
-		return irs.DiskInfo{}, newErr
-	}
-	cblogger.Infof("==> New Disk Volume Status : [%s]", curStatus)
-
-	// Wait for Disk Attachment finished
-	curStatus, waitErr := diskHandler.waitForDiskAttachment(newDiskIID)
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Wait for the Disk Attachement. [%v]", waitErr.Error())
-		cblogger.Error(newErr.Error())
-		LoggingError(callLogInfo, newErr)
-		return irs.DiskInfo{}, newErr
-	}
-	cblogger.Infof("==> Disk Status : [%s]", string(curStatus))
-
-	// Caution!!
-	// Incase of NCP VPC, there must be a created VM to create a new disk volume.
-	// Therefore, the status of the new disk volume is 'Attached' after creation.
-    // ### Need to be 'Available' status after disk creation process like other CSP (with detachment). 
-	isDetached, err := diskHandler.DetachDisk(newDiskIID, irs.IID{SystemId: instanceNo})
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Detach the Disk Volume : [%v] ", err)
-		cblogger.Error(newErr.Error())
-		return irs.DiskInfo{}, newErr
-	} else if !isDetached {
-		newErr := fmt.Errorf("Failed to Detach the Disk Volume!!")
-		cblogger.Error(newErr.Error())
-		return irs.DiskInfo{}, newErr
-	}
-	*/
 
 	newDiskInfo, err := diskHandler.GetDisk(newDiskIID)
 	if err != nil {
@@ -304,7 +180,6 @@ func (diskHandler *NcpVpcDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 			diskInfoList = append(diskInfoList, &storageInfo)
 		}
 	}
-	// cblogger.Infof("# DiskInfo List count : [%d]", len(diskInfoList))
 	return diskInfoList, nil
 }
 
@@ -748,10 +623,6 @@ func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStora
 		return irs.DiskInfo{}, newErr
 	}
 
-	// cblogger.Info("\n\n### storage : ")
-	// spew.Dump(storage)
-	// cblogger.Info("\n")
-
 	convertedTime, err := convertTimeFormat(*storage.CreateDate)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Convert the Time Format!!")
@@ -797,17 +668,6 @@ func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStora
 			diskInfo.OwnerVM.NameId = ncloud.StringValue(vmInfo.ServerName)
 		}
 	}
-
-	// keyValueList := []irs.KeyValue{
-	// 	{Key: "DeviceName",   			Value: ncloud.StringValue(storage.DeviceName)},				
-	// 	// {Key: "ZoneCode",   			Value: ncloud.StringValue(storage.ZoneCode)},		 
-	// 	{Key: "BlockStorageType",   	Value: ncloud.StringValue(storage.BlockStorageType.CodeName)},
-	// 	{Key: "BlockStorageDiskType",  	Value: ncloud.StringValue(storage.BlockStorageDiskType.CodeName)},		
-	// 	{Key: "MaxIOPS",  				Value: strconv.FormatInt(int64(*storage.MaxIopsThroughput), 10)},
-	// 	{Key: "IsReturnProtection", 	Value: strconv.FormatBool(*storage.IsReturnProtection)},
-	// 	{Key: "IsEncryptedVolume", 		Value: strconv.FormatBool(*storage.IsEncryptedVolume)},		
-	// }
-	// diskInfo.KeyValueList = keyValueList
 
 	return diskInfo, nil
 }

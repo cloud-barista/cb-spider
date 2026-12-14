@@ -124,7 +124,7 @@ func (handler *NcpVpcRDBMSHandler) getMysqlMetaInfo() (irs.RDBMSMetaInfo, error)
 		SupportsBackup:                   true,
 		SupportsPublicAccess:             false, // NCP does not expose a public domain assignment API; must be done manually via NCP Console
 		SupportsDeletionProtection:       true,
-		SupportsEncryption:               false, // 2024년 10월 21일부터 신규 서비스 암호화 미제공 (Rocky 8.10)
+		SupportsEncryption:               false, // new services have no encryption since 2024-10-21 (Rocky 8.10)
 		SupportsStorageTypeSelection:     false,
 		SupportsStorageSizeConfiguration: false,
 		RequiresSubnet:                   true,

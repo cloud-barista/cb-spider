@@ -50,12 +50,12 @@ const (
 )
 
 /*
-NLB 생성
+CreateNLB creates an NLB.
 vpc required
 */
 func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBInfo, error) {
 	////// validation check area //////
-	// NLB 이름 중복 체크
+	// Check for a duplicate NLB name
 	existName, errExist := NLBHandler.nlbExist(nlbReqInfo.IId.NameId)
 	if errExist != nil {
 		cblogger.Error(errExist)
@@ -92,7 +92,7 @@ func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 
 	nlbResult := irs.NLBInfo{}
 
-	// NLB request생성
+	// Build the NLB request
 	nlbRequest := clb.NewCreateLoadBalancerRequest()
 
 	nlbRequest.LoadBalancerName = common.StringPtr(nlbReqInfo.IId.NameId)
@@ -124,13 +124,13 @@ func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 	newNLBId := *nlbResponse.Response.LoadBalancerIds[0]
 	cblogger.Debug(newNLBId)
 
-	// nlb가 running 상태가 되길 기다림
+	// Wait until the NLB is running
 	curStatus, statusErr := NLBHandler.WaitForRun(irs.IID{SystemId: newNLBId})
 	if statusErr != nil {
 		return irs.NLBInfo{}, statusErr
 	}
 
-	// Listener 생성( listener + healthchecker)
+	// Create the listener (listener + health checker)
 	if curStatus == Request_Status_Running {
 
 		listenerRequest := clb.NewCreateListenerRequest()
@@ -141,7 +141,7 @@ func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 		listenerRequest.Protocol = common.StringPtr(listenerProtocol)
 		listenerRequest.ListenerNames = common.StringPtrs([]string{nlbReqInfo.IId.NameId})
 
-		// health Checker port 값이 있을 때만 setting
+		// set the health checker port only when given
 		if !strings.EqualFold(nlbReqInfo.HealthChecker.Port, "") {
 			healthPort, healthErr := strconv.ParseInt(nlbReqInfo.HealthChecker.Port, 10, 64)
 			if healthErr != nil {
@@ -163,13 +163,13 @@ func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 			listenerRequest.HealthCheck.CheckType = common.StringPtr(nlbReqInfo.HealthChecker.Protocol)
 		}
 
-		// Listener의 protocol이 UDP일 때 HealthChecker의 CheckType, ContextType은 고정
+		// for a UDP listener, the health checker CheckType and ContextType are fixed
 		if strings.EqualFold(listenerProtocol, "UDP") {
 			listenerRequest.HealthCheck.CheckType = common.StringPtr("CUSTOM")
 			listenerRequest.HealthCheck.ContextType = common.StringPtr("TEXT")
 		}
 
-		// HealthChecker protocol이 HTTP일 때 Domain Set
+		// set the domain when the health checker protocol is HTTP
 		if strings.EqualFold(healthCheckerProtocol, "HTTP") {
 			listenerRequest.HealthCheck.HttpCheckDomain = common.StringPtr("")
 		}
@@ -189,13 +189,13 @@ func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 
 		newListenerId := *listenerResponse.Response.ListenerIds[0]
 
-		// Listener가 생성되길 기다림
+		// Wait until the listener is created
 		listStatus, listStatErr := NLBHandler.WaitForDone(*listenerResponse.Response.RequestId)
 		if listStatErr != nil {
 			return irs.NLBInfo{}, listStatErr
 		}
 
-		// VM 연결
+		// Attach the VMs
 		if listStatus == Request_Status_Done {
 			// If no VMs provided, skip registration and return NLB info
 			if nlbReqInfo.VMGroup.VMs == nil || len(*nlbReqInfo.VMGroup.VMs) == 0 {
@@ -236,7 +236,7 @@ func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 				}
 				cblogger.Info("%s", targetResponse.ToJsonString())
 
-				// VM 연결되길 기다림
+				// Wait until the VMs are attached
 				targetStatus, targetStatErr := NLBHandler.WaitForDone(*targetResponse.Response.RequestId)
 				if targetStatErr != nil {
 					return irs.NLBInfo{}, targetStatErr
@@ -263,7 +263,7 @@ func (NLBHandler *TencentNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 }
 
 /*
-NLB 모든 목록 조회 : TCP/UDP
+ListNLB lists all NLBs (TCP/UDP).
 */
 func (NLBHandler *TencentNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	cblogger.Info("Start")
@@ -341,7 +341,7 @@ func (NLBHandler *TencentNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 }
 
 /*
-NLB 조회
+GetNLB returns the NLB.
 */
 func (NLBHandler *TencentNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	cblogger.Debug("NLB IID : ", nlbIID.SystemId)
@@ -397,15 +397,15 @@ func (NLBHandler *TencentNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error)
 	nlbInfo.HealthChecker = healthChecker
 	nlbInfo.VMGroup = vmGroup
 
-	// tag있으면 추가
+	// add tags if present
 	tagList := []irs.KeyValue{}
 
 	for _, lb := range response.Response.LoadBalancerSet {
 		if lb.Tags != nil {
 			for _, tenTag := range lb.Tags {
 				sTag := irs.KeyValue{}
-				sTag.Key = *tenTag.TagKey     // TagInfo 구조체의 TagKey
-				sTag.Value = *tenTag.TagValue // TagInfo 구조체의 TagValue
+				sTag.Key = *tenTag.TagKey     // TagKey of the TagInfo struct
+				sTag.Value = *tenTag.TagValue // TagValue of the TagInfo struct
 
 				tagList = append(tagList, sTag)
 			}
@@ -601,7 +601,7 @@ func (NLBHandler *TencentNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (
 
 	callogger.Debug(call.String(callLogInfo))
 
-	// VM 연결되길 기다림
+	// Wait until the VMs are attached
 	targetStatus, targetStatErr := NLBHandler.WaitForDone(*targetResponse.Response.RequestId)
 	if targetStatErr != nil {
 		return irs.VMGroupInfo{}, targetStatErr
@@ -770,7 +770,7 @@ func (NLBHandler *TencentNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, hea
 	changeHealthCheckerRequest.LoadBalancerId = common.StringPtr(newNLBId)
 	changeHealthCheckerRequest.ListenerId = common.StringPtr(newListenerId)
 
-	// health Checker port 값이 있을 때만 setting
+	// set the health checker port only when given
 	if !strings.EqualFold(healthChecker.Port, "") {
 		healthPort, healthErr := strconv.ParseInt(healthChecker.Port, 10, 64)
 		if healthErr != nil {
@@ -792,13 +792,13 @@ func (NLBHandler *TencentNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, hea
 		changeHealthCheckerRequest.HealthCheck.CheckType = common.StringPtr(healthCheckerProtocol)
 	}
 
-	// Listener의 protocol이 UDP일 때 HealthChecker의 CheckType, ContextType은 고정
+	// for a UDP listener, the health checker CheckType and ContextType are fixed
 	if strings.EqualFold(listenerProtocol, "UDP") {
 		changeHealthCheckerRequest.HealthCheck.CheckType = common.StringPtr("CUSTOM")
 		changeHealthCheckerRequest.HealthCheck.ContextType = common.StringPtr("TEXT")
 	}
 
-	// HealthChecker protocol이 HTTP일 때 Domain,Version Set
+	// set the domain and version when the health checker protocol is HTTP
 	if strings.EqualFold(healthCheckerProtocol, "HTTP") {
 		changeHealthCheckerRequest.HealthCheck.HttpCheckDomain = common.StringPtr("")
 		changeHealthCheckerRequest.HealthCheck.HttpVersion = common.StringPtr("HTTP/1.1")
@@ -811,7 +811,7 @@ func (NLBHandler *TencentNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, hea
 
 	callogger.Info(call.String(callLogInfo))
 
-	// Listener 변경을 기다림
+	// Wait until the listener change is applied
 	changeStatus, changeStatErr := NLBHandler.WaitForDone(*changeHealthCheckerResponse.Response.RequestId)
 	if changeStatErr != nil {
 		return irs.HealthCheckerInfo{}, changeStatErr
@@ -903,8 +903,8 @@ func (NLBHandler *TencentNLBHandler) WaitForDone(requestId string) (string, erro
 }
 
 /*
-nlb가 존재하는지 check
-동일이름이 없으면 false, 있으면 true
+nlbExist checks whether an NLB with the given name exists.
+Returns false if no resource has the name, true otherwise.
 */
 func (NLBHandler *TencentNLBHandler) nlbExist(chkName string) (bool, error) {
 	cblogger.Debugf("chkName : %s", chkName)
@@ -927,11 +927,11 @@ func (NLBHandler *TencentNLBHandler) nlbExist(chkName string) (bool, error) {
 }
 
 /*
-조회한 결과에서 Spider의 NLBInfo 값으로 변환
+ExtractNLBDescribeInfo converts the query result to Spider's NLBInfo.
 */
 func (NLBHandler *TencentNLBHandler) ExtractNLBDescribeInfo(nlbInfo *clb.LoadBalancer) (irs.NLBInfo, error) {
 
-	// vpc name 구하기
+	// Get the VPC name
 	VPCHandler := TencentVPCHandler{
 		Region: NLBHandler.Region,
 		Client: NLBHandler.VpcClient,
@@ -949,10 +949,10 @@ func (NLBHandler *TencentNLBHandler) ExtractNLBDescribeInfo(nlbInfo *clb.LoadBal
 	vpcId := retVpcInfo.IId.SystemId
 	vpcName := retVpcInfo.IId.NameId
 
-	// 생성 시간 정보 포맷 변환
+	// Convert the creation time format
 	createTime, _ := time.Parse("2006-01-02 15:04:05", *nlbInfo.CreateTime)
 
-	// NLB Type을 NLBInfo에 맞는 값으로 변환
+	// Convert the NLB type to the NLBInfo value
 	nlbType := ""
 	if strings.EqualFold(*nlbInfo.LoadBalancerType, Tencent_LoadBalancerType_Open) {
 		nlbType = Spider_LoadBalancerType_PUBLIC
@@ -960,7 +960,7 @@ func (NLBHandler *TencentNLBHandler) ExtractNLBDescribeInfo(nlbInfo *clb.LoadBal
 		nlbType = Spider_LoadBalancerType_INTERNAL
 	}
 
-	// NLBInfo 채워넣기
+	// Fill in NLBInfo
 	resNLBInfo := irs.NLBInfo{
 
 		IId:         irs.IID{SystemId: *nlbInfo.LoadBalancerId, NameId: *nlbInfo.LoadBalancerName},
@@ -980,19 +980,18 @@ func (NLBHandler *TencentNLBHandler) ExtractNLBDescribeInfo(nlbInfo *clb.LoadBal
 		}
 		resNLBInfo.TagList = tagList
 	}
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	resNLBInfo.KeyValueList = irs.StructToKeyValueList(nlbInfo)
 	return resNLBInfo, nil
 }
 
 /*
-NLB Name으로 Listener를 조회하여 NLBInfo.Listener 값으로 변환
-NLB 를 조회하여 Listener에 사용할 IP인 VIP 추출
+ExtractListenerInfo queries the listener by NLB name and converts it to NLBInfo.Listener.
+The VIP used as the listener IP is taken from the NLB.
 */
 func (NLBHandler *TencentNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.ListenerInfo, error) {
 	cblogger.Info("NLB IID : ", nlbIID.SystemId)
 
-	// Listener정보 조회
+	// Get the listener info
 	request := clb.NewDescribeListenersRequest()
 	request.LoadBalancerId = common.StringPtr(nlbIID.SystemId)
 	response, err := NLBHandler.Client.DescribeListeners(request)
@@ -1012,7 +1011,7 @@ func (NLBHandler *TencentNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Li
 		Port:     strconv.FormatInt(*response.Response.Listeners[0].Port, 10),
 	}
 
-	// vip 정보 조회 : listener IP
+	// Get the VIP (listener IP)
 	ipRequest := clb.NewDescribeLoadBalancersRequest()
 	ipRequest.LoadBalancerIds = common.StringPtrs([]string{nlbIID.SystemId})
 	ipResponse, ipErr := NLBHandler.Client.DescribeLoadBalancers(ipRequest)
@@ -1038,14 +1037,13 @@ func (NLBHandler *TencentNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Li
 		resListenerInfo.DNSName = *ipResponse.Response.LoadBalancerSet[0].Domain
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	resListenerInfo.KeyValueList = irs.StructToKeyValueList(ipResponse.Response.LoadBalancerSet[0])
 
 	return resListenerInfo, nil
 }
 
 /*
-VM Group 정보 조회
+ExtractVMGroupInfo returns the VM group info.
 */
 func (NLBHandler *TencentNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (irs.VMGroupInfo, error) {
 	cblogger.Info("NLB IID : ", nlbIID.SystemId)
@@ -1080,7 +1078,7 @@ func (NLBHandler *TencentNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (irs.VMG
 	// If you use a layer-4 listener (i.e., layer-4 protocol forwarding),
 	// the CLB instance will establish a TCP connection with the real server on the listening port,
 	// and directly forward requests to the real server.
-	// TCP, UDP Listener일 때 Real Server Protocol을 TCP로 설정
+	// for TCP and UDP listeners, the real server protocol is TCP
 	resVmInfo.Port = strconv.FormatInt(*response.Response.Listeners[0].Targets[0].Port, 10)
 
 	for _, target := range response.Response.Listeners[0].Targets {
@@ -1091,7 +1089,7 @@ func (NLBHandler *TencentNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (irs.VMG
 }
 
 /*
-Health Checker 정보 조회
+ExtractHealthCheckerInfo returns the health checker info.
 */
 func (NLBHandler *TencentNLBHandler) ExtractHealthCheckerInfo(nlbIID irs.IID) (irs.HealthCheckerInfo, error) {
 	cblogger.Info("NLB IID : ", nlbIID.SystemId)
@@ -1125,12 +1123,11 @@ func (NLBHandler *TencentNLBHandler) ExtractHealthCheckerInfo(nlbIID irs.IID) (i
 		Threshold: int(*tencentHealthCheck.HealthNum),
 	}
 
-	// checkPort는 ommitEmpty로 값이 없으면 안들어 옴
+	// checkPort is omitempty and absent when unset
 	if tencentHealthCheck.CheckPort != nil {
 		resHealthCheckerInfo.Port = strconv.FormatInt(*tencentHealthCheck.CheckPort, 10)
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	resHealthCheckerInfo.KeyValueList = irs.StructToKeyValueList(tencentHealthCheck)
 	return resHealthCheckerInfo, nil
 
