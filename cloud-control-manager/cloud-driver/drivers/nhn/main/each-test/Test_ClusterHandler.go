@@ -1,3 +1,5 @@
+//go:build ignore
+
 // The CB-Spider is a sub-Framework of the Cloud-Barista Multi-Cloud Project.
 // The CB-Spider Mission is to connect all the clouds with a single interface.
 //
@@ -213,27 +215,39 @@ func handleCluster() {
 				cblogger.Info("AddNodeGroup Test Finished!!")
 
 			case 6:
-				cblogger.Info("Start ListNodeGroup() ...")
-				result, err := clusterHandler.ListNodeGroup(clusterIId)
+				// ClusterHandler has no ListNodeGroup: node groups come with GetCluster.
+				cblogger.Info("Start ListNodeGroup() with GetCluster() ...")
+				cluster, err := clusterHandler.GetCluster(clusterIId)
 				if err != nil {
 					cblogger.Error(err)
 				} else {
-					cblogger.Info("# Cluster list 조회 결과 : \n")
-					spew.Dump(result)
+					cblogger.Info("# NodeGroup list : \n")
+					spew.Dump(cluster.NodeGroupList)
 
-					cblogger.Infof("=========== NodeGroup list 수 : [%d] ================", len(result))
+					cblogger.Infof("=========== NodeGroup count : [%d] ================", len(cluster.NodeGroupList))
 				}
 
 				cblogger.Info("ListNodeGroup Test Finished!!")
 
 			case 7:
-				cblogger.Info("Start GetNodeGroup() ...")
-				result, err := clusterHandler.GetNodeGroup(clusterIId, nodeGroupIId)
+				// ClusterHandler has no GetNodeGroup: find the node group in GetCluster.
+				cblogger.Info("Start GetNodeGroup() with GetCluster() ...")
+				cluster, err := clusterHandler.GetCluster(clusterIId)
 				if err != nil {
 					cblogger.Error(err)
 				} else {
-					cblogger.Info("# GetNodeGroup 결과 : \n")
-					spew.Dump(result)
+					found := false
+					for _, nodeGroup := range cluster.NodeGroupList {
+						if nodeGroup.IId.SystemId == nodeGroupIId.SystemId {
+							cblogger.Info("# GetNodeGroup result : \n")
+							spew.Dump(nodeGroup)
+							found = true
+							break
+						}
+					}
+					if !found {
+						cblogger.Errorf("node group %s not found in cluster %s", nodeGroupIId.SystemId, clusterIId.SystemId)
+					}
 				}
 
 				cblogger.Info("GetNodeGroup Test Finished!!")

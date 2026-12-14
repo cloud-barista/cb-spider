@@ -1410,7 +1410,7 @@ func handlePriceInfo() {
 				filters = append(filters, irs.KeyValue{Key: "instanceFamily", Value: "S5"})
 				filters = append(filters, irs.KeyValue{Key: "instanceType", Value: "S5.SMALL1"}) // o
 				//filters = append(filters, irs.KeyValue{Key: "storage", Value: "128"})  // x
-				result, err := handler.GetPriceInfo("compute", "ap-seoul", filters)
+				result, err := handler.GetPriceInfo("compute", "ap-seoul", filters, false)
 				if err != nil {
 					cblogger.Infof("GetPriceInfo 목록 조회 실패 : %s", err)
 				} else {

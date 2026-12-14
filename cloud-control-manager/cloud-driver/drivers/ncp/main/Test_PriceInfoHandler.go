@@ -1,3 +1,5 @@
+//go:build ignore
+
 // The CB-Spider is a sub-Framework of the Cloud-Barista Multi-Cloud Project.
 // The CB-Spider Mission is to connect all the clouds with a single interface.
 //
@@ -95,7 +97,7 @@ func handlePriceInfo() {
 			case 2:
 				cblogger.Infof("[%s] PriceInfo 조회 테스트", productFamily)
 
-				result, err := handler.GetPriceInfo(productFamily, config.Ncp.Region, filterList)
+				result, err := handler.GetPriceInfo(productFamily, config.Ncp.Region, filterList, false)
 				if err != nil {
 					cblogger.Infof("[%s] PriceInfo 조회 실패 : ", productFamily, err)
 				} else {

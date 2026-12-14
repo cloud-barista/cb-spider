@@ -1478,7 +1478,7 @@ func testPriceInfoHandler() {
 				}
 
 			case 2:
-				result, err := handler.GetPriceInfo("Compute", regionName, []irs.KeyValue{})
+				result, err := handler.GetPriceInfo("Compute", regionName, []irs.KeyValue{}, false)
 				if err != nil {
 					cblogger.Infof("[%s] GetPriceInfo 조회 실패 : ", err)
 				} else {
@@ -1487,7 +1487,7 @@ func testPriceInfoHandler() {
 				}
 
 			case 3:
-				result, err := handler.GetPriceInfo("Compute", regionName, nil)
+				result, err := handler.GetPriceInfo("Compute", regionName, nil, false)
 				if err != nil {
 					cblogger.Infof("[%s] GetPriceInfo 조회 실패 : ", err)
 				} else {
@@ -1500,7 +1500,7 @@ func testPriceInfoHandler() {
 						Key:   "asdfasdf",
 						Value: "asdfasdfasdf",
 					},
-				})
+				}, false)
 				if err != nil {
 					cblogger.Infof("[%s] GetPriceInfo 조회 실패 : ", err)
 				} else {
@@ -1533,7 +1533,7 @@ func testPriceInfoHandler() {
 						Key:   "leaseContractLength",
 						Value: "1yr",
 					},
-				})
+				}, false)
 				if err != nil {
 					cblogger.Infof("[%s] GetPriceInfo 조회 실패 : ", err)
 				} else {
