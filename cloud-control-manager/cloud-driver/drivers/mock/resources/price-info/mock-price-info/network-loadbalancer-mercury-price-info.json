@@ -1,0 +1,24 @@
+{
+    "category": "Network Load Balancer",
+    "nlbName": "mock.nlb.mercury",
+    "nlbInfo": {
+        "regionName": "mercury"
+    },
+    "pricingList": {
+        "payAsYouGo": {
+            "priceId": "mock.mercury.nlb.payg",
+            "unit": "Hour",
+            "currency": "USD",
+            "price": "0.0225"
+        },
+        "savingPlan": [
+            {
+                "priceId": "mock.mercury.nlb.savingplan1",
+                "term": "1 Year",
+                "unit": "Hour",
+                "currency": "USD",
+                "price": "0.018"
+            }
+        ]
+    }
+}

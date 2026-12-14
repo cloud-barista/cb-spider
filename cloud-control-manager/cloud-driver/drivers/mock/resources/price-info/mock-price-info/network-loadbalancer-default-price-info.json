@@ -1,0 +1,24 @@
+{
+    "category": "Network Load Balancer",
+    "nlbName": "mock.nlb.default",
+    "nlbInfo": {
+        "regionName": "default"
+    },
+    "pricingList": {
+        "payAsYouGo": {
+            "priceId": "mock.default.nlb.payg",
+            "unit": "Hour",
+            "currency": "USD",
+            "price": "0.0225"
+        },
+        "savingPlan": [
+            {
+                "priceId": "mock.default.nlb.savingplan1",
+                "term": "1 Year",
+                "unit": "Hour",
+                "currency": "USD",
+                "price": "0.018"
+            }
+        ]
+    }
+}
