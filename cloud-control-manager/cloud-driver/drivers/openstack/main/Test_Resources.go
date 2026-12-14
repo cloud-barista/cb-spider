@@ -1582,8 +1582,8 @@ Loop:
 
 func main() {
 
-	showTestHandlerInfo()      // ResourceHandler 테스트 정보 출력
-	config := readConfigFile() // config.yaml 파일 로드
+	showTestHandlerInfo()      // print ResourceHandler test info
+	config := readConfigFile() // load config.yaml
 
 Loop:
 

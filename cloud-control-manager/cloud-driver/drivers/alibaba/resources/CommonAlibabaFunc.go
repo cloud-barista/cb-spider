@@ -54,13 +54,12 @@ const (
 
 	CBPageOn = true
 	// page number for control pages
-	CBPageNumber = 1 // 페이지 시작은 1부터 시작되기 때문에 삭제 예정
+	CBPageNumber = 1 // page numbers start from 1; to be removed
 
 	// page size for control pages
-	CBPageSize = 100 //오브젝트(예: 이미지 / 키페어 / ...) 마다 지정 개수가 달라서 삭제 예정
+	CBPageSize = 100 // the count differs per object (image, keypair, ...); to be removed
 
-	CBKeyPairPath = "/meta_db/.ssh-aliyun/"
-	//CBCloudInitFilePath = "/cloud-driver-libs/.cloud-init-aliyun/cloud-init"
+	CBKeyPairPath       = "/meta_db/.ssh-aliyun/"
 	CBCloudInitFilePath = "/cloud-driver-libs/.cloud-init-common/cloud-init"
 )
 
@@ -127,7 +126,7 @@ func GetCBVnetDefaultCidr() string {
 }
 
 func SetNameTag(Client *ecs.Client, resourceId string, resourceType string, value string) bool {
-	// Tag에 Name 설정
+	// Set the Name tag
 	cblogger.Infof("Name Tage 설정 - ResourceId : [%s]  Value : [%s] ", resourceId, value)
 
 	request := ecs.CreateAddTagsRequest()
@@ -160,7 +159,7 @@ func SetNameTag(Client *ecs.Client, resourceId string, resourceType string, valu
 	return true
 }
 
-// Cloud Object를 JSON String 타입으로 변환
+// Convert a Cloud Object to a JSON string
 func ConvertJsonString(v interface{}) (string, error) {
 	jsonBytes, errJson := json.Marshal(v)
 	if errJson != nil {
@@ -174,7 +173,7 @@ func ConvertJsonString(v interface{}) (string, error) {
 	return jsonString, nil
 }
 
-// CB-KeyValue 등을 위해 String 타입으로 변환
+// Convert to a string, e.g. for CB-KeyValue
 func ConvertToString(value interface{}) (string, error) {
 	if value == nil {
 		cblogger.Error("Nil Value")
@@ -190,7 +189,6 @@ func ConvertToString(value interface{}) (string, error) {
 		result = strconv.FormatFloat(t.Float(), 'f', -1, 32) // f, fmt, prec, bitSize
 	case float64:
 		result = strconv.FormatFloat(t.Float(), 'f', -1, 64) // f, fmt, prec, bitSize
-		//strconv.FormatFloat(instanceTypeInfo.MemorySize, 'f', 0, 64)
 
 	default:
 		cblogger.Debug("--> default type:", reflect.ValueOf(value).Type())
@@ -200,7 +198,7 @@ func ConvertToString(value interface{}) (string, error) {
 	return result, nil
 }
 
-// Cloud Object를 CB-KeyValue 형식으로 변환이 필요할 경우 이용
+// Use when a Cloud Object must be converted to CB-KeyValue
 func ConvertKeyValueList(v interface{}) ([]irs.KeyValue, error) {
 	cblogger.Debug(v)
 
@@ -226,7 +224,6 @@ func ConvertKeyValueList(v interface{}) ([]irs.KeyValue, error) {
 			s := fmt.Sprint(v)
 			cblogger.Infof("value2 ====>[%s]", s)
 		*/
-		//value := fmt.Sprint(v)
 		value, errString := ConvertToString(v)
 		if errString != nil {
 			cblogger.Errorf("The value for Key[%s] cannot be converted - [%s]", k, errString)
@@ -235,12 +232,11 @@ func ConvertKeyValueList(v interface{}) ([]irs.KeyValue, error) {
 		keyValueList = append(keyValueList, irs.KeyValue{k, value})
 	}
 	cblogger.Debug("getKeyValueList : ", keyValueList)
-	//keyValueList = append(keyValueList, irs.KeyValue{"test", typeToString([]float32{3.14, 1.53, 2.0000000000000})})
 
 	return keyValueList, nil
 }
 
-// array에 주어진 string이 있는지 체크
+// Check whether the string is in the array
 func ContainString(s []string, str string) bool {
 	for _, v := range s {
 		cblogger.Debug(v + " : " + str)
@@ -254,7 +250,7 @@ func ContainString(s []string, str string) bool {
 
 /*
 *
-json 형태로 출력
+Print as json
 */
 func printToJson(class interface{}) {
 	e, err := json.Marshal(class)
@@ -264,7 +260,7 @@ func printToJson(class interface{}) {
 	cblogger.Debug(string(e))
 }
 
-// irs.KeyValue 배열에서 특정 키를 가진 KeyValue 가 있는지 검사
+// Check whether the irs.KeyValue array has a KeyValue with the given key
 func HasKey(key string, keyValueList []irs.KeyValue) bool {
 	for _, kv := range keyValueList {
 		if kv.Key == key {
@@ -283,7 +279,7 @@ func GetAlibabaApiVPCEndpoint(regionId string, productCode string) string {
 	return productCode + "-vpc" + "." + regionId + ".aliyuncs.com"
 }
 
-// Alibaba에서 사용되는 리소스별 api product type
+// API product type per Alibaba resource
 func GetAlibabaProductCode(resType irs.RSType) (string, error) {
 	switch resType {
 	case irs.VM:
@@ -313,7 +309,7 @@ func GetAlibabaProductCode(resType irs.RSType) (string, error) {
 	return "", errors.New("not found productCode " + string(resType))
 }
 
-// cb-spider의 resourceType 을 alibaba의 resourceType으로
+// Convert the cb-spider resourceType to the Alibaba resourceType
 func GetAlibabaResourceType(resType irs.RSType) (string, error) {
 	switch resType {
 	case irs.VM:
@@ -342,8 +338,6 @@ func GetAlibabaResourceType(resType irs.RSType) (string, error) {
 		return "INSTANCE", nil
 	case irs.ALL:
 		return "", nil
-	// case irs.NODEGROUP"
-	// 	return "", nil
 	default:
 		//return "", nil
 	}
@@ -357,7 +351,7 @@ func GetAlibabaResourceType(resType irs.RSType) (string, error) {
 	return "", errors.New("not found ResourceType " + string(resType))
 }
 
-// resource Type별로 바라보는 api가 다름. ( ecs, bss, ... )
+// The API differs per resource type (ecs, bss, ...)
 func GetAliTargetApi(resType irs.RSType) (string, error) {
 	switch resType {
 	case irs.VM:
@@ -384,8 +378,6 @@ func GetAliTargetApi(resType irs.RSType) (string, error) {
 		return "rds", nil
 	case irs.ALL:
 		return "all", nil
-	// case NODEGROUP"):
-	// 	return "", nil
 	default:
 		//return "", nil
 	}

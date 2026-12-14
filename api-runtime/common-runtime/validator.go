@@ -88,8 +88,6 @@ func ValidateStruct(is interface{}, emptyPermissionList []string) error {
 			}
 
 		case reflect.String:
-			//fmt.Printf("========== %v:%v=%v\n", inValue.Type(), inValue.Type().Field(i).Name, inValue.Field(i).Interface())
-			//fmt.Println("-----------: " + argNameType)
 			argNameType := fmt.Sprintf("%v:%v", inValue.Type(), inValue.Type().Field(i).Name)
 			if inValue.Field(i).Interface() == "" {
 				err := checkNilPermission(argNameType, emptyPermissionList)
@@ -104,7 +102,6 @@ func ValidateStruct(is interface{}, emptyPermissionList []string) error {
 
 		default:
 			cblog.Info("=========== Currently, Unhandling Type: ", inValue.Field(i).Kind())
-			//fmt.Println("=========== other type: ", inValue.Field(i).Kind())
 		}
 	}
 	return retErr

@@ -2088,7 +2088,7 @@ func GetS3PresignedURL(connectionName string, bucketName string, objectName stri
 	defer cancel()
 	expires := time.Duration(expiresSeconds) * time.Second
 
-	// CSP S3 PreSigned URL 반환
+	// return CSP S3 presigned URL
 	switch method {
 	case "GET":
 		var params url.Values

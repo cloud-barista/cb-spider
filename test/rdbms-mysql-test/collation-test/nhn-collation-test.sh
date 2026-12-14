@@ -2,7 +2,7 @@
 
 # NHN RDBMS Collation Configuration Test Script
 #
-# PREREQUISITE: this instance must have "DB 스키마 & 사용자 직접 제어" ("Direct Control") enabled
+# PREREQUISITE: this instance must have the "Direct Control" option (DB schema & user control) enabled
 # in the NHN console before running this test -- see ../charset-test/nhn-charset-test.sh for the
 # full explanation. Without it, this test will fail with a SQL permission error from the
 # MySQL/MariaDB engine itself, not a CB-Spider "not supported" message.

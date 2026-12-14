@@ -74,7 +74,7 @@ func (vmHandler *OpenStackVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (startvm i
 			return irs.VMInfo{}, createErr
 		}
 	}
-	// Flavor 정보 조회 (Name)
+	// get flavor info (Name)
 	vmSpec, err := GetFlavorByName(vmHandler.ComputeClient, vmReqInfo.VMSpecName)
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to startVM err = failed to get vmspec, err : %s", err))
@@ -82,7 +82,7 @@ func (vmHandler *OpenStackVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (startvm i
 		LoggingError(hiscallInfo, createErr)
 		return irs.VMInfo{}, createErr
 	}
-	// Private IP 할당 서브넷 (IDs are resolved by the common-runtime)
+	// subnet for Private IP allocation (IDs are resolved by the common-runtime)
 	fixedIPSubnet := irs.IID{SystemId: vmReqInfo.SubnetIID.SystemId, NameId: vmReqInfo.SubnetIID.NameId}
 	fixedIp, err := vmHandler.availableFixedIP(fixedIPSubnet)
 	if err != nil {
@@ -167,7 +167,7 @@ func (vmHandler *OpenStackVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (startvm i
 	var serverResult *servers.Server
 	var serverInfo irs.VMInfo
 	start := call.Start()
-	//vm 생성 완료까지 wait
+	// wait until VM creation completes
 	curRetryCnt := 0
 	maxRetryCnt := 240
 	for {
@@ -202,16 +202,16 @@ func (vmHandler *OpenStackVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (startvm i
 
 		if currentStatus == "active" {
 			if vmReqInfo.AssignPublicIP == nil || *vmReqInfo.AssignPublicIP {
-				// Floating IP 연결 시도
+				// try to attach a floating IP
 				ok, ipStr, err := vmHandler.AssociatePublicIP(serverResult.ID)
 				if !ok {
-					publicIPStr = ipStr // 실패 시에도 생성된 public IP 값 반환됨
+					publicIPStr = ipStr // the created public IP value is returned even on failure
 					createErr = errors.New(fmt.Sprintf("Failed to startVM err = failed to Associate PublicIP, err : %s", err))
 					cblogger.Error(createErr.Error())
 					LoggingError(hiscallInfo, createErr)
 					return irs.VMInfo{}, createErr
 				}
-				publicIPStr = ipStr // 성공 시 생성된 public IP 값 저장
+				publicIPStr = ipStr // store the created public IP value on success
 				cblogger.Info(fmt.Sprintf("Public IP created and associated: %s", publicIPStr))
 			}
 			break
@@ -303,7 +303,7 @@ func (vmHandler *OpenStackVMHandler) SuspendVM(vmIID irs.IID) (irs.VMStatus, err
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	// 자체생성상태 반환 (OpenStack은 진행 중인 상태에 대한 정보 미제공)
+	// return self-managed status (OpenStack does not report in-progress states)
 	return irs.Suspending, nil
 }
 
@@ -326,7 +326,7 @@ func (vmHandler *OpenStackVMHandler) ResumeVM(vmIID irs.IID) (irs.VMStatus, erro
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	// 자체생성상태 반환 (OpenStack은 진행 중인 상태에 대한 정보 미제공)
+	// return self-managed status (OpenStack does not report in-progress states)
 	return irs.Resuming, nil
 }
 
@@ -353,7 +353,7 @@ func (vmHandler *OpenStackVMHandler) RebootVM(vmIID irs.IID) (irs.VMStatus, erro
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	// 자체생성상태 반환 (OpenStack은 진행 중인 상태에 대한 정보 미제공)
+	// return self-managed status (OpenStack does not report in-progress states)
 	return irs.Rebooting, nil
 }
 
@@ -362,7 +362,7 @@ func (vmHandler *OpenStackVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, e
 	hiscallInfo := GetCallLogScheme(vmHandler.ComputeClient.IdentityEndpoint, call.VM, vmIID.NameId, "TerminateVM()")
 	start := call.Start()
 
-	// 서버 정보 조회 (PublicIP 확인을 위해)
+	// get server info (to check PublicIP)
 	server, err := vmHandler.GetVM(vmIID)
 	if err != nil {
 		terminateErr := errors.New(fmt.Sprintf("Failed to get VM info. err = %s", err))
@@ -380,7 +380,7 @@ func (vmHandler *OpenStackVMHandler) TerminateVM(vmIID irs.IID) (irs.VMStatus, e
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	// 자체생성상태 반환 (OpenStack은 진행 중인 상태에 대한 정보 미제공)
+	// return self-managed status (OpenStack does not report in-progress states)
 	return irs.Terminated, nil
 }
 
@@ -444,7 +444,6 @@ func (vmHandler *OpenStackVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	// log HisCall
 	hiscallInfo := GetCallLogScheme(vmHandler.ComputeClient.IdentityEndpoint, call.VM, VM, "ListVM()")
 
-	// 가상서버 목록 조회
 	start := call.Start()
 	pager, err := servers.List(vmHandler.ComputeClient, nil).AllPages(context.TODO())
 	if err != nil {
@@ -463,7 +462,6 @@ func (vmHandler *OpenStackVMHandler) ListVM() ([]*irs.VMInfo, error) {
 		return nil, getErr
 	}
 
-	// 가상서버 목록 정보 매핑
 	vmList := make([]*irs.VMInfo, len(servers))
 	for i, v := range servers {
 		serverInfo := vmHandler.mappingServerInfo(v)
@@ -475,7 +473,7 @@ func (vmHandler *OpenStackVMHandler) ListVM() ([]*irs.VMInfo, error) {
 func (vmHandler *OpenStackVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	hiscallInfo := GetCallLogScheme(vmHandler.ComputeClient.IdentityEndpoint, call.VM, vmIID.NameId, "GetVM()")
 
-	// 기존의 vmID 기준 가상서버 조회 (old)
+	// look up VM by the existing vmID (old)
 	/*serverResult, err := servers.Get(vmHandler.ComputeClient, vmID).Extract()
 	if err != nil {
 		cblogger.Info(err)
@@ -501,7 +499,6 @@ func (vmHandler *OpenStackVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 }
 
 func (vmHandler *OpenStackVMHandler) AssociatePublicIP(serverID string) (bool, string, error) {
-	// PublicIP 생성
 	externVPCID, _ := GetPublicVPCInfo(vmHandler.NetworkClient, "ID")
 	createOpts := layer3floatingips.CreateOpts{
 		FloatingNetworkID: externVPCID,
@@ -627,7 +624,6 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 	if !server.Created.IsZero() {
 		vmInfo.StartTime = server.Created.Local()
 	}
-	// VM Image 정보 설정
 	for key, value := range server.Metadata {
 		if key == "imagekey" {
 			imageInfo := irs.IID{
@@ -665,7 +661,6 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		}
 	}
 
-	// VM Flavor 정보 설정
 	flavorId, ok := server.Flavor["id"].(string)
 	if ok {
 		flavor, _ := flavors.Get(context.TODO(), vmHandler.ComputeClient, flavorId).Extract()
@@ -677,7 +672,6 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		}
 	}
 
-	// VM SecurityGroup 정보 설정
 	if len(server.SecurityGroups) != 0 {
 		sgIdByName := map[string]string{}
 		if pages, err := secgroups.List(vmHandler.ComputeClient).AllPages(context.TODO()); err != nil {
@@ -698,13 +692,11 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 	}
 
 	for k, subnet := range server.Addresses {
-		// VPC 정보 설정
 		vmInfo.VpcIID.NameId = k
 		network, _ := GetNetworkByName(vmHandler.NetworkClient, vmInfo.VpcIID.NameId)
 		if network != nil {
 			vmInfo.VpcIID.SystemId = network.ID
 		}
-		// PrivateIP, PublicIp 설정
 		for _, addr := range subnet.([]interface{}) {
 			addrMap := addr.(map[string]interface{})
 			if addrMap["OS-EXT-IPS:type"] == "floating" {
@@ -716,7 +708,7 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		}
 	}
 
-	// Subnet, Network Interface 정보 설정 - use attachinterfaces to get real NIC info
+	// Subnet and Network Interface info - use attachinterfaces to get real NIC info
 	{
 		pager := attachinterfaces.List(vmHandler.ComputeClient, server.ID)
 		allPages, err := pager.AllPages(context.TODO())
@@ -934,7 +926,6 @@ func (vmHandler *OpenStackVMHandler) availableFixedIP(subnetIId irs.IID) (string
 	for _, vm := range allVMList {
 		privateIP := ""
 		for _, addrs := range vm.Addresses {
-			// PrivateIP 설정
 			for _, addr := range addrs.([]interface{}) {
 				addrMap := addr.(map[string]interface{})
 				if addrMap["OS-EXT-IPS:type"] == "fixed" {
@@ -957,7 +948,6 @@ func (vmHandler *OpenStackVMHandler) availableFixedIP(subnetIId irs.IID) (string
 }
 
 func (vmHandler *OpenStackVMHandler) vmCleaner(vmIId irs.IID, publicIP string) error {
-	// VM 정보 조회
 	server, err := vmHandler.GetVM(vmIId)
 	if err != nil {
 		return err
@@ -968,7 +958,7 @@ func (vmHandler *OpenStackVMHandler) vmCleaner(vmIId irs.IID, publicIP string) e
 	}
 
 	if server.PublicIP != "" {
-		// VM에 연결된 PublicIP 삭제
+		// delete the PublicIP attached to the VM
 		pager, err := layer3floatingips.List(vmHandler.NetworkClient, layer3floatingips.ListOpts{}).AllPages(context.TODO())
 		if err != nil {
 			return err
@@ -978,7 +968,7 @@ func (vmHandler *OpenStackVMHandler) vmCleaner(vmIId irs.IID, publicIP string) e
 			return err
 		}
 
-		// IP 기준 PublicIP 검색
+		// search PublicIP by IP
 		var publicIPId string
 		for _, p := range publicIPList {
 			if strings.EqualFold(server.PublicIP, p.FloatingIP) {
@@ -986,7 +976,6 @@ func (vmHandler *OpenStackVMHandler) vmCleaner(vmIId irs.IID, publicIP string) e
 				break
 			}
 		}
-		// Public IP 삭제
 		if publicIPId != "" {
 			err := layer3floatingips.Delete(context.TODO(), vmHandler.NetworkClient, publicIPId).ExtractErr()
 			if err != nil {
@@ -995,7 +984,6 @@ func (vmHandler *OpenStackVMHandler) vmCleaner(vmIId irs.IID, publicIP string) e
 		}
 	}
 
-	//VM 삭제
 	err = servers.Delete(context.TODO(), vmHandler.ComputeClient, server.IId.SystemId).ExtractErr()
 	if err != nil {
 		return err
@@ -1179,7 +1167,7 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 
 	if !(vmReqInfo.RootDiskSize == "" || vmReqInfo.RootDiskSize == "default") {
 		if VolumeClient == nil {
-			// Disk Size 변경 && vmHandler.VolumeClient == nil
+			// disk size changed && vmHandler.VolumeClient == nil
 			return servers.Server{}, errors.New(fmt.Sprintf("this Openstack cannot provide VolumeClient. RootDiskSize cannot be changed"))
 		}
 		rootBlockDeviceSet, err := createBlockDeviceSet(imageID, vmReqInfo.RootDiskSize)
@@ -1201,8 +1189,8 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 		}
 		return *server, nil
 	} else {
-		// Disk Size 변경 X
-		if VolumeClient == nil { // Disk Size 변경 X && VolumeClient == nil
+		// disk size unchanged
+		if VolumeClient == nil { // disk size unchanged && VolumeClient == nil
 			createOptsExt, err := linuxServerCreatOptConvertKeyPairWrapping(baseServerCreateOpt, vmReqInfo.KeyPairIID, vmReqInfo.UserData, vmReqInfo.SkipDefaultUserSetup, computeClient)
 			if err != nil {
 				return servers.Server{}, err
@@ -1212,7 +1200,7 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 				return servers.Server{}, err
 			}
 			return *server, nil
-		} else { // Disk Size 변경 X && VolumeClient != nil
+		} else { // disk size unchanged && VolumeClient != nil
 			rootBlockDeviceSet, err := createBlockDeviceSet(imageID, strconv.Itoa(vmSpec.Disk))
 			if err != nil {
 				return servers.Server{}, err
@@ -1245,13 +1233,13 @@ func severCreatePublicImageWindowOS(baseServerCreateOpt servers.CreateOpts, vmRe
 	baseServerCreateOpt.Metadata = map[string]string{
 		"imagekey":   imageID,
 		"admin_pass": vmReqInfo.VMUserPasswd,
-		// os_type의 값 windows는 정해진 값, irs.Platform의 값이 바뀔 경우를 대비하여, static
+		// os_type "windows" is a fixed value; keep it static in case irs.Platform values change
 		"os_type": "windows",
 	}
-	// Disk Size 변경
+	// disk size changed
 	if !(vmReqInfo.RootDiskSize == "" || vmReqInfo.RootDiskSize == "default") {
 		if VolumeClient == nil {
-			// Disk Size 변경 && vmHandler.VolumeClient == nil
+			// disk size changed && vmHandler.VolumeClient == nil
 			return servers.Server{}, errors.New(fmt.Sprintf("this Openstack cannot provide VolumeClient. RootDiskSize cannot be changed"))
 		}
 		rootBlockDeviceSet, err := createBlockDeviceSet(imageID, vmReqInfo.RootDiskSize)
@@ -1269,14 +1257,14 @@ func severCreatePublicImageWindowOS(baseServerCreateOpt servers.CreateOpts, vmRe
 		}
 		return *server, nil
 	} else {
-		// Disk Size 변경 X
-		if VolumeClient == nil { // Disk Size 변경 X && VolumeClient == nil
+		// disk size unchanged
+		if VolumeClient == nil { // disk size unchanged && VolumeClient == nil
 			server, err := servers.Create(context.TODO(), computeClient, baseServerCreateOpt, nil).Extract()
 			if err != nil {
 				return servers.Server{}, err
 			}
 			return *server, nil
-		} else { // Disk Size 변경 X && VolumeClient != nil
+		} else { // disk size unchanged && VolumeClient != nil
 			rootBlockDeviceSet, err := createBlockDeviceSet(imageID, strconv.Itoa(vmSpec.Disk))
 			if err != nil {
 				return servers.Server{}, err
@@ -1306,7 +1294,7 @@ func severCreateMyImageWindowOS(baseServerCreateOpt servers.CreateOpts, vmReqInf
 	baseServerCreateOpt.ImageRef = image.ID
 	baseServerCreateOpt.Metadata = map[string]string{
 		"imagekey": image.ID,
-		// os_type의 값 windows는 정해진 값, irs.Platform의 값이 바뀔 경우를 대비하여, static
+		// os_type "windows" is a fixed value; keep it static in case irs.Platform values change
 		"os_type":    "windows",
 		"admin_pass": vmReqInfo.VMUserPasswd,
 	}

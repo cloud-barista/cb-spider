@@ -79,7 +79,6 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 
 	var securityGroupIds []*string
 	for _, sgID := range vmReqInfo.SecurityGroupIIDs {
-		// cblogger.Infof("Security Group IID : [%s]", sgID)
 		securityGroupIds = append(securityGroupIds, ncloud.String(sgID.SystemId))
 	}
 
@@ -147,9 +146,6 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 		instanceReq = vserver.CreateServerInstancesRequest{
 			RegionCode: ncloud.String(vmHandler.RegionInfo.Region),
 			ServerName: ncloud.String(instanceName),
-			// MemberServerImageInstanceNo:	ncloud.String(myImageId),
-			// ServerImageProductCode: 		ncloud.String(publicImageId), // In case using New publicImageId(from New API). Use 'ServerImageNo' parameter!!
-			// ServerProductCode:      		ncloud.String(serverProductCode), // In case using New vmSpecId(from New API). Use 'ServerSpecCode' parameter!!
 			LoginKeyName: ncloud.String(keyPairId),
 			VpcNo:        ncloud.String(vpcId),
 			SubnetNo:     ncloud.String(subnetId), // Applied for Zone-based control!!
@@ -270,8 +266,6 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 			}
 		}
 	}
-	// cblogger.Info("# instanceReq")
-	// spew.Dump(instanceReq)
 
 	callLogStart := call.Start()
 	cblogger.Info("# Start to Create NCP VPC VM Instance!!")
@@ -323,15 +317,6 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 	// matters for storage operations: SuspendVM (and TerminateVM through it) waits itself, and
 	// AttachDisk / SnapshotVM wait at their entry before touching the root disk.
 	// Removing it cuts NCP StartVM from ~250s to ~90s and ~70 CSP calls per VM.
-	// curStat, statErr := vmHandler.waitForDiskAttach(newVMIID) // # Waiting while Root disk is fully attached!!"
-	// if statErr != nil {
-	// 	newErr := fmt.Errorf("Failed to wait while Root disk is attaching!! : [%v]", statErr)
-	// 	cblogger.Error(newErr.Error())
-	// 	LoggingError(callLogInfo, newErr)
-	// 	return irs.VMInfo{}, newErr
-	// }
-	// cblogger.Infof("==> Root disk [%s] status : [%s]", newVMIID.SystemId, curStat)
-	// cblogger.Info("The Root disk has been fully Attached to the VM!!")
 
 	// Attach the requested data disks (NCP cannot attach them at creation time)
 	if len(vmReqInfo.DataDiskIIDs) > 0 {
@@ -750,7 +735,6 @@ repairing
 */
 
 func convertVMStatusString(vmStatus string) (irs.VMStatus, error) {
-	// cblogger.Info("NCP VPC Cloud driver: called convertVMStatusString()!")
 
 	if strings.EqualFold(vmStatus, "") {
 		newErr := fmt.Errorf("Invalid VM Status")
@@ -789,7 +773,6 @@ func convertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 		cblogger.Errorf("No mapping information found matching with the vmStatus [%s].", string(vmStatus))
 		return irs.VMStatus("Failed. "), errors.New(vmStatus + "No mapping information found matching with the vmStatus.")
 	}
-	// cblogger.Infof("VM Status Conversion Completed : [%s] ==> [%s]", vmStatus, resultStatus)
 
 	return irs.VMStatus(resultStatus), nil
 }
@@ -829,7 +812,6 @@ func (vmHandler *NcpVpcVMHandler) GetVMStatus(vmIID irs.IID) (irs.VMStatus, erro
 	}
 
 	vmStatus, statusErr := convertVMStatusString(*result.ServerInstanceList[0].ServerInstanceStatusName)
-	// cblogger.Infof("VM Status of [%s] : [%s]", vmIID.SystemId, vmStatus)
 	return vmStatus, statusErr
 }
 
@@ -914,8 +896,6 @@ func (vmHandler *NcpVpcVMHandler) ListVM() ([]*irs.VMInfo, error) {
 
 func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInstance) (irs.VMInfo, error) {
 	cblogger.Info("NCP VPC Cloud driver: called mappingVMInfo()!")
-	// cblogger.Infof("# NcpInstance Info :")
-	// spew.Dump(NcpInstance)
 
 	var publicIp *string
 	var privateIp *string
@@ -1249,7 +1229,6 @@ func (vmHandler *NcpVpcVMHandler) createLinuxInitScript(imageIID irs.IID, keyPai
 	if userData != "" {
 		cmdString = userData
 	}
-	// cblogger.Info("cmdString : ", cmdString)
 
 	// Create Cloud-Init Script
 	// LnxTypeOs string = "LNX" // LNX (LINUX)
@@ -1320,7 +1299,6 @@ func (vmHandler *NcpVpcVMHandler) createWinInitScript(passWord string) (*string,
 
 	// Set cloud-init script
 	cmdString = strings.ReplaceAll(cmdString, "{{PASSWORD}}", passWord)
-	// cblogger.Info("cmdString : ", cmdString)
 
 	// Create Cloud-Init Script
 	// LnxTypeOs string = "LNX" // LNX (LINUX)

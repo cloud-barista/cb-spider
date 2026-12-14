@@ -19,9 +19,8 @@ type TencentVmSpecHandler struct {
 	Client *cvm.Client
 }
 
-// @TODO : Region : zone id(Region이 아닌 zone id로 조회해야 함.)
+// TODO: query by zone ID, not by region
 func (vmSpecHandler *TencentVmSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, error) {
-	//cblogger.Infof("ListVMSpec(ZoneId:[%s])", Region)
 
 	zoneId := vmSpecHandler.Region.Zone
 	//zoneId := Region
@@ -51,7 +50,6 @@ func (vmSpecHandler *TencentVmSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 		},
 	}
 	callLogStart := call.Start()
-	//DescribeInstanceTypes 로 바뀐것인가?
 	response, err := vmSpecHandler.Client.DescribeZoneInstanceConfigInfos(request)
 	// response, err := vmSpecHandler.Client.DescribeInstanceTypeConfigs(request)
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
@@ -64,8 +62,6 @@ func (vmSpecHandler *TencentVmSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 		return nil, err
 	}
 
-	//cblogger.Debug(response)
-	//cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
 	var vmSpecInfoList []*irs.VMSpecInfo
@@ -77,14 +73,12 @@ func (vmSpecHandler *TencentVmSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 	}
 
 	// for _, curSpec := range response.Response.InstanceTypeConfigSet {
-	// 	cblogger.Debugf("[%s] VM Spec Information Processing", *curSpec.InstanceType)
 
 	// 	vmSpecInfo := ExtractVMSpecInfo(curSpec)
 	// 	vmSpecInfoList = append(vmSpecInfoList, &vmSpecInfo)
 	// }
 
 	cblogger.Debug(vmSpecInfoList)
-	//cblogger.Debug(vmSpecInfoList)
 	return vmSpecInfoList, nil
 }
 
@@ -92,7 +86,6 @@ func (vmSpecHandler *TencentVmSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 // name = "S2.SMALL1"
 // name = "GN7.20XLARGE320"
 func (vmSpecHandler *TencentVmSpecHandler) GetVMSpec(name string) (irs.VMSpecInfo, error) {
-	//cblogger.Infof("Start GetVMSpec(ZoneId:[%s], Name:[%s])", Region, Name)
 	cblogger.Infof("Spec Name:[%s]", name)
 
 	zoneId := vmSpecHandler.Region.Zone
@@ -118,11 +111,11 @@ func (vmSpecHandler *TencentVmSpecHandler) GetVMSpec(name string) (irs.VMSpecInf
 	request := cvm.NewDescribeZoneInstanceConfigInfosRequest()
 	request.Filters = []*cvm.Filter{
 		&cvm.Filter{
-			Name:   common.StringPtr("zone"), //존으로 검색
+			Name:   common.StringPtr("zone"), // filter by zone
 			Values: common.StringPtrs([]string{zoneId}),
 		},
 		&cvm.Filter{
-			Name:   common.StringPtr("instance-type"), //인스턴스 타입으로 검색
+			Name:   common.StringPtr("instance-type"), // filter by instance type
 			Values: common.StringPtrs([]string{name}),
 		},
 	}
@@ -140,18 +133,9 @@ func (vmSpecHandler *TencentVmSpecHandler) GetVMSpec(name string) (irs.VMSpecInf
 		return irs.VMSpecInfo{}, err
 	}
 
-	//cblogger.Debug(response)
-	//cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
-	// if len(response.Response.InstanceTypeConfigSet) > 0 {
-	// 	vmSpecInfo := ExtractVMSpecInfo(response.Response.InstanceTypeConfigSet[0])
-	// 	cblogger.Debug(vmSpecInfo)
-	// 	return vmSpecInfo, nil
-	// } else {
-	// 	return irs.VMSpecInfo{}, errors.New("No information found")
-	// }
-	if len(response.Response.InstanceTypeQuotaSet) > 0 { // 요금제만 다른 같은 값이 오므로 0번째 선택해도 무방
+	if len(response.Response.InstanceTypeQuotaSet) > 0 { // entries differ only by charge plan, so the first one is fine
 		vmSpecInfo := extractVmSpec(response.Response.InstanceTypeQuotaSet[0])
 		cblogger.Debug(vmSpecInfo)
 		return vmSpecInfo, nil
@@ -161,7 +145,6 @@ func (vmSpecHandler *TencentVmSpecHandler) GetVMSpec(name string) (irs.VMSpecInf
 }
 
 func (vmSpecHandler *TencentVmSpecHandler) ListOrgVMSpec() (string, error) {
-	//cblogger.Infof("ListOrgVMSpec(ZoneId:[%s])", Region)
 
 	zoneId := vmSpecHandler.Region.Zone
 	//zoneId := Region
@@ -201,8 +184,6 @@ func (vmSpecHandler *TencentVmSpecHandler) ListOrgVMSpec() (string, error) {
 		return "", err
 	}
 
-	//cblogger.Debug(response)
-	// cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
 	jsonString, errJson := ConvertJsonString(response.Response.InstanceTypeConfigSet)
@@ -216,7 +197,6 @@ func (vmSpecHandler *TencentVmSpecHandler) ListOrgVMSpec() (string, error) {
 
 func (vmSpecHandler *TencentVmSpecHandler) GetOrgVMSpec(Name string) (string, error) {
 	cblogger.Infof("Spec Name:[%s]", Name)
-	//cblogger.Infof("Start GetOrgVMSpec(ZoneId:[%s], Name:[%s])", Region, Name)
 
 	zoneId := vmSpecHandler.Region.Zone
 	//zoneId := Region
@@ -244,7 +224,7 @@ func (vmSpecHandler *TencentVmSpecHandler) GetOrgVMSpec(Name string) (string, er
 			Values: common.StringPtrs([]string{zoneId}),
 		},
 		&cvm.Filter{
-			Name:   common.StringPtr("instance-type"), //인스턴스 타입으로 검색
+			Name:   common.StringPtr("instance-type"), // filter by instance type
 			Values: common.StringPtrs([]string{Name}),
 		},
 	}
@@ -260,8 +240,6 @@ func (vmSpecHandler *TencentVmSpecHandler) GetOrgVMSpec(Name string) (string, er
 		return "", err
 	}
 
-	//cblogger.Debug(response)
-	//cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
 	if len(response.Response.InstanceTypeConfigSet) > 0 {
@@ -283,31 +261,31 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 	vCpuInfo := irs.VCpuInfo{}
 	// gpuInfoList := []irs.GpuInfo{}
 
-	//기본 정보
+	// basic info
 	vmSpecInfo := irs.VMSpecInfo{
 		Name:   *instanceTypeInfo.InstanceType,
 		Region: *instanceTypeInfo.Zone,
 	}
 
-	//Memory 정보 처리
+	// memory
 	if !reflect.ValueOf(instanceTypeInfo.Memory).IsNil() {
 		vmSpecInfo.MemSizeMiB = irs.ConvertGiBToMiBInt64(*instanceTypeInfo.Memory)
 	}
 
-	//VCPU 정보 처리 - Count
+	// vCPU count
 	if !reflect.ValueOf(instanceTypeInfo.Cpu).IsNil() {
 		vCpuInfo.Count = strconv.FormatInt(*instanceTypeInfo.Cpu, 10)
 
-		// Clock 추출
+		// Extract the clock
 		//"Frequency": "-/3.1GHz", "Frequency": "2.5GHz/-", "Frequency": "2.5GHz/3.1GHz",
 
 		parts := strings.Split(*instanceTypeInfo.Frequency, "/")
 		var targetClock string
 
 		if parts[0] != "-" {
-			targetClock = parts[0] // 기본 주파수 우선
+			targetClock = parts[0] // prefer the base frequency
 		} else if len(parts) > 1 && parts[1] != "-" {
-			targetClock = parts[1] // 최대 터보 주파수 사용
+			targetClock = parts[1] // use the max turbo frequency
 		} else {
 			targetClock = "-1"
 		}
@@ -327,7 +305,7 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 
 	cblogger.Debug("instanceTypeInfo.Gpu ", *instanceTypeInfo.Gpu)
 	gpuInfoList := []irs.GpuInfo{}
-	//GPU 정보가 있는 인스터스는 GPU 처리
+	// GPU instances
 	val := reflect.ValueOf(*instanceTypeInfo.Gpu)
 	//val int64 :: int64 ::: 4
 	cblogger.Debug("instanceTypeInfo.Gpu val ", val.Kind(), " :: ", reflect.Int64, " ::: ", val.Int())
@@ -336,7 +314,7 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 		//vmSpecInfo.Gpu = []irs.GpuInfo{irs.GpuInfo{Count: strconv.FormatInt(*instanceTypeInfo.GPU, 10)}}
 		//GPUInfo
 
-		// 기본 값 설정
+		// defaults
 		gpuInfo := irs.GpuInfo{
 			Count:          "-1",
 			Model:          "NA",
@@ -361,38 +339,37 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 	return vmSpecInfo
 }
 
-// 인스턴스 스펙 정보를 추출함
+// Extract the instance spec info
 func ExtractVMSpecInfo(instanceTypeInfo *cvm.InstanceTypeConfig) irs.VMSpecInfo {
 	cblogger.Debugf("ExtractVMSpecInfo : SpecName:[%s]", *instanceTypeInfo.InstanceType)
-	//cblogger.Debug(instanceTypeInfo)
 
 	vCpuInfo := irs.VCpuInfo{}
 	// gpuInfoList := []irs.GpuInfo{}
 
-	//기본 정보
+	// basic info
 	vmSpecInfo := irs.VMSpecInfo{
 		Name:   *instanceTypeInfo.InstanceType,
 		Region: *instanceTypeInfo.Zone,
 	}
 
-	//Memory 정보 처리
+	// memory
 	if !reflect.ValueOf(instanceTypeInfo.Memory).IsNil() {
 		vmSpecInfo.MemSizeMiB = strconv.FormatInt(*instanceTypeInfo.Memory*1024, 10) // Memory is GiB; GiB->MiB (same as extractVmSpec's ConvertGiBToMiBInt64 above)
 	}
 
-	//VCPU 정보 처리 - Count
+	// vCPU count
 	if !reflect.ValueOf(instanceTypeInfo.CPU).IsNil() {
 		vCpuInfo.Count = strconv.FormatInt(*instanceTypeInfo.CPU, 10)
 	}
 	vmSpecInfo.VCpu = vCpuInfo
 
-	//GPU 정보가 있는 인스터스는 GPU 처리
+	// GPU instances
 	if !reflect.ValueOf(instanceTypeInfo.GPU).IsNil() {
 		vCpuInfo.Count = strconv.FormatInt(*instanceTypeInfo.GPU, 10)
 		vmSpecInfo.Gpu = []irs.GpuInfo{irs.GpuInfo{Count: strconv.FormatInt(*instanceTypeInfo.GPU, 10)}}
 	}
 
-	//KeyValue 목록 처리
+	// KeyValue list
 	keyValueList, errKeyValue := ConvertKeyValueList(instanceTypeInfo)
 	if errKeyValue != nil {
 

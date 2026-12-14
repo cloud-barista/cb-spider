@@ -82,12 +82,11 @@ func handleSecurity() {
 					cblogger.Error("SecurityGroup list 조회 실패 : ", err)
 				} else {
 					cblogger.Info("SecurityGroup list 조회 결과")
-					//cblogger.Info(result)
 					spew.Dump(result)
 
 					cblogger.Infof("=========== S/G list 수 : [%d] ================", len(result))
 					if result != nil {
-						securityId = result[0].IId.SystemId // 조회 및 삭제를 위해 생성된 ID로 변경
+						securityId = result[0].IId.SystemId // use the created ID for get/delete
 					}
 				}
 
@@ -114,7 +113,7 @@ func handleSecurity() {
 					IId:    irs.IID{NameId: securityName},
 					VpcIID: irs.IID{SystemId: vpcId},
 					// VpcIID: irs.IID{NameId: vpcNameId},
-					SecurityRules: &[]irs.SecurityRuleInfo{ //보안 정책 설정
+					SecurityRules: &[]irs.SecurityRuleInfo{ // set security rules
 						// {
 						// 	Direction:  "inbound",
 						// 	IPProtocol: "tcp",
@@ -168,7 +167,7 @@ func handleSecurity() {
 						// 	CIDR: 		"192.168.0.0/16",
 						// },
 
-						// // All traffic 허용 rule
+						// allow all traffic
 						{
 							Direction:  "inbound",
 							IPProtocol: "ALL",
@@ -252,7 +251,7 @@ func handleSecurity() {
 					// 	CIDR: 		"192.168.0.0/16",
 					// },
 
-					// // All traffic 허용 rule
+					// allow all traffic
 					{
 						Direction:  "inbound",
 						IPProtocol: "ALL",
@@ -333,7 +332,7 @@ func handleSecurity() {
 					// 	CIDR: 		"192.168.0.0/16",
 					// },
 
-					// // All traffic 허용 rule
+					// allow all traffic
 					{
 						Direction:  "inbound",
 						IPProtocol: "ALL",
@@ -400,14 +399,13 @@ func main() {
 	handleSecurity()
 }
 
-// handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-// (예) ImageHandler.go -> "Image"
+// handlerType : the part of the file name before "Handler" in resources/xxxHandler.go
+// (e.g.) ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(nhndrv.NhnCloudDriver)
 
 	config := readConfigFile()
-	// spew.Dump(config)
 
 	connectionInfo := idrv.ConnectionInfo{
 		CredentialInfo: idrv.CredentialInfo{
@@ -452,16 +450,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	return resourceHandler, nil
 }
 
-// Region : 사용할 리전명 (ex) ap-northeast-2
-// ImageID : VM 생성에 사용할 AMI ID (ex) ami-047f7b46bd6dd5d84
-// BaseName : 다중 VM 생성 시 사용할 Prefix이름 ("BaseName" + "_" + "숫자" 형식으로 VM을 생성 함.) (ex) mcloud-barista
-// VmID : 라이프 사이트클을 테스트할 EC2 인스턴스ID
-// InstanceType : VM 생성시 사용할 인스턴스 타입 (ex) t2.micro
-// KeyName : VM 생성시 사용할 키페어 이름 (ex) mcloud-barista-keypair
-// MinCount :
-// MaxCount :
-// SubnetId : VM이 생성될 VPC의 SubnetId (ex) subnet-cf9ccf83
-// SecurityGroupID : 생성할 VM에 적용할 보안그룹 ID (ex) sg-0df1c209ea1915e4b
 type Config struct {
 	NhnCloud struct {
 		IdentityEndpoint string `yaml:"identity_endpoint"`

@@ -83,7 +83,7 @@ func getPublicVPCInfo(networkClient *nhnsdk.ServiceClient, typeName string) (str
 		return "", newErr
 	}
 
-	// external VPC 필터링
+	// filter external VPCs
 	var extVpcList []NetworkWithExt
 	err = vpcs.ExtractVPCsInto(allPages, &extVpcList)
 	if err != nil {

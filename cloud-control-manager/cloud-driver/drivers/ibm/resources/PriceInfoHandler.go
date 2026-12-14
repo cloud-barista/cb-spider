@@ -153,14 +153,14 @@ func getIbmGlobalCatalog(parameters map[string]string, endpoint string) ([]byte,
 		resp, err := client.Do(req)
 		if err != nil {
 			lastErr = err
-			// DNS timeout이나 일시적인 네트워크 오류인 경우 재시도
+			// Retry on a DNS timeout or a transient network error
 			if strings.Contains(err.Error(), "i/o timeout") ||
 				strings.Contains(err.Error(), "dial tcp") ||
 				strings.Contains(err.Error(), "lookup") {
 				cblogger.Warnf("Network/DNS error on attempt %d: %v", attempt+1, err)
 				continue
 			}
-			// 다른 종류의 오류는 재시도하지 않음
+			// Do not retry other kinds of errors
 			return nil, err
 		}
 
@@ -168,10 +168,10 @@ func getIbmGlobalCatalog(parameters map[string]string, endpoint string) ([]byte,
 			_ = resp.Body.Close()
 		}()
 
-		// HTTP 상태 코드 확인 추가
+		// Also check the HTTP status code
 		if resp.StatusCode != http.StatusOK {
 			lastErr = fmt.Errorf("HTTP %d: %s", resp.StatusCode, resp.Status)
-			// 5xx 서버 오류는 재시도, 4xx 클라이언트 오류는 재시도하지 않음
+			// Retry on 5xx server errors, not on 4xx client errors
 			if resp.StatusCode >= 500 && resp.StatusCode < 600 {
 				cblogger.Warnf("Server error %d on attempt %d, retrying", resp.StatusCode, attempt+1)
 				continue
@@ -191,7 +191,7 @@ func getIbmGlobalCatalog(parameters map[string]string, endpoint string) ([]byte,
 		return responseBody, nil
 	}
 
-	// 모든 재시도 실패
+	// All retries failed
 	return nil, fmt.Errorf("failed after %d attempts, last error: %v", maxRetries, lastErr)
 }
 

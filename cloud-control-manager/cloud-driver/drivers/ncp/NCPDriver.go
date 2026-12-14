@@ -89,7 +89,6 @@ func (NcpVpcDriver) GetDriverCapability() idrv.DriverCapabilityInfo {
 
 func getVmClient(connectionInfo idrv.ConnectionInfo) (*vserver.APIClient, error) {
 
-	// NOTE 주의!!
 	apiKeys := ncloud.APIKey{
 		AccessKey: connectionInfo.CredentialInfo.ClientId,
 		SecretKey: connectionInfo.CredentialInfo.ClientSecret,
@@ -201,10 +200,6 @@ func (driver *NcpVpcDriver) ValidateCredential(credentialInfo idrv.CredentialInf
 }
 
 func (driver *NcpVpcDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (icon.CloudConnection, error) {
-	// 1. get info of credential and region for Test A Cloud from connectionInfo.
-	// 2. create a client object(or service  object) of Test A Cloud with credential info.
-	// 3. create CloudConnection Instance of "connect/TDA_CloudConnection".
-	// 4. return CloudConnection Interface of TDA_CloudConnection.
 
 	// Initialize Logger
 	ncprs.InitLog()

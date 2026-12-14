@@ -55,7 +55,7 @@ func (imageHandler *AzureImageHandler) setterVMImage(vmiCleintGetRes *armcompute
 
 func (imageHandler *AzureImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo) (irs.ImageInfo, error) {
 
-	// @TODO: PublicIP 생성 요청 파라미터 정의 필요
+	// @TODO: define the Image creation request parameters
 	type ImageReqInfo struct {
 		OSType string
 		DiskId string
@@ -107,7 +107,6 @@ func (imageHandler *AzureImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo
 		return irs.ImageInfo{}, err
 	}
 
-	// 생성된 Image 정보 리턴
 	imageInfo, err := imageHandler.GetImage(imageReqInfo.IId)
 	if err != nil {
 		return irs.ImageInfo{}, err
@@ -464,7 +463,7 @@ func (imageHandler *AzureImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo
 	start := call.Start()
 	imageArr := strings.Split(imageIID.NameId, ":")
 
-	// 이미지 URN 형식 검사
+	// validate image URN format
 	if len(imageArr) != 4 {
 		createErr := errors.New(fmt.Sprintf("Failed to Get Image. err = %s", "invalid format for image ID, imageId="+imageIID.NameId))
 		cblogger.Error(createErr)
@@ -472,7 +471,7 @@ func (imageHandler *AzureImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo
 		return irs.ImageInfo{}, createErr
 	}
 
-	// 해당 이미지 publisher, offer, skus 기준 version 목록 조회 (latest 기준 조회 기능 미활용)
+	// list versions for the image publisher, offer, skus (lookup by latest is not used)
 	/*
 		imageVersion := imageArr[3]
 		if strings.EqualFold(imageVersion, "latest") {
@@ -503,7 +502,7 @@ func (imageHandler *AzureImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo
 		}
 	*/
 
-	// 1개의 버전 정보를 기준으로 이미지 정보 조회
+	// get image info for a single version
 
 	resp, err := imageHandler.VMImageClient.Get(imageHandler.Ctx, imageHandler.Region.Region, imageArr[0], imageArr[1], imageArr[2], imageArr[3], nil)
 	if err != nil {

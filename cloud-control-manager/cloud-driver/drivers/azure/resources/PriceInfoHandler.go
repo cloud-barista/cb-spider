@@ -291,7 +291,7 @@ func (priceInfoHandler *AzurePriceInfoHandler) GetPriceInfo(productFamily string
 
 		var productInfo irs.ProductInfo
 
-		// Simple 모드일 때는 VMSpecName만 설정
+		// simple mode: set VMSpecName only
 		if simpleVMSpecInfo {
 			productInfo = irs.ProductInfo{
 				ProductId:      value[0].SkuID,
@@ -300,7 +300,7 @@ func (priceInfoHandler *AzurePriceInfoHandler) GetPriceInfo(productFamily string
 				CSPProductInfo: value[0],
 			}
 		} else {
-			// Non-simple 모드일 때는 VMSpecInfo를 기본값으로 초기화 (SKU capability에서 설정됨)
+			// non-simple mode: initialize VMSpecInfo with defaults (filled from SKU capabilities)
 			productInfo = irs.ProductInfo{
 				ProductId: value[0].SkuID,
 				VMSpecInfo: &irs.VMSpecInfo{
@@ -318,7 +318,7 @@ func (priceInfoHandler *AzurePriceInfoHandler) GetPriceInfo(productFamily string
 		foundMatchingSku := false
 		if strings.ToLower(productFamily) == "compute" {
 			if simpleVMSpecInfo {
-				// Simple mode에서는 SKU 처리를 건너뛰고 Name만 유지
+				// simple mode: skip SKU processing and keep Name only
 				foundMatchingSku = true
 			} else {
 				gpuInfo := parseGpuInfo(value[0].ArmSkuName)

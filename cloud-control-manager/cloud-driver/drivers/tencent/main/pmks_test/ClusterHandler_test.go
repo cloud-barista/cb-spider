@@ -76,7 +76,7 @@ func TestCreateClusterOnly(t *testing.T) {
 		Network: irs.NetworkInfo{
 			VpcIID:            irs.IID{NameId: "", SystemId: "vpc-q1c6fr9e"},
 			SubnetIIDs:        []irs.IID{{NameId: "", SystemId: "subnet-rl79gxhv"}},
-			SecurityGroupIIDs: []irs.IID{{NameId: "", SystemId: "sg-c00t00ih"}}, // 설정 안됨 => Description으로 설정해놓고, 조회해서 사용!
+			SecurityGroupIIDs: []irs.IID{{NameId: "", SystemId: "sg-c00t00ih"}}, // not settable: set it in the Description and read it back
 		},
 	}
 
@@ -107,7 +107,7 @@ func TestCreateClusterOnly_2(t *testing.T) {
 		Network: irs.NetworkInfo{
 			VpcIID:            irs.IID{NameId: "", SystemId: "vpc-am6zxh28"},
 			SubnetIIDs:        []irs.IID{{NameId: "", SystemId: "subnet-hxz3js5x"}},
-			SecurityGroupIIDs: []irs.IID{{NameId: "", SystemId: "sg-c00t00ih"}}, // 설정 안됨 => Description으로 설정해놓고, 조회해서 사용!
+			SecurityGroupIIDs: []irs.IID{{NameId: "", SystemId: "sg-c00t00ih"}}, // not settable: set it in the Description and read it back
 		},
 	}
 
@@ -169,7 +169,7 @@ func TestGetCluster(t *testing.T) {
 	}
 }
 
-// 맨 마지막 테스트로 이동
+// move to the last test
 // func TestDeleteCluster(t *testing.T) {
 // }
 
@@ -182,11 +182,11 @@ func TestAddNodeGroup(t *testing.T) {
 	new_node_group := &irs.NodeGroupInfo{
 		IId: irs.IID{NameId: "nodepoolx101", SystemId: ""},
 		// image id can not be set, when creating nodepool
-		// ImageIID:        irs.IID{NameId: "", SystemId: "img-pi0ii46r"}, // 이미지 id 선택 추가, img-pi0ii46r:ubuntu18.04
+		// ImageIID:        irs.IID{NameId: "", SystemId: "img-pi0ii46r"}, // image ID to use, img-pi0ii46r: ubuntu18.04
 		VMSpecName:      "S3.MEDIUM2",
 		RootDiskType:    "CLOUD_PREMIUM",
 		RootDiskSize:    "50",
-		KeyPairIID:      irs.IID{NameId: "", SystemId: "skey-4l982cjb"}, // KeyPair ID 설정
+		KeyPairIID:      irs.IID{NameId: "", SystemId: "skey-4l982cjb"}, // KeyPair ID
 		OnAutoScaling:   true,
 		DesiredNodeSize: 2,
 		MinNodeSize:     2,
@@ -217,7 +217,7 @@ func TestAddNodeGroup2(t *testing.T) {
 		VMSpecName:      "S3.MEDIUM2",
 		RootDiskType:    "CLOUD_BSSD",
 		RootDiskSize:    "50",
-		KeyPairIID:      irs.IID{NameId: "", SystemId: "skey-4l982cjb"}, // KeyPair ID 설정
+		KeyPairIID:      irs.IID{NameId: "", SystemId: "skey-4l982cjb"}, // KeyPair ID
 		OnAutoScaling:   true,
 		DesiredNodeSize: 2,
 		MinNodeSize:     2,
@@ -254,7 +254,7 @@ func TestAddNodeGroup3(t *testing.T) {
 		VMSpecName:      "S3.MEDIUM8",
 		RootDiskType:    "CLOUD_BSSD",
 		RootDiskSize:    "50",
-		KeyPairIID:      irs.IID{NameId: "", SystemId: "skey-4l982cjb"}, // KeyPair ID 설정
+		KeyPairIID:      irs.IID{NameId: "", SystemId: "skey-4l982cjb"}, // KeyPair ID
 		OnAutoScaling:   true,
 		DesiredNodeSize: 2,
 		MinNodeSize:     1,
@@ -305,8 +305,8 @@ func TestSetNodeGroupAutoScaling(t *testing.T) {
 			}
 			println(res)
 
-			// 오토스케일링 모드 변경 후 바로 또 변경하려고 하면 요청 거부가 발생 할 수 있음.
-			// 그래서 5초간 대기 후에 다시 요청한다.
+			// Changing the autoscaling mode again right after a change can be rejected,
+			// so wait 5 seconds before the next request.
 			time.Sleep(5 * time.Second)
 
 			res, err = clusterHandler.SetNodeGroupAutoScaling(cluster.IId, node_group_info.IId, true)

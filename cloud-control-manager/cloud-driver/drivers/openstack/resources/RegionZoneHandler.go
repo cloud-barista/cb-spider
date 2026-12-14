@@ -225,7 +225,7 @@ func (regionZoneHandler *OpenStackRegionZoneHandler) ListOrgRegion() (string, er
 }
 
 // ListOrgZone
-// Region, Availability Zone 개념이 OpenStack은 다르게 작용함. 현재 구성은 config에 설정된 Region에서 사용가능한 zone 목록을 출력함.
+// Region and Availability Zone work differently in OpenStack. Currently lists the zones available in the Region set in config.
 func (regionZoneHandler *OpenStackRegionZoneHandler) ListOrgZone() (string, error) {
 	hiscallInfo := GetCallLogScheme(regionZoneHandler.IdentityClient.IdentityEndpoint, call.REGIONZONE, "RegionZone", "ListOrgRegion()")
 	start := call.Start()

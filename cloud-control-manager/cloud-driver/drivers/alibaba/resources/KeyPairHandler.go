@@ -30,13 +30,12 @@ type AlibabaKeyPairHandler struct {
 func (keyPairHandler *AlibabaKeyPairHandler) ListKey() ([]*irs.KeyPairInfo, error) {
 	cblogger.Debug("Start ListKey()")
 	var keyPairList []*irs.KeyPairInfo
-	//cblogger.Debug(keyPairHandler)
 	cblogger.Debug(keyPairHandler)
 
 	request := ecs.CreateDescribeKeyPairsRequest()
 	request.Scheme = "https"
 	request.PageNumber = requests.NewInteger(1)
-	request.PageSize = requests.NewInteger(50) // 키 페어는 최대 50개까지 지정 가능
+	request.PageSize = requests.NewInteger(50) // up to 50 key pairs
 
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -69,13 +68,10 @@ func (keyPairHandler *AlibabaKeyPairHandler) ListKey() ([]*irs.KeyPairInfo, erro
 		callogger.Info(call.String(callLogInfo))
 		cblogger.Debug(result)
 
-		//cblogger.Debugf("Key Pairs:")
 		for _, pair := range result.KeyPairs.KeyPair {
 			keyPairInfo, errKeyPair := ExtractKeyPairDescribeInfo(&pair)
 
 			if errKeyPair != nil {
-				// 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-				//cblogger.Infof("[%s] KeyPair는 Local에서 관리하는 대상이 아니기 때문에 Skip합니다.", *&pair.KeyPairName)
 				cblogger.Error(errKeyPair.Error())
 			} else {
 				keyPairList = append(keyPairList, &keyPairInfo)
@@ -91,11 +87,9 @@ func (keyPairHandler *AlibabaKeyPairHandler) ListKey() ([]*irs.KeyPairInfo, erro
 		request.PageNumber = requests.NewInteger(curPage)
 	}
 	cblogger.Debug(keyPairList)
-	//cblogger.Debug(keyPairList)
 	return keyPairList, nil
 }
 
-// 2021-10-27 이슈#480에 의해 Local Key 로직 제거
 func (keyPairHandler *AlibabaKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPairReqInfo) (irs.KeyPairInfo, error) {
 	cblogger.Info("Start CreateKey() : ", keyPairReqInfo)
 
@@ -146,38 +140,16 @@ func (keyPairHandler *AlibabaKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPai
 	cblogger.Infof("Created key pair %q %s\n%s\n", result.KeyPairName, result.KeyPairFingerPrint, result.PrivateKeyBody)
 	cblogger.Debug(result)
 
-	/* 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-	cblogger.Info("공개키 생성")
-	publicKey, errPub := keypair.MakePublicKeyFromPrivateKey(result.PrivateKeyBody)
-	if errPub != nil {
-		cblogger.Error(errPub)
-		return irs.KeyPairInfo{}, err
-	}
 
-	cblogger.Infof("Public Key")
-	cblogger.Debug(publicKey)
-	*/
-	// keyPairInfo := irs.KeyPairInfo{
-	// 	IId:         irs.IID{NameId: result.KeyPairName, SystemId: result.KeyPairName},
-	// 	Fingerprint: result.KeyPairFingerPrint,
-	// 	PrivateKey:  result.PrivateKeyBody,
-	// 	//PublicKey:   publicKey,
-	// 	KeyValueList: []irs.KeyValue{
-	// 		{Key: "KeyMaterial", Value: result.PrivateKeyBody},
-	// 	},
-	// }
-
-	// keyPairInfo 를 직접  set에서 GetKey로 변경
+	// GetKey is used instead of setting keyPairInfo directly
 	keyPairInfo, err := keyPairHandler.GetKey(irs.IID{NameId: keyPairReqInfo.IId.NameId, SystemId: result.KeyPairName})
 	keyPairInfo.PrivateKey = result.PrivateKeyBody // need to set PrivateKey here, because GetKey() does not return PrivateKey
 
 	return keyPairInfo, nil
 }
 
-// 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-// 혼선을 피하기 위해 keyPairID 대신 keyPairName으로 변경 함.
+// keyPairName is used instead of keyPairID to avoid confusion
 func (keyPairHandler *AlibabaKeyPairHandler) GetKey(keyIID irs.IID) (irs.KeyPairInfo, error) {
-	//keyPairID := keyPairName
 	cblogger.Infof("GetKey(keyPairName) : [%s]", keyIID.SystemId)
 
 
@@ -225,8 +197,7 @@ func (keyPairHandler *AlibabaKeyPairHandler) GetKey(keyIID irs.IID) (irs.KeyPair
 	return keyPairInfo, nil
 }
 
-// 2021-10-27 이슈#480에 의해 Local Key 로직 제거
-// KeyPair 정보를 추출함
+// Extract the KeyPair info
 func ExtractKeyPairDescribeInfo(keyPair *ecs.KeyPair) (irs.KeyPairInfo, error) {
 
 	keyPairInfo := irs.KeyPairInfo{
@@ -244,23 +215,16 @@ func ExtractKeyPairDescribeInfo(keyPair *ecs.KeyPair) (irs.KeyPairInfo, error) {
 	}
 	keyPairInfo.TagList = tagList
 
-	// keyValueList := []irs.KeyValue{
-	// 	//{Key: "ResourceGroupId", Value: keyPair.ResourceGroupId},
-	// 	{Key: "CreationTime", Value: keyPair.CreationTime},
-	// }
-	// keyPairInfo.KeyValueList = keyValueList
-	// 2025-03-13 keyvalueList를 StructToKeyValueList로 set
 	keyPairInfo.KeyValueList = irs.StructToKeyValueList(keyPair)
 
 	return keyPairInfo, nil
 }
 
-// 2021-10-27 이슈#480에 의해 Local Key 로직 제거
 func (keyPairHandler *AlibabaKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, error) {
 	cblogger.Infof("DeleteKey(KeyPairName) : [%s]", keyIID.SystemId)
 	// Delete the key pair by name
 
-	//없는 키도 무조건 성공하기 때문에 미리 조회함.
+	// Look it up first because deleting a non-existent key also succeeds
 	_, errKey := keyPairHandler.GetKey(keyIID)
 	if errKey != nil {
 		cblogger.Errorf("[%s] KeyPair Delete fail", keyIID.SystemId)
@@ -305,20 +269,14 @@ func (keyPairHandler *AlibabaKeyPairHandler) DeleteKey(keyIID irs.IID) (bool, er
 	return true, nil
 }
 
-// =================================
-// 공개 키 변환 및 키 정보 로컬 보관 로직 추가
-// =================================
 func (keyPairHandler *AlibabaKeyPairHandler) CheckKeyPairFolder(keyPairPath string) error {
-	//키페어 생성 시 폴더가 존재하지 않으면 생성 함.
+	// Create the folder if it does not exist
 	_, errChkDir := os.Stat(keyPairPath)
 	if os.IsNotExist(errChkDir) {
 		cblogger.Errorf("[%s] The path does not exist, so we are creating it.", keyPairPath)
 
-		//errDir := os.MkdirAll(keyPairPath, 0755)
 		errDir := os.MkdirAll(keyPairPath, 0700)
-		//errDir := os.MkdirAll(keyPairPath, os.ModePerm) // os.ModePerm : 0777	//os.ModeDir
 		if errDir != nil {
-			//log.Fatal(err)
 			cblogger.Errorf("[%s] Path creation failed.", keyPairPath)
 			cblogger.Error(errDir)
 			return errDir
@@ -329,13 +287,12 @@ func (keyPairHandler *AlibabaKeyPairHandler) CheckKeyPairFolder(keyPairPath stri
 
 func (keyPairHandler *AlibabaKeyPairHandler) ListIID() ([]*irs.IID, error) {
 	var iidList []*irs.IID
-	//cblogger.Debug(keyPairHandler)
 	cblogger.Debug(keyPairHandler)
 
 	request := ecs.CreateDescribeKeyPairsRequest()
 	request.Scheme = "https"
 	request.PageNumber = requests.NewInteger(1)
-	request.PageSize = requests.NewInteger(50) // 키 페어는 최대 50개까지 지정 가능
+	request.PageSize = requests.NewInteger(50) // up to 50 key pairs
 
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -368,7 +325,6 @@ func (keyPairHandler *AlibabaKeyPairHandler) ListIID() ([]*irs.IID, error) {
 		callogger.Info(call.String(callLogInfo))
 		cblogger.Debug(result)
 
-		//cblogger.Debugf("Key Pairs:")
 		for _, pair := range result.KeyPairs.KeyPair {
 			iid := irs.IID{SystemId: pair.KeyPairName}
 			iidList = append(iidList, &iid)

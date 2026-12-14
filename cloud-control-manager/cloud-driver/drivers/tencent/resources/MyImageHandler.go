@@ -18,7 +18,7 @@ import (
 //https://intl.cloud.tencent.com/document/product/213/33276
 //https://console.intl.cloud.tencent.com/api/explorer?Product=cvm&Version=2017-03-12&Action=DescribeImages&SignVersion=
 
-// 비슷한 function 으로 ecm에 있는 서비스
+// ECM has a similar CreateImage API
 //https://console.intl.cloud.tencent.com/api/explorer?Product=ecm&Version=2019-07-19&Action=CreateImage&SignVersion=
 
 const (
@@ -88,7 +88,7 @@ func (myImageHandler *TencentMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIm
 	request.ImageName = common.StringPtr(snapshotReqInfo.IId.NameId)
 	request.InstanceId = common.StringPtr(snapshotReqInfo.SourceVM.SystemId)
 
-	// Tag 추가 ResourceType : instance(for CVM), host(for CDH), image(for image), keypair(for key)
+	// Tag ResourceType: instance (CVM), host (CDH), image (image), keypair (key)
 
 	var tags []*cvm.Tag
 	for _, inputTag := range snapshotReqInfo.TagList {
@@ -135,10 +135,10 @@ func (myImageHandler *TencentMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIm
 
 /*
 *
-TODO : CommonHandlerm에 DescribeImages, DescribeImageById, DescribeImageStatus 추가할 것.
+TODO: add DescribeImages, DescribeImageById and DescribeImageStatus to CommonHandler.
 */
 
-// deprecated : web 위에서 호출할 때 spider에 저장된 MyImage IID 가지고 getMyImage()를 순환하여 호출하고 있음
+// Deprecated: the web tool calls getMyImage() in a loop with the MyImage IIDs stored in Spider
 func (myImageHandler *TencentMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, error) {
 	hiscallInfo := GetCallLogScheme(myImageHandler.Region, call.MYIMAGE, "MyImage", "ListMyImage()")
 	start := call.Start()
@@ -198,7 +198,7 @@ func (myImageHandler *TencentMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 	hiscallInfo := GetCallLogScheme(myImageHandler.Region, call.MYIMAGE, myImageIID.NameId, "DeleteMyImage()")
 	start := call.Start()
 
-	// Image 상태 조회
+	// Get image status
 	imageTypes := []string{"PRIVATE_IMAGE"}
 	resultImg, err := DescribeImagesByID(myImageHandler.Client, myImageIID, imageTypes)
 	if err != nil {
@@ -211,7 +211,7 @@ func (myImageHandler *TencentMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 		return false, errors.New("CREATING or USING, the image cannot be deleted.")
 	}
 
-	// Snapshot 상태 조회
+	// Get snapshot status
 	snapshotIds := GetSnapshotIdsFromImage(resultImg)
 	for _, snapshotId := range snapshotIds {
 		snapshotStatus, err := DescribeSnapshotStatus(myImageHandler.CbsClient, irs.IID{SystemId: snapshotId})
@@ -224,7 +224,7 @@ func (myImageHandler *TencentMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 		}
 	}
 
-	// Image 삭제 처리
+	// Delete the image
 	request := cvm.NewDeleteImagesRequest()
 
 	request.ImageIds = common.StringPtrs([]string{myImageIID.SystemId})
@@ -244,14 +244,14 @@ func (myImageHandler *TencentMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 	requestId := response.Response.RequestId
 	cblogger.Info("requestId : %s", requestId)
 
-	// Image 삭제 대기
+	// Wait for the image deletion
 	_, err = WaitForDelete(myImageHandler.Client, myImageIID)
 	if err != nil {
 		cblogger.Error(err)
 		return false, err
 	}
 
-	// Snapshot 삭제 처리
+	// Delete the snapshot
 	_, snapshotErr := myImageHandler.DeleteSnapshotById(snapshotIds)
 	if snapshotErr != nil {
 		cblogger.Error(snapshotErr)
@@ -276,7 +276,7 @@ func convertImageSetToMyImageInfo(tencentImage *cvm.Image) (irs.MyImageInfo, err
 		for _, tag := range tencentImage.Tags {
 			//
 			if IMAGE_TAG_SOURCE_VM == *tag.Key {
-				returnMyImageInfo.SourceVM = irs.IID{SystemId: *tencentImage.Tags[0].Value} // MyImage의 경우 Vm의 정보가 myimage의 태그로 들어간다
+				returnMyImageInfo.SourceVM = irs.IID{SystemId: *tencentImage.Tags[0].Value} // for a MyImage, the source VM is stored in the image tag
 			} else {
 				tagList = append(tagList, irs.KeyValue{
 					Key:   *tag.Key,
@@ -287,7 +287,6 @@ func convertImageSetToMyImageInfo(tencentImage *cvm.Image) (irs.MyImageInfo, err
 		returnMyImageInfo.TagList = tagList
 	}
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	returnMyImageInfo.KeyValueList = irs.StructToKeyValueList(tencentImage)
 	return returnMyImageInfo, nil
 }
@@ -305,7 +304,7 @@ func convertTenStatusToImageStatus(status string) irs.MyImageStatus {
 	return returnStatus
 }
 
-// Image에 대한 snap 삭제
+// Delete the snapshots of the image
 func (myImageHandler *TencentMyImageHandler) DeleteSnapshotById(snapshotIds []string) (bool, error) {
 	request := cbs.NewDeleteSnapshotsRequest()
 	request.SnapshotIds = common.StringPtrs(snapshotIds)
@@ -330,8 +329,8 @@ func (myImageHandler *TencentMyImageHandler) DeleteSnapshotById(snapshotIds []st
 }
 
 /*
-myimage가 존재하는지 check
-동일이름이 없으면 false, 있으면 true
+myImageExist checks whether a MyImage with the given name exists.
+Returns false if no MyImage has the name, true otherwise.
 */
 func (myImageHandler *TencentMyImageHandler) myImageExist(chkName string) (bool, error) {
 	cblogger.Debugf("chkName : %s", chkName)
@@ -360,8 +359,8 @@ func (myImageHandler *TencentMyImageHandler) myImageExist(chkName string) (bool,
 }
 
 // https://console.tencentcloud.com/api/explorer?Product=cvm&Version=2017-03-12&Action=DescribeImages
-// Window OS 여부
-// imageType : MyImage는 PRIVATE,    PRIVATE_IMAGE, PUBLIC_IMAGE, SHARED_IMAGE
+// CheckWindowsImage reports whether the image is a Windows OS image
+// imageType: PRIVATE_IMAGE, PUBLIC_IMAGE or SHARED_IMAGE (a MyImage is PRIVATE_IMAGE)
 func (myImageHandler *TencentMyImageHandler) CheckWindowsImage(myImageIID irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(myImageHandler.Region, call.MYIMAGE, myImageIID.NameId, "CheckWindowsImage()")
 	start := call.Start()

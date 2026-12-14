@@ -6,6 +6,6 @@ echo "curl -v $OS_LB_API?command=createTag&loadbalancerid=41268&tag=123.0.0.0"
 
 curl -v -H "X-Auth-Token: $OS_TOKEN" $OS_LB_API?command=createTag&loadbalancerid=41268&tag=123.0.0.0&response=json
 
-# 뒤에 &response=json 않붙여도됨.
+# &response=json is optional.
 
 echo -e "\n"

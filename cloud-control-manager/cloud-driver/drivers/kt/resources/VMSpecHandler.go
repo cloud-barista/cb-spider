@@ -53,9 +53,6 @@ func (vmSpecHandler *KTVpcVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, error)
 		return nil, newErr
 	}
 
-	// cblogger.Infof("\n # specList : ")
-	// spew.Dump(specList)
-
 	var vmSpecInfoList []*irs.VMSpecInfo
 	for _, flavor := range flavorList {
 		vmSpecInfo := vmSpecHandler.mappingVMSpecInfo(&flavor)
@@ -172,8 +169,6 @@ func (vmSpecHandler *KTVpcVMSpecHandler) getVMSpecIdWithName(specName string) (s
 
 func (vmSpecHandler *KTVpcVMSpecHandler) mappingVMSpecInfo(flavor *flavors.Flavor) *irs.VMSpecInfo {
 	cblogger.Info("KT Cloud VPC Driver: called mappingVMSpecInfo()!")
-	// cblogger.Info("\n\n### flavor : ")
-	// spew.Dump(flavor)
 
 	vmSpecInfo := irs.VMSpecInfo{
 		Region:     vmSpecHandler.RegionInfo.Zone,
@@ -191,14 +186,6 @@ func (vmSpecHandler *KTVpcVMSpecHandler) mappingVMSpecInfo(flavor *flavors.Flavo
 		vmSpecInfo.Gpu = []irs.GpuInfo{gpu}
 		vmSpecInfo.Accelerator = []irs.AcceleratorInfo{ktAcceleratorFromGpu(gpu)}
 	}
-
-	// if strings.EqualFold(strconv.Itoa(vmSpec.Disk), "0") {
-	// 	keyValue := irs.KeyValue {
-	// 		Key:   "Notice",
-	// 		Value: "Specify 'RootDiskType' and 'RootDiskSize' when VM Creation to Boot from the Attached Volume!!",
-	// 	}
-	// 	vmSpecInfo.KeyValueList = append(vmSpecInfo.KeyValueList, keyValue)
-	// }
 
 	return &vmSpecInfo
 }

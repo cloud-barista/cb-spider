@@ -191,7 +191,7 @@ func (driver *AzureDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (ico
 	// Initialize Logger
 	azrs.InitLog()
 
-	// Credentail에 등록된 ResourceGroup 존재 여부 체크 및 생성
+	// check that the ResourceGroup registered in the credential exists, create it if not
 	exist, err := hasResourceGroup(connectionInfo)
 	if err != nil {
 		return nil, err

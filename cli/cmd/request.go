@@ -109,8 +109,6 @@ func executeRequest(path, method string, operation map[string]interface{}, cmd *
 		return fmt.Errorf("error formatting JSON response: %v", err)
 	}
 
-	//fmt.Printf("Response Status: %s\n", resp.Status)
-	//fmt.Println("Response Body:")
 	fmt.Println(string(colorizedJSON))
 
 	return nil

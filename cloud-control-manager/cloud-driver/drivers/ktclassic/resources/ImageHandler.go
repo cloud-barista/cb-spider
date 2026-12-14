@@ -39,8 +39,6 @@ func init() {
 // <Note> 'Image' in KT Cloud API manual means an image created for Volume or Snapshot of VM stopped state.
 func (imageHandler *KtCloudImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo, error) {
 	cblogger.Info("KT Classic driver: called GetImage()!!")
-	// cblogger.Infof("KT Cloud image ID(Templateid) : [%s]", imageIID.SystemId)
-	// cblogger.Info("imageHandler.RegionInfo.Zone : ", zoneId)
 
 	if strings.EqualFold(imageIID.SystemId, "") {
 		newErr := fmt.Errorf("Invalid Image SystemId!!")
@@ -72,7 +70,6 @@ func (imageHandler *KtCloudImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		cblogger.Error("Failed to Get List of Available Product Types: %s", err)
 		return []*irs.ImageInfo{}, err
 	}
-	// spew.Dump(result)
 
 	if len(result.Listavailableproducttypesresponse.ProductTypes) < 1 {
 		return []*irs.ImageInfo{}, errors.New("Failed to Find Product Types!!")
@@ -97,15 +94,10 @@ func (imageHandler *KtCloudImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	for _, imageInfo := range vmImageInfoMap {
 		vmImageInfoList = append(vmImageInfoList, imageInfo)
 	}
-	// cblogger.Info("# Supported Image Product Count : ", len(vmImageInfoList))
 	return vmImageInfoList, nil
 }
 
 func mappingImageInfo(productType *ktsdk.ProductTypes) irs.ImageInfo {
-	// cblogger.Info("KT Classic Driver: called mappingImageInfo()!")
-	// cblogger.Info("\n\n### productType : ")
-	// spew.Dump(productType)
-	// cblogger.Info("\n")
 
 	var osPlatform irs.OSPlatform
 	if productType.TemplateDesc != "" {

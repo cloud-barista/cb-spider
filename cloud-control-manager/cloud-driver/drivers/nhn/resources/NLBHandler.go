@@ -218,7 +218,7 @@ func (nlbHandler *NhnCloudNLBHandler) createLoadBalancer(nlbReqInfo irs.NLBInfo)
 		Name:         nlbReqInfo.IId.NameId,
 		AdminStateUp: &defaultAdminStateUp,
 		VipSubnetID:  subnetID,
-		// VipAddress:   networkID,  // ❌ 제거
+		// VipAddress:   networkID,  // removed
 	}
 
 	newLB, err := loadbalancers.Create(nlbHandler.NetworkClient, createOpts).Extract()

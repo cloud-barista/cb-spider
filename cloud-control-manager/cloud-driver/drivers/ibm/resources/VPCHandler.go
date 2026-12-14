@@ -448,14 +448,6 @@ func (vpcHandler *IbmVPCHandler) AddSubnet(vpcIID irs.IID, subnetInfo irs.Subnet
 		return irs.VPCInfo{}, addSubnetErr
 	}
 
-	//err = attachSubnet(vpc, subnetInfo, vpcHandler.VpcService, vpcHandler.Ctx)
-	//if err != nil {
-	//	addSubnetErr := errors.New(fmt.Sprintf("Failed to Add Subnet err = %s", err.Error()))
-	//	cblogger.Error(addSubnetErr.Error())
-	//	LoggingError(hiscallInfo, addSubnetErr)
-	//	return irs.VPCInfo{}, addSubnetErr
-	//}
-
 	LoggingInfo(hiscallInfo, start)
 	vpc, err = GetRawVPC(vpcIID, vpcHandler.VpcService, vpcHandler.Ctx)
 	if err != nil {

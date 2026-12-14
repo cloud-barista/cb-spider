@@ -145,8 +145,8 @@ func main() {
 	handleTag()
 }
 
-//handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-//(예) ImageHandler.go -> "Image"
+// handlerType : the part of the file name before "Handler" in resources/xxxHandler.go
+// (e.g.) ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ktdrv.KtCloudDriver)

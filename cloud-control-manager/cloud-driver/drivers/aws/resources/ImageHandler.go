@@ -20,7 +20,6 @@ import (
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 
-	//irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/new-resources"
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 )
 
@@ -29,7 +28,7 @@ type AwsImageHandler struct {
 	Client *ec2.EC2
 }
 
-// @TODO : 작업해야 함.
+// TODO: CreateImage is not implemented yet
 func (imageHandler *AwsImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo) (irs.ImageInfo, error) {
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -63,15 +62,14 @@ func (imageHandler *AwsImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo) 
 
 }
 
-// @TODO : 목록이 너무 많기 때문에 amazon 계정으로 공유된 퍼블릭 이미지중 AMI만 조회 함.
-// 20210607 - Tumblebug에서 필터할 수 있도록 state는 모든 이미지를 대상으로 하며, 이미지가 너무 많기 때문에 AWS 소유의 이미지만 제공 함.
+// Only AMIs owned by AWS ("amazon") are listed because there are too many public images.
+// The state is not filtered here so that Tumblebug can filter it.
 func (imageHandler *AwsImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	cblogger.Debug("Start")
 	var imageInfoList []*irs.ImageInfo
 	input := &ec2.DescribeImagesInput{
-		//ImageIds: []*string{aws.String("ami-0d097db2fb6e0f05e")},
 		Owners: []*string{
-			aws.String("amazon"), //사용자 계정 번호를 넣으면 사용자의 이미지를 대상으로 조회 함.
+			aws.String("amazon"), // an account ID lists that user's images
 		},
 		Filters: []*ec2.Filter{
 			{
@@ -82,12 +80,6 @@ func (imageHandler *AwsImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 				Name:   aws.String("is-public"),
 				Values: aws.StringSlice([]string{"true"}),
 			},
-			/*
-				{
-					Name:   aws.String("state"),
-					Values: aws.StringSlice([]string{"available"}),
-				},
-			*/
 		},
 	}
 
@@ -118,8 +110,6 @@ func (imageHandler *AwsImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -139,16 +129,10 @@ func (imageHandler *AwsImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		}
 
 		cblogger.Debugf("[%s] - [%s] - [%s] AMI State name", *cur.ImageId, *cur.State, *cur.Name)
-		//cblogger.Infof("[%s] - [%s] - [%s] - [%s] AMI 정보 처리", *cur.ImageId, *cur.State, *cur.Name, *cur.UsageOperation)
 
 		imageInfo := ExtractImageDescribeInfo(cur)
 		imageInfoList = append(imageInfoList, &imageInfo)
 		cnt++
-		/*
-			if cnt > 20 {
-				break
-			}
-		*/
 	}
 
 	cblogger.Info("%d images retrieved.", cnt)
@@ -156,16 +140,11 @@ func (imageHandler *AwsImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	return imageInfoList, nil
 }
 
-// Image 정보를 추출함
-// @TODO : GuestOS 쳌크할 것
+// ExtractImageDescribeInfo converts an EC2 image into an ImageInfo.
 func ExtractImageDescribeInfo(image *ec2.Image) irs.ImageInfo {
 
 	imageInfo := irs.ImageInfo{
-		//IId: irs.IID{*image.Name, *image.ImageId},
 		IId: irs.IID{*image.ImageId, *image.ImageId},
-		//Id:     *image.ImageId,
-		//Name:   *image.Name,
-		//Status: *image.State,
 	}
 
 	osPlatform := extractOsPlatform(image)
@@ -175,24 +154,10 @@ func ExtractImageDescribeInfo(image *ec2.Image) irs.ImageInfo {
 
 	imageDiskType := "NA"
 
-	// 생성 될 vm에 요구되는 root disk의 type
+	// root device type of the VM to be created
 	if image.RootDeviceType != nil {
 		imageDiskType = *image.RootDeviceType
 	}
-
-	// 생성 될 vm에 요구되는 root disk에 참고할 size 는 필요하다면 ebs volume size를 참고하여 계산할 것.
-	// for _, blockDevice := range image.BlockDeviceMappings {
-	// 	// EBS 또는 인스턴스 스토어 볼륨
-	// 	if blockDevice.Ebs != nil {
-	// 		imageSize = strconv.FormatInt(*blockDevice.Ebs.VolumeSize, 10)
-	// 		imageDiskType = "EBS"
-	// 		break
-	// 	} else {
-	// 		// cblogger.Error("blockDevice: ", blockDevice)
-	// 		cblogger.Error("image: ", image)
-	// 		continue
-	// 	}
-	// }
 
 	imageInfo.OSPlatform = osPlatform
 	imageInfo.OSArchitecture = osArchitecture
@@ -256,7 +221,6 @@ func (imageHandler *AwsImageHandler) GetAmiImage(imageIID irs.IID) (*ec2.Image, 
 
 }
 
-// func (imageHandler *AwsImageHandler) GetImage(imageID string) (irs.ImageInfo, error) {
 func (imageHandler *AwsImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo, error) {
 
 	cblogger.Infof("imageID : [%s]", imageIID.SystemId)
@@ -269,8 +233,6 @@ func (imageHandler *AwsImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo, 
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return irs.ImageInfo{}, err
@@ -285,7 +247,7 @@ func (imageHandler *AwsImageHandler) GetImage(imageIID irs.IID) (irs.ImageInfo, 
 
 }
 
-// @TODO : 삭제 API 찾아야 함.
+// TODO: find the API to delete an image
 func (imageHandler *AwsImageHandler) DeleteImage(imageIID irs.IID) (bool, error) {
 	// logger for HisCall
 	callogger := call.GetLogger("HISCALL")
@@ -306,13 +268,12 @@ func (imageHandler *AwsImageHandler) DeleteImage(imageIID irs.IID) (bool, error)
 	return false, nil
 }
 
-// windows os 여부 return
+// CheckWindowsImage reports whether the image is a Windows image.
 func (imageHandler *AwsImageHandler) CheckWindowsImage(imageIID irs.IID) (bool, error) {
 	isWindowsImage := false
 
-	// image 조회 : myImage []*string{aws.String("self")} / public image []*string{aws.String("amazon")}
+	// look up the image: owner "self" for own images, "amazon" for public ones
 	resultImage, err := DescribeImageById(imageHandler.Client, &imageIID, nil)
-	//amiImage, err := imageHandler.GetAmiImage(imageIID)
 
 	if err != nil {
 		if aerr, ok := err.(awserr.Error); ok {
@@ -321,14 +282,12 @@ func (imageHandler *AwsImageHandler) CheckWindowsImage(imageIID irs.IID) (bool, 
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return false, err
 	}
 
-	// image에서 OsType 추출
+	// Extract OsType from the image
 	guestOS := GetOsTypeFromEc2Image(resultImage)
 	cblogger.Debugf("imgInfo.GuestOS : [%s]", guestOS)
 	if strings.Contains(strings.ToUpper(guestOS), "WINDOWS") {

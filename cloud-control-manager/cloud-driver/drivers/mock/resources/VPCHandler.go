@@ -80,7 +80,7 @@ func CloneVPCInfo(srcInfo irs.VPCInfo) irs.VPCInfo {
 		IId:            irs.IID{srcInfo.IId.NameId, srcInfo.IId.SystemId},
 		IPv4_CIDR:      srcInfo.IPv4_CIDR,
 		SubnetInfoList: CloneSubnetInfoList(srcInfo.SubnetInfoList),
-		TagList:        srcInfo.TagList, // 필요시 깊은 복사 추가 가능
+		TagList:        srcInfo.TagList, // shallow copy; add a deep copy if needed
 		KeyValueList:   srcInfo.KeyValueList,
 	}
 
@@ -100,7 +100,7 @@ func CloneSubnetInfo(srcInfo irs.SubnetInfo) irs.SubnetInfo {
 		IId:          irs.IID{srcInfo.IId.NameId, srcInfo.IId.SystemId},
 		Zone:         srcInfo.Zone,
 		IPv4_CIDR:    srcInfo.IPv4_CIDR,
-		TagList:      srcInfo.TagList, // 필요시 깊은 복사 추가 가능
+		TagList:      srcInfo.TagList, // shallow copy; add a deep copy if needed
 		KeyValueList: srcInfo.KeyValueList,
 	}
 

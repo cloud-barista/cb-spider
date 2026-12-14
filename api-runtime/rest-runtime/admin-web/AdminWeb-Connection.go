@@ -559,7 +559,6 @@ func Connectionconfig(c echo.Context) error {
                 </html>
         `
 
-	//fmt.Println(htmlStr)
 	return c.HTML(http.StatusOK, htmlStr)
 }
 

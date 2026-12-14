@@ -38,7 +38,7 @@ const (
 
 /*
 *
-create 시 특정 instance에 바로 attach 가능하나 CB-SPIDER에서는 사용하지 않음
+A disk can be attached to an instance at creation, but CB-Spider does not use it
 */
 func (diskHandler *AlibabaDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(diskHandler.Region, call.DISK, diskReqInfo.IId.NameId, "CreateDisk()")
@@ -46,7 +46,7 @@ func (diskHandler *AlibabaDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 
 	cblogger.Info("Start CreateDisk : ", diskReqInfo)
 
-	// #issue 1067 : 입력받은 zone에 생성
+	// #issue 1067 : create in the given zone
 	zoneId := diskHandler.Region.Zone
 	if diskReqInfo.Zone != "" {
 		zoneId = diskReqInfo.Zone
@@ -73,7 +73,6 @@ func (diskHandler *AlibabaDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 
 	request := ecs.CreateCreateDiskRequest()
 	request.Scheme = "https"
-	// 필수 Req Name
 	request.ZoneId = zoneId
 	request.DiskName = diskReqInfo.IId.NameId
 	request.DiskCategory = diskReqInfo.DiskType
@@ -99,7 +98,6 @@ func (diskHandler *AlibabaDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 	calllogger.Info(call.String(hiscallInfo))
 
 	cblogger.Infof("Created Disk %q %s\n %s\n", result.DiskId, diskReqInfo.IId.NameId, result.RequestId)
-	//cblogger.Debug(result)
 
 	// Wait until the new disk is 'Available' (CreateDisk is asynchronous), up to 10 minutes.
 	diskReady := false
@@ -118,7 +116,7 @@ func (diskHandler *AlibabaDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 		return irs.DiskInfo{}, waitErr
 	}
 
-	// 생성된 Disk 정보 획득 후, Image 정보 리턴
+	// Return the Disk info after getting the created Disk
 	diskInfo, err := diskHandler.GetDisk(irs.IID{SystemId: result.DiskId})
 	if err != nil {
 		return irs.DiskInfo{}, err
@@ -143,7 +141,7 @@ func (diskHandler *AlibabaDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 
 /*
 *
-Root-Disk, Data-Disk 구분 없이 모든 Disk 목록을 제공한다.
+List all disks regardless of Root-Disk or Data-Disk.
 */
 func (diskHandler *AlibabaDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(diskHandler.Region, call.DISK, "Disk", "ListDisk()")
@@ -160,71 +158,6 @@ func (diskHandler *AlibabaDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 		return nil, err
 	}
 	calllogger.Info(call.String(hiscallInfo))
-
-	//regionID := diskHandler.Region.Region
-	//
-	//request := ecs.CreateDescribeDisksRequest()
-	//request.Scheme = "https"
-	//request.RegionId = regionID
-	//
-	//if CBPageOn {
-	//	request.PageNumber = requests.NewInteger(CBPageNumber)
-	//	request.PageSize = requests.NewInteger(CBPageSize)
-	//}
-	//
-	//// logger for HisCall
-	//callogger := call.GetLogger("HISCALL")
-	//callLogInfo := call.CLOUDLOGSCHEMA{
-	//	CloudOS:      call.ALIBABA,
-	//	RegionZone:   diskHandler.Region.Zone,
-	//	ResourceType: call.DISK,
-	//	ResourceName: "ListDisk()",
-	//	CloudOSAPI:   "DescribeDisks()",
-	//	ElapsedTime:  "",
-	//	ErrorMSG:     "",
-	//}
-	//
-	//callLogStart := call.Start()
-	//
-	//var totalCount = 0
-	//curPage := CBPageNumber
-	//for {
-	//	cblogger.Debug(request)
-	//	result, err := diskHandler.Client.DescribeDisks(request)
-	//	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	//	//cblogger.Debug(result) //출력 정보가 너무 많아서 생략
-	//	if err != nil {
-	//		callLogInfo.ErrorMSG = err.Error()
-	//		callogger.Error(call.String(callLogInfo))
-	//
-	//		cblogger.Errorf("Unable to get Images, %v", err)
-	//		return nil, err
-	//	}
-	//	callogger.Info(call.String(callLogInfo))
-	//
-	//	//cnt := 0
-	//	for _, cur := range result.Disks.Disk {
-	//		cblogger.Debugf("[%s] Image 정보 처리", cur.ImageId)
-	//		diskInfo, err := ExtractDiskDescribeInfo(&cur)
-	//		if err != nil {
-	//			cblogger.Error(err)
-	//		}
-	//		diskInfoList = append(diskInfoList, &diskInfo)
-	//	}
-	//
-	//	if CBPageOn {
-	//		totalCount = len(diskInfoList)
-	//		cblogger.Infof("CSP 전체 이미지 갯수 : [%d] - 현재 페이지:[%d] - 누적 결과 개수:[%d]", result.TotalCount, curPage, totalCount)
-	//		if totalCount >= result.TotalCount {
-	//			break
-	//		}
-	//		curPage++
-	//		request.PageNumber = requests.NewInteger(curPage)
-	//	} else {
-	//		break
-	//	}
-	//}
-	//cblogger.Debug(imageInfoList)
 
 	for _, aliDisk := range aliDiskInfoList {
 		diskInfo, err := ExtractDiskDescribeInfo(&aliDisk)
@@ -251,51 +184,6 @@ func (diskHandler *AlibabaDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, e
 		return irs.DiskInfo{}, err
 	}
 	calllogger.Info(call.String(hiscallInfo))
-	//request := ecs.CreateDescribeDisksRequest()
-	//request.Scheme = "https"
-	//
-	//// request.Status = "Available"
-	//// request.ActionType = "*"
-	//
-	//diskIIDList := []string{diskIID.SystemId}
-	//diskJson, err := json.Marshal(diskIIDList)
-	//if err != nil {
-	//
-	//}
-	////diskIIDList := []string{"\"" + diskIID.SystemId + "\""}
-	//request.DiskIds = string(diskJson)
-	//
-	//// logger for HisCall
-	//callogger := call.GetLogger("HISCALL")
-	//callLogInfo := call.CLOUDLOGSCHEMA{
-	//	CloudOS:      call.ALIBABA,
-	//	RegionZone:   diskHandler.Region.Zone,
-	//	ResourceType: call.DISK,
-	//	ResourceName: diskIID.SystemId,
-	//	CloudOSAPI:   "DescribeDisks()",
-	//	ElapsedTime:  "",
-	//	ErrorMSG:     "",
-	//}
-	//
-	//callLogStart := call.Start()
-	//result, err := diskHandler.Client.DescribeDisks(request)
-	//callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
-	//
-	//cblogger.Info(result)
-	//if err != nil {
-	//	callLogInfo.ErrorMSG = err.Error()
-	//	callogger.Error(call.String(callLogInfo))
-	//
-	//	cblogger.Errorf("Unable to get Images, %v", err)
-	//	return irs.DiskInfo{}, err
-	//}
-	//callogger.Info(call.String(callLogInfo))
-	//
-	//if result.TotalCount < 1 {
-	//	return irs.DiskInfo{}, errors.New("Notfound: '" + diskIID.SystemId + "' Disks Not found")
-	//}
-	//
-	//diskInfo, err := ExtractDiskDescribeInfo(&result.Disks.Disk[0])
 
 	diskInfo, err := ExtractDiskDescribeInfo(&resultDisk)
 	return diskInfo, err
@@ -540,9 +428,9 @@ func (diskHandler *AlibabaDiskHandler) waitDiskStatus(diskId string, status stri
 
 /*
 *
-Disk 생성시 validation check
+Validation check on Disk creation
   - DiskType
-  - DiskType 별 min/max capacity check
+  - min/max capacity check per DiskType
 */
 func validateCreateDisk(diskReqInfo *irs.DiskInfo, availableDiskTypesInThisZone []string) error {
 	cloudOSMetaInfo, err := cim.GetCloudOSMetaInfo("ALIBABA")
@@ -595,7 +483,7 @@ func validateModifyDisk(diskReqInfo irs.DiskInfo, diskSize string) error {
 
 // https://pkg.go.dev/github.com/aliyun/alibaba-cloud-sdk-go/services/ecs?tab=doc#Image
 // package ecs v1.61.170 Latest Published: Apr 30, 2020
-// Image 정보를 추출함
+// Extract the Disk info
 func ExtractDiskDescribeInfo(aliDisk *ecs.Disk) (irs.DiskInfo, error) {
 
 	diskInfo := irs.DiskInfo{
@@ -629,66 +517,16 @@ func ExtractDiskDescribeInfo(aliDisk *ecs.Disk) (irs.DiskInfo, error) {
 	}
 	diskInfo.Status = diskStatus
 
-	// 2025-03-13 StructToKeyValueList 사용으로 변경
 	diskInfo.KeyValueList = irs.StructToKeyValueList(aliDisk)
-	// keyValueList := []irs.KeyValue{
-	// 	{Key: "CreationTime", Value: aliDisk.CreationTime},
-	// 	{Key: "AttachedTime", Value: aliDisk.AttachedTime},
-	// 	{Key: "DetachedTime", Value: aliDisk.DetachedTime},
-	// 	{Key: "ExpiredTime", Value: aliDisk.ExpiredTime},
-
-	// 	{Key: "SerialNumber", Value: aliDisk.SerialNumber},
-	// 	{Key: "Status", Value: aliDisk.Status}, // In_use, Available, Attaching, Detaching, Creating, ReIniting
-	// 	{Key: "Size", Value: strconv.Itoa(aliDisk.Size)},
-	// 	{Key: "Category", Value: aliDisk.Category},
-	// 	{Key: "Type", Value: aliDisk.Type},                         // system, data
-	// 	{Key: "PerformanceLevel", Value: aliDisk.PerformanceLevel}, // PL0, PL1, PL2, PL3
-	// 	{Key: "BdfId", Value: aliDisk.BdfId},
-	// 	{Key: "EnableAutoSnapshot", Value: strconv.FormatBool(aliDisk.EnableAutoSnapshot)},
-	// 	{Key: "StorageSetId", Value: aliDisk.StorageSetId},
-	// 	{Key: "StorageSetPartitionNumber", Value: strconv.Itoa(aliDisk.StorageSetPartitionNumber)},
-
-	// 	{Key: "aliDiskId", Value: aliDisk.DiskId},
-	// 	{Key: "DeleteAutoSnapshot", Value: strconv.FormatBool(aliDisk.DeleteAutoSnapshot)},
-	// 	{Key: "Encrypted", Value: strconv.FormatBool(aliDisk.Encrypted)},
-	// 	{Key: "IOPS", Value: strconv.Itoa(aliDisk.IOPS)},
-	// 	{Key: "IOPSRead", Value: strconv.Itoa(aliDisk.IOPSRead)},
-	// 	{Key: "IOPSWrite", Value: strconv.Itoa(aliDisk.IOPSWrite)},
-	// 	{Key: "Throughput", Value: strconv.Itoa(aliDisk.Throughput)},
-	// 	{Key: "MountInstanceNum", Value: strconv.Itoa(aliDisk.MountInstanceNum)},
-
-	// 	{Key: "Description", Value: aliDisk.Description},
-	// 	{Key: "Device", Value: aliDisk.Device},
-	// 	{Key: "aliDiskName", Value: aliDisk.DiskName},
-	// 	{Key: "Portable", Value: strconv.FormatBool(aliDisk.Portable)},
-	// 	{Key: "ImageId", Value: aliDisk.ImageId},
-	// 	{Key: "KMSKeyId", Value: aliDisk.KMSKeyId},
 
 	// 	{Key: "DeleteWithInstance", Value: strconv.FormatBool(aliDisk.DeleteWithInstance)},
 
-	// 	{Key: "SourceSnapshotId", Value: aliDisk.SourceSnapshotId},
-	// 	{Key: "AutoSnapshotPolicyId", Value: aliDisk.AutoSnapshotPolicyId},
-	// 	{Key: "EnableAutomatedSnapshotPolicy", Value: strconv.FormatBool(aliDisk.EnableAutomatedSnapshotPolicy)},
-	// 	{Key: "InstanceId", Value: aliDisk.InstanceId},
-	// 	{Key: "RegionId", Value: aliDisk.RegionId},
-	// 	{Key: "ZoneId", Value: aliDisk.ZoneId},
-
-	// 	{Key: "aliDiskChargeType", Value: aliDisk.DiskChargeType},
-	// 	{Key: "ResourceGroupId", Value: aliDisk.ResourceGroupId},
-	// 	{Key: "ProductCode", Value: aliDisk.ProductCode},
-	// 	{Key: "MultiAttach", Value: aliDisk.MultiAttach},
-
-	// 	{Key: "ResourceGroupId", Value: aliDisk.ResourceGroupId},
-	// }
-
-	// //keyValueList = append(keyValueList, irs.KeyValue{Key: "Description", Value: disk.Description})
-	// diskInfo.KeyValueList = keyValueList
 	return diskInfo, nil
 }
 
 /*
 *
-Alibaba 의 DiskStatus 를 CB-SPIDER의 DiskStatus 로 변환
+Convert the Alibaba DiskStatus to the CB-Spider DiskStatus
 */
 func convertAlibabaDiskStatusToDiskStatus(aliDiskStaus string) (irs.DiskStatus, error) {
 	var returnStatus irs.DiskStatus
@@ -715,7 +553,7 @@ func convertAlibabaDiskStatusToDiskStatus(aliDiskStaus string) (irs.DiskStatus, 
 }
 
 /*
-DISK IID 목록 조회
+List DISK IIDs
 */
 func (diskHandler *AlibabaDiskHandler) ListIID() ([]*irs.IID, error) {
 	// logger for HisCall

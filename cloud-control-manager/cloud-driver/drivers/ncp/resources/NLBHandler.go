@@ -515,14 +515,6 @@ func (nlbHandler *NcpVpcNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID)
 		return false, newErr
 	}
 
-	// if len(*nlbInfo.VMGroup.VMs) < 1 {
-	// 	// newErr := fmt.Errorf("The NLB does Not have any VM Member!!")
-	// 	// cblogger.Error(newErr.Error())
-	// 	// LoggingError(callLogInfo, newErr)
-	// 	// return false, newErr
-	// } else {
-	// }
-
 	vmHandler := NcpVpcVMHandler{
 		RegionInfo: nlbHandler.RegionInfo,
 		VMClient:   nlbHandler.VMClient,
@@ -943,14 +935,10 @@ func (nlbHandler *NcpVpcNLBHandler) GetListenerInfo(listenerId string, loadBalan
 	}
 	LoggingInfo(callLogInfo, callLogStart)
 
-	// cblogger.Info("\n### GetLoadBalancerListenerList result")
-	// spew.Dump(result)
-
 	var listenerInfo *irs.ListenerInfo
 	if len(result.LoadBalancerListenerList) < 1 {
 		cblogger.Info("### Listener does Not Exist!!")
 	} else {
-		// cblogger.Info("Succeeded in Getting Listener list from NCP VPC.")
 		for _, listener := range result.LoadBalancerListenerList {
 			if strings.EqualFold(*listener.LoadBalancerListenerNo, listenerId) {
 				ncpListenerInfo, err := nlbHandler.mappingListenerInfo(*listener)
@@ -995,9 +983,6 @@ func (nlbHandler *NcpVpcNLBHandler) GetVMGroupInfo(nlb vlb.LoadBalancerInstance)
 		return irs.VMGroupInfo{}, newErr
 	}
 
-	// cblogger.Info("\n### ncpTargetGroupList")
-	// spew.Dump(ncpTargetGroupList)
-
 	// Initialize empty VM list
 	emptyVMs := []irs.IID{}
 	vmGroupInfo := irs.VMGroupInfo{
@@ -1014,9 +999,6 @@ func (nlbHandler *NcpVpcNLBHandler) GetVMGroupInfo(nlb vlb.LoadBalancerInstance)
 		LoggingError(callLogInfo, newErr)
 		return irs.VMGroupInfo{}, newErr
 	}
-
-	// cblogger.Info("\n### targetList")
-	// spew.Dump(targetList)
 
 	if len(targetVmList) > 0 {
 		vmHandler := NcpVpcVMHandler{
@@ -1080,9 +1062,6 @@ func (nlbHandler *NcpVpcNLBHandler) GetHealthCheckerInfo(nlb vlb.LoadBalancerIns
 		LoggingError(callLogInfo, newErr)
 		return irs.HealthCheckerInfo{}, newErr
 	}
-
-	// cblogger.Info("\n### ncpTargetGroupList")
-	// spew.Dump(ncpTargetGroupList)
 
 	healthCheckerInfo := irs.HealthCheckerInfo{
 		Protocol: *ncpTargetGroup.HealthCheckProtocolType.Code,
@@ -1634,9 +1613,6 @@ func (nlbHandler *NcpVpcNLBHandler) mappingNlbInfo(nlb vlb.LoadBalancerInstance)
 		return irs.NLBInfo{}, newErr
 	}
 
-	// cblogger.Info("\n### NCP NlbInfo")
-	// spew.Dump(nlb)
-
 	var nlbType string
 	if strings.EqualFold(*nlb.LoadBalancerNetworkType.CodeName, "PUBLIC") {
 		nlbType = "PUBLIC"
@@ -1729,11 +1705,6 @@ func (nlbHandler *NcpVpcNLBHandler) mappingListenerInfo(listener vlb.LoadBalance
 		CspID:        *listener.LoadBalancerListenerNo,
 		KeyValueList: irs.StructToKeyValueList(listener),
 	}
-
-	// keyValueList := []irs.KeyValue{
-	// 	{Key: "UseHttp2", Value: strconv.FormatBool(*listener.UseHttp2)},
-	// }
-	// listenerInfo.KeyValueList = keyValueList
 
 	return listenerInfo, nil
 }

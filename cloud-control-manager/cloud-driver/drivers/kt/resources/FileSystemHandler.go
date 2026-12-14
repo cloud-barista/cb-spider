@@ -513,8 +513,6 @@ func (filesystemHandler *KTVpcFileSystemHandler) DeleteFileSystem(iid irs.IID) (
 	return true, nil
 }
 
-// #############
-
 func (filesystemHandler *KTVpcFileSystemHandler) AddAccessSubnet(fsIID irs.IID, subnetIID irs.IID) (irs.FileSystemInfo, error) {
 	cblogger.Info("KT Cloud Driver: called AddAccessSubnet()")
 
@@ -742,15 +740,6 @@ func (filesystemHandler *KTVpcFileSystemHandler) deleteSharenetwork(sharedNetwor
 	if sharedNetworkID == "" {
 		return fmt.Errorf("invalid shared network ID: empty value")
 	}
-
-	// shareNetwork, err := sharenetworks.Get(filesystemHandler.NASClient, sharedNetworkID).Extract()
-	// if err != nil {
-	// 	return fmt.Errorf("failed to get shared network %s: %w", sharedNetworkID, err)
-	// }
-	// if shareNetwork != nil && strings.TrimSpace(shareNetwork.NeutronNetID) != "" {
-	// 	cblogger.Infof("### Skipping deletion of Shared Network %s: The Shared Network (%s) is still in use", sharedNetworkID, shareNetwork.NeutronNetID)
-	// 	return nil
-	// }
 
 	cblogger.Infof("### Deleting Shared Network... ID: %s", sharedNetworkID)
 	err := sharenetworks.Delete(filesystemHandler.NASClient, sharedNetworkID).ExtractErr()

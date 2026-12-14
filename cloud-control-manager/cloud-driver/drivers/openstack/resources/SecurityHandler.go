@@ -66,7 +66,7 @@ func (securityHandler *OpenStackSecurityHandler) setterSeg(secGroup secgroups.Se
 		return nil
 	}
 
-	// 보안그룹 룰 정보 등록
+	// register security group rules
 	var secRuleList []irs.SecurityRuleInfo
 	for _, rule := range secList {
 		ruleInfo := convertOpenStackRuleToCBRuleInfo(&rule)
@@ -178,7 +178,6 @@ func (securityHandler *OpenStackSecurityHandler) CreateSecurity(securityReqInfo 
 		return irs.SecurityInfo{}, returnTaggingError(errTags, errMsg[:len(errMsg)-2])
 	}
 
-	// 생성된 SecurityGroup 정보 리턴
 	securityInfo, err := securityHandler.GetSecurity(irs.IID{SystemId: group.ID})
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create Security. err = %s", err.Error()))
@@ -194,7 +193,6 @@ func (securityHandler *OpenStackSecurityHandler) ListSecurity() ([]*irs.Security
 	// log HisCall
 	hiscallInfo := GetCallLogScheme(securityHandler.ComputeClient.IdentityEndpoint, call.SECURITYGROUP, SecurityGroup, "ListSecurity()")
 
-	// 보안그룹 목록 조회
 	start := call.Start()
 	pager, err := secgroups.List(securityHandler.ComputeClient).AllPages(context.TODO())
 	if err != nil {
@@ -213,7 +211,6 @@ func (securityHandler *OpenStackSecurityHandler) ListSecurity() ([]*irs.Security
 		return nil, getErr
 	}
 
-	// 보안그룹 목록 정보 매핑
 	var securityList []*irs.SecurityInfo
 	securityList = make([]*irs.SecurityInfo, len(security))
 	for i, v := range security {
@@ -315,7 +312,6 @@ func (securityHandler *OpenStackSecurityHandler) AddRules(sgIID irs.IID, securit
 		}
 	}
 
-	//  SecurityGroup 정보 리턴
 	updatedSecurity, err := securityHandler.getRawSecurity(sgIID)
 	if err != nil {
 		getErr := errors.New(fmt.Sprintf("Failed to Add SecurityGroup Rules. err = %s", err.Error()))

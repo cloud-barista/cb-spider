@@ -207,8 +207,6 @@ func (ClusterHandler *GCPClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 	hiscallInfo := GetCallLogScheme(ClusterHandler.Region, call.CLUSTER, clusterReqInfo.IId.NameId, "CreateCluster()")
 
 	parent := getParentAtContainer(projectID, zone)
-	// parent := "projects/" + projectID + "/locations/" + zone
-	//projects/csta-349809/locations/asia-northeast3-a
 
 	// Store the securityGroup info in Meta as Key/Val, and set the actual value (val) in nodeConfig
 	labels := make(map[string]string)
@@ -312,16 +310,9 @@ func (ClusterHandler *GCPClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 		}
 		rb.Cluster.NodePools = nodePools
 	}
-	// else {
-	// At least one NodeGroup is passed in, so the cluster's InitialNodeCount cannot be set at the same time.
-	// Set it when there is no NodeGroup.
-	// reqCluster.InitialNodeCount = 3 // Cluster.initial_node_count must be greater than zero
-	// }
+	// With at least one NodeGroup, the cluster's InitialNodeCount cannot be set at the same time.
 
 	cblogger.Debug(rb)
-	// if 1 == 1 {
-	// 	return irs.ClusterInfo{}, nil
-	// }
 
 	start := call.Start()
 	op, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.Create(parent, rb).Do()
@@ -338,8 +329,6 @@ func (ClusterHandler *GCPClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 		cblogger.Error(operationErr)
 	}
 	//
-
-	//createdClusterName := "projects/" + projectID + "/locations/" + zone + "/clusters/" + clusterReqInfo.IId.NameId
 
 	clusterInfo, err := ClusterHandler.GetCluster(irs.IID{NameId: clusterReqInfo.IId.NameId, SystemId: clusterReqInfo.IId.NameId})
 	if err != nil {
@@ -362,7 +351,6 @@ func (ClusterHandler *GCPClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 // Location "-" matches all zones and all regions.
 func (ClusterHandler *GCPClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	projectID := ClusterHandler.Credential.ProjectID
-	//region := ClusterHandler.Region.Region
 	zone := ClusterHandler.Region.Zone
 
 	cblogger.Info("GCP Cloud Driver: called ListCluster()")
@@ -378,44 +366,12 @@ func (ClusterHandler *GCPClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 		cblogger.Error(err)
 		return nil, err
 	}
-	//cblogger.Debug(resp)
 
 	clusterInfoList := []*irs.ClusterInfo{}
 
 	respClusters := resp.Clusters
 	cblogger.Debug(respClusters)
 	for _, cluster := range respClusters {
-		// clusterInfo, err := mappingClusterInfo(cluster)
-		// if err != nil {
-		// 	// cluster err
-		// 	return nil, err
-		// }
-
-		// nodeGroupList := clusterInfo.NodeGroupList
-		// for _, nodeGroupInfo := range nodeGroupList {
-		// 	keyValueList := nodeGroupInfo.KeyValueList
-		// 	for _, keyValue := range keyValueList {
-		// 		if strings.HasPrefix(keyValue.Key, GCP_PMKS_INSTANCEGROUP_KEY) {
-		// 			nodeList := []irs.IID{}
-		// 			instanceGroupValue := keyValue.Value
-		// 			instanceList, err := GetInstancesOfInstanceGroup(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, instanceGroupValue)
-		// 			if err != nil {
-		// 				return clusterInfoList, err
-		// 			}
-		// 			for _, instance := range instanceList {
-		// 				instanceInfo, err := GetInstance(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, instance)
-		// 				if err != nil {
-		// 					return clusterInfoList, err
-		// 				}
-		// 				// Instance ID of the nodeGroup
-		// 				nodeIID := irs.IID{NameId: instanceInfo.Name, SystemId: instanceInfo.Name}
-		// 				nodeList = append(nodeList, nodeIID)
-		// 			}
-		// 			nodeGroupInfo.Nodes = nodeList
-		// 		}
-		// 	}
-		// }
-		// clusterInfo.NodeGroupList = nodeGroupList
 		clusterInfo, err := convertCluster(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, cluster)
 		if err != nil {
 			cblogger.Error(err) // keep listing the next items even if an error occurred
@@ -429,7 +385,6 @@ func (ClusterHandler *GCPClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 
 func (ClusterHandler *GCPClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {
 	projectID := ClusterHandler.Credential.ProjectID
-	//region := ClusterHandler.Region.Region
 	zone := ClusterHandler.Region.Zone
 
 	cblogger.Info("GCP Cloud Driver: called GetCluster()")
@@ -445,40 +400,6 @@ func (ClusterHandler *GCPClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 		cblogger.Error(err)
 		return irs.ClusterInfo{}, err
 	}
-
-	// clusterInfo, err := mappingClusterInfo(resp)
-	// if err != nil {
-	// 	// cluster err
-	// 	return irs.ClusterInfo{}, err
-	// }
-
-	// //nodePools = resp.NodePools
-	// nodeGroupList := clusterInfo.NodeGroupList
-	// for _, nodeGroupInfo := range nodeGroupList {
-	// 	keyValueList := nodeGroupInfo.KeyValueList
-	// 	for _, keyValue := range keyValueList {
-	// 		if strings.HasPrefix(keyValue.Key, GCP_PMKS_INSTANCEGROUP_KEY) {
-	// 			nodeList := []irs.IID{}
-	// 			instanceGroupValue := keyValue.Value
-	// 			instanceList, err := GetInstancesOfInstanceGroup(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, instanceGroupValue)
-	// 			if err != nil {
-	// 				return clusterInfo, err
-	// 			}
-	// 			for _, instance := range instanceList {
-	// 				instanceInfo, err := GetInstance(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, instance)
-	// 				if err != nil {
-	// 					return clusterInfo, err
-	// 				}
-	// 				// Instance ID of the nodeGroup
-	// 				nodeIID := irs.IID{NameId: instanceInfo.Name, SystemId: instanceInfo.Name}
-	// 				nodeList = append(nodeList, nodeIID)
-	// 			}
-	// 			nodeGroupInfo.Nodes = nodeList
-	// 		}
-	// 	}
-	// 	nodeGroupList = append(nodeGroupList, nodeGroupInfo)
-	// }
-	// clusterInfo.NodeGroupList = nodeGroupList
 
 	clusterInfo, err := convertCluster(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, resp)
 	if err != nil {
@@ -544,7 +465,6 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 			sgTags = append(sgTags, securityGroupIID.NameId)
 		}
 	}
-	//cblogger.Debug(nodeGroupReqInfo)
 	// param set
 	reqNodePool := container.NodePool{}
 	reqNodePool.Name = nodeGroupReqInfo.IId.NameId
@@ -603,21 +523,12 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 		nodeConfig.Labels = keyPair
 	}
 
-	// if clusterInfo.Network.SecurityGroupIIDs != nil && len(clusterInfo.Network.SecurityGroupIIDs) > 0 {
-	// 	var sgTags []string
-	// 	for _, securityGroupIID := range clusterInfo.Network.SecurityGroupIIDs {
-	// 		sgTags = append(sgTags, securityGroupIID.NameId)
-	// 	}
-	// 	nodeConfig.Tags = sgTags
-	// }
-
 	reqNodePool.Config = &nodeConfig
 
 	hiscallInfo := GetCallLogScheme(ClusterHandler.Region, call.CLUSTER, clusterIID.NameId, "AddNodeGroup()")
 
 	parent := getParentClusterAtContainer(projectID, zone, clusterIID.NameId)
 	cblogger.Info("parent : ", parent)
-	//cblogger.Debug(reqNodePool)
 
 	rb := &container.CreateNodePoolRequest{
 		NodePool: &reqNodePool,
@@ -631,7 +542,6 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 		cblogger.Error(err)
 		return nodeGroupInfo, err
 	}
-	//cblogger.Debug(op)
 
 	operationErr := WaitContainerOperationFail(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_CREATE_NODE_POOL)
 	if operationErr != nil {
@@ -814,29 +724,6 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 	// case3 : for a desired-size change
 	//			set it if it differs from the existing value. --> a different API.
 
-	// 1. autoscaling off -> on
-	//    on, min, and max must also be specified
-	// 2. autoscaling on -> on. min, max change
-	//	  the existing autoScaling must be on, and
-	//	  one of min and max must differ.
-	// 3. initNodeCount change
-	//	  it must differ from the existing initNodeCount.
-
-	// if orgAutoScaling == nil || orgAutoScaling.Enabled == false {
-	// 	cblogger.Info("autoScaling : ", orgAutoScaling)
-	// 	orgAutoScaling = &container.NodePoolAutoscaling{}
-	// 	orgAutoScaling.Enabled = true
-	// }
-
-	// if intMaxNodeSize > 0 && orgAutoScaling.MaxNodeCount != intMaxNodeSize {
-	// 	cblogger.Info("intMaxNodeSize : ", intMaxNodeSize)
-	// 	orgAutoScaling.MaxNodeCount = intMaxNodeSize
-	// }
-	// if intMinNodeSize > 0 && orgAutoScaling.MinNodeCount != intMinNodeSize {
-	// 	cblogger.Info("intMinNodeSize : ", intMinNodeSize)
-	// 	orgAutoScaling.MinNodeCount = intMinNodeSize
-	// }
-
 	// Change the autoScaling desired node count
 	if intDesiredNodeSize > 0 && orgNodePool.InitialNodeCount != intDesiredNodeSize {
 		cblogger.Info("InitialNodeCount : ", orgNodePool.InitialNodeCount)
@@ -1010,7 +897,6 @@ func (ClusterHandler *GCPClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 
 	// Worker node (node pool) upgrade
 	for _, nodePool := range nodePools.NodePools { // upgrade each node pool in turn
-		// cblogger.Info(fmt.Sprintf("Upgrading Node Pool: %s", nodePool.Name))
 		cblogger.Info(fmt.Sprintf("Upgrading Node Pool: %s to version %s", nodePool.Name, masterVersion))
 
 		nodePoolParent := fmt.Sprintf("projects/%s/locations/%s/clusters/%s/nodePools/%s", projectID, zone, clusterIID.NameId, nodePool.Name)
@@ -1085,11 +971,6 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 		}
 	}()
 
-	//networkIID := irs.IID{NameId: cluster.Network, SystemId: cluster.Network}
-	//SubnetIID := irs.IID{NameId:   cluster.Subnetwork, SystemId: cluster.Subnetwork}
-	//securityGroupIID := irs.IID{NameId: cluster.AuthenticatorGroupsConfig.SecurityGroup, SystemId: cluster.AuthenticatorGroupsConfig.SecurityGroup}
-
-	//// ---- ClusterInfo Area ----////
 	// 1. IId IID // {NameId, SystemId}
 	clusterIID := irs.IID{NameId: cluster.Name, SystemId: cluster.Name}
 
@@ -1104,7 +985,6 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 	if cluster.ResourceLabels != nil {
 		for resourceKey, resourceVal := range cluster.ResourceLabels {
 			if strings.HasPrefix(resourceKey, GCP_PMKS_SECURITYGROUP_TAG) {
-				//securityGroups = append(securityGroups, irs.IID{NameId: resourceVal, SystemId: resourceVal})
 				metaSecurityGroupTags = append(metaSecurityGroupTags, resourceVal)
 			}
 			tags = append(tags, irs.KeyValue{Key: resourceKey, Value: resourceVal})
@@ -1119,82 +999,17 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 	for _, securityGroupTag := range metaSecurityGroupTags {
 		securityGroups = append(securityGroups, irs.IID{NameId: securityGroupTag, SystemId: securityGroupTag})
 	}
-	// nodeConfigTags := cluster.NodeConfig.Tags
-	// for _, nodeConfigTag := range nodeConfigTags {
-	// 	cblogger.Info("nodeConfigTag len : ", len(nodeConfigTags))
-	// 	cblogger.Info("nodeConfigTag : ", nodeConfigTag)
-	// 	for _, securityGroupTag := range metaSecurityGroupTags {
-	// 		if nodeConfigTag == securityGroupTag {
-	// 			securityGroups = append(securityGroups, irs.IID{NameId: securityGroupTag, SystemId: securityGroupTag})
-	// 		}
-	// 	}
-	// 	// 	if strings.HasPrefix(nodeConfigTag, GCP_PMKS_SECURITYGROUP_TAG) {
-	// 	// 		securityGroupName := nodeConfigTag[len(GCP_PMKS_SECURITYGROUP_TAG):]
-	// 	// 		securityGroups = append(securityGroups, irs.IID{NameId: securityGroupName, SystemId: securityGroupName})
-	// 	// 	} else {
-	// 	// 		// securityGroup is required
-	// 	// 	}
-	// }
 
 	networkInfo := irs.NetworkInfo{
-		VpcIID:     irs.IID{NameId: cluster.Network, SystemId: cluster.Network},
-		SubnetIIDs: []irs.IID{{NameId: cluster.Subnetwork, SystemId: cluster.Subnetwork}},
-		// VpcIID:            irs.IID{NameId: cluster.NetworkConfig.Network, SystemId: cluster.NetworkConfig.Network},
-		// SubnetIIDs:        []irs.IID{{NameId: cluster.NetworkConfig.Subnetwork, SystemId: cluster.NetworkConfig.Subnetwork}},
+		VpcIID:            irs.IID{NameId: cluster.Network, SystemId: cluster.Network},
+		SubnetIIDs:        []irs.IID{{NameId: cluster.Subnetwork, SystemId: cluster.Subnetwork}},
 		SecurityGroupIIDs: securityGroups,
-		//SecurityGroupIIDs: []irs.IID{{NameId: cluster.AuthenticatorGroupsConfig.SecurityGroup, SystemId: cluster.AuthenticatorGroupsConfig.SecurityGroup}},
-		// KeyValueList: ,
 	}
 
 	// 4. NodeGroupList []NodeGroupInfo
 	var nodeGroupList []irs.NodeGroupInfo
 	if cluster.NodePools != nil && len(cluster.NodePools) > 0 {
 		for _, nodePool := range cluster.NodePools {
-			// nodePoolName := nodePool.Name
-			// imageType := nodePool.Config.ImageType     // COS_CONTAINERD
-			// diskSize := nodePool.Config.DiskSizeGb     // 100Gb
-			// diskType := nodePool.Config.DiskType       // pd-standard
-			// machineType := nodePool.Config.MachineType // e2-medium
-
-			// // diskSize := cluster.NodeConfig.DiskSizeGb// 100Gb
-			// // diskType := cluster.NodeConfig.DiskType// pd-standard
-			// // machineType := cluster.NodeConfig.MachineType// e2-medium
-
-			// var maxNodeSize int
-			// var minNodeSize int
-			// var desiredNodeSize int
-			// var autoScaling bool
-			// if nodePool.Autoscaling != nil && nodePool.Autoscaling.Enabled {
-			// 	autoScaling = nodePool.Autoscaling.Enabled
-			// 	maxNodeSize = int(nodePool.Autoscaling.MaxNodeCount)
-			// 	minNodeSize = int(nodePool.Autoscaling.MinNodeCount)
-			// 	desiredNodeSize = int(nodePool.InitialNodeCount)
-			// }
-
-			// IId IID // {NameId, SystemId}
-
-			// // VM config.
-			// ImageIID     IID
-			// VMSpecName   string
-			// // ---
-
-			// Status       NodeGroupStatus
-			// Nodes        []IID
-
-			// KeyValueList []KeyValue
-			// nodeGroupInfo := irs.NodeGroupInfo{}
-			// nodeGroupInfo.IId = irs.IID{NameId: nodePoolName, SystemId: nodePoolName}
-			// nodeGroupInfo.RootDiskSize = strconv.FormatInt(diskSize, 10)
-			// nodeGroupInfo.RootDiskType = diskType
-			// nodeGroupInfo.VMSpecName = machineType
-			// nodeGroupInfo.ImageIID = irs.IID{NameId: imageType, SystemId: imageType}
-			// nodeGroupInfo.DesiredNodeSize = desiredNodeSize
-			// if autoScaling {
-			// 	nodeGroupInfo.MaxNodeSize = maxNodeSize
-			// 	nodeGroupInfo.MinNodeSize = minNodeSize
-			// 	nodeGroupInfo.OnAutoScaling = autoScaling
-			// }
-
 			//nodeGroupInfo.Nodes : requires a separate API call
 			nodeGroupInfo, err := mappingNodeGroupInfo(nodePool)
 			if err != nil {
@@ -1217,7 +1032,6 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 
 	// 6. Addons        AddonsInfo
 	addOns := []irs.KeyValue{}
-	//addOns = append(addOns, irs.KeyValue{Key: "CloudRunConfig.LoadBalancerType", Value: cluster.AddonsConfig.CloudRunConfig.LoadBalancerType})
 	addOnsInfo := irs.AddonsInfo{}
 	if addOns != nil && len(addOns) > 0 {
 		addOnsInfo.KeyValueList = addOns
@@ -1249,7 +1063,6 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 
 	// 2025-03-13 Changed to use StructToKeyValueList
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(cluster)
-	// cblogger.Debug(clusterInfo)
 
 	return clusterInfo, nil
 }
@@ -1348,75 +1161,6 @@ func getNodeGroupStatus(nodePoolStatus string) irs.NodeGroupStatus {
 	return status
 }
 
-// update autoScaling
-// TODO : look up the nodePool and send only what changes? getNodePools(containerClient *container.Service, projectID string, region string, zone string, clusterIID irs.IID, nodeGroupIID irs.IID) (*container.NodePool, error)
-// Set only the needed parameters and update what differs from org
-// func updateNodeGroupAutoScaling(containerClient *container.Service, projectID string, region string, zone string, clusterIID irs.IID, orgNodeGroupReqInfo irs.NodeGroupInfo, nodeGroupReqInfo irs.NodeGroupInfo, autoscalingType string) (bool, error) {
-// 	reqNodePool := container.NodePool{}
-// 	autoScaling := container.NodePoolAutoscaling{}
-
-// 	parent := getParentNodePoolsAtContainer(projectID, zone, clusterIID.NameId, nodeGroupReqInfo.IId.NameId)
-// 	cblogger.Debug(nodeGroupReqInfo)
-// 	if strings.EqualFold(autoscalingType, GCP_SET_AUTOSCALING_ENABLE) {
-// 		if orgNodeGroupReqInfo.OnAutoScaling != nodeGroupReqInfo.OnAutoScaling {
-// 			autoScaling.Enabled = nodeGroupReqInfo.OnAutoScaling
-// 		}
-// 	} else if strings.EqualFold(autoscalingType, GCP_SET_AUTOSCALING_ENABLE) {
-// 		if orgNodeGroupReqInfo.DesiredNodeSize != nodeGroupReqInfo.DesiredNodeSize {
-// 			reqNodePool.InitialNodeCount = int64(nodeGroupReqInfo.DesiredNodeSize)
-// 		}
-
-// 		if orgNodeGroupReqInfo.MaxNodeSize != nodeGroupReqInfo.MaxNodeSize {
-// 			reqNodePool.Autoscaling.MaxNodeCount = int64(nodeGroupReqInfo.MaxNodeSize)
-// 		}
-
-// 		if orgNodeGroupReqInfo.MinNodeSize != nodeGroupReqInfo.MinNodeSize {
-// 			reqNodePool.Autoscaling.MinNodeCount = int64(nodeGroupReqInfo.MinNodeSize)
-// 		}
-// 	} else {
-// 		if orgNodeGroupReqInfo.OnAutoScaling != nodeGroupReqInfo.OnAutoScaling {
-// 			reqNodePool.Autoscaling.Enabled = nodeGroupReqInfo.OnAutoScaling
-// 		}
-// 		if orgNodeGroupReqInfo.DesiredNodeSize != nodeGroupReqInfo.DesiredNodeSize {
-// 			reqNodePool.InitialNodeCount = int64(nodeGroupReqInfo.DesiredNodeSize)
-// 		}
-
-// 		if orgNodeGroupReqInfo.MaxNodeSize != nodeGroupReqInfo.MaxNodeSize {
-// 			reqNodePool.Autoscaling.MaxNodeCount = int64(nodeGroupReqInfo.MaxNodeSize)
-// 		}
-
-// 		if orgNodeGroupReqInfo.MinNodeSize != nodeGroupReqInfo.MinNodeSize {
-// 			reqNodePool.Autoscaling.MinNodeCount = int64(nodeGroupReqInfo.MinNodeSize)
-// 		}
-// 	}
-// 	reqNodePool.Autoscaling = &autoScaling
-
-// 	cblogger.Info("GCP Cloud Driver: called updateNodeGroupAutoScaling()")
-// 	hiscallInfo := GetCallLogScheme(zone, call.CLUSTER, "updateNodeGroupAutoScaling()", "updateNodeGroupAutoScaling()")
-
-// 	rb := &container.SetNodePoolAutoscalingRequest{
-// 		Autoscaling: reqNodePool.Autoscaling,
-// 	}
-
-// 	start := call.Start()
-// 	op, err := containerClient.Projects.Locations.Clusters.NodePools.SetAutoscaling(parent, rb).Do()
-// 	hiscallInfo.ElapsedTime = call.Elapsed(start)
-// 	if err != nil {
-// 		err := fmt.Errorf("Failed to AddNodeGroup :  %v", err)
-// 		cblogger.Error(err)
-// 		return false, err
-// 	}
-// 	cblogger.Debug(op)
-
-// 	operationErr := WaitContainerOperationDone(containerClient, projectID, region, zone, op.Name, 3, 1200)
-// 	if operationErr != nil {
-// 		cblogger.Error(operationErr)
-// 		return false, operationErr
-// 	}
-
-// 	return true, nil
-// }
-
 // Get the NodePool
 func getNodePools(containerClient *container.Service, projectID string, region idrv.RegionInfo, clusterIID irs.IID, nodeGroupIID irs.IID) (*container.NodePool, error) {
 
@@ -1443,7 +1187,6 @@ func convertCluster(client *compute.Service, credential idrv.CredentialInfo, reg
 	clusterInfo, err := mappingClusterInfo(cluster)
 	if err != nil {
 		// cluster err
-		// return irs.ClusterInfo{}, err
 	}
 
 	// While the cluster is being deleted, its instance groups and nodes disappear one by one.
@@ -1454,7 +1197,6 @@ func convertCluster(client *compute.Service, credential idrv.CredentialInfo, reg
 
 	// mappingClusterInfo sets the nodeGroup info first. nodeGroup.KeyValueList contains the instanceGroupID.
 	cblogger.Info("nodeGroupList ", clusterInfo.NodeGroupList)
-	//nodePools = resp.NodePools
 	nodeGroupList, err := convertNodeGroup(client, credential, region, clusterInfo.NodeGroupList)
 	if err != nil {
 		// Pass clusterInfo along even if the nodes could not be looked up: keep the node groups
@@ -1473,7 +1215,6 @@ func convertNodeGroup(client *compute.Service, credential idrv.CredentialInfo, r
 	nodeGroupList := []irs.NodeGroupInfo{}
 	for _, nodeGroupInfo := range orgNodeGroupList {
 		cblogger.Info("convertNodeGroup ", nodeGroupInfo)
-		//cblogger.Debug(nodeGroupInfo)
 		keyValueList := nodeGroupInfo.KeyValueList
 		for _, keyValue := range keyValueList {
 			cblogger.Info("keyValue ", keyValue)
@@ -1501,14 +1242,12 @@ func convertNodeGroup(client *compute.Service, credential idrv.CredentialInfo, r
 					if err != nil {
 						return nodeGroupList, err
 					}
-					//cblogger.Debug(instanceInfo)
 					// Instance ID of the nodeGroup
 					nodeIID := irs.IID{NameId: instanceInfo.Name, SystemId: instanceInfo.Name}
 					nodeList = append(nodeList, nodeIID)
 				}
 				cblogger.Info("nodeList ", nodeList)
 				nodeGroupInfo.Nodes = nodeList
-				//cblogger.Info("nodeGroupInfo ", nodeGroupInfo)
 				cblogger.Debug(nodeGroupInfo)
 			} else if strings.HasPrefix(keyValue.Key, GCP_PMKS_KEYPAIR_KEY) {
 				nodeGroupInfo.KeyPairIID = irs.IID{NameId: keyValue.Value, SystemId: keyValue.Value}

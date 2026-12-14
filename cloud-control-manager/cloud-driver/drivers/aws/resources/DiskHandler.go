@@ -21,10 +21,10 @@ import (
 type AwsDiskHandler struct {
 	Region     idrv.RegionInfo
 	Client     *ec2.EC2
-	TagHandler *AwsTagHandler // 2024-07-18 TagHandler add
+	TagHandler *AwsTagHandler
 }
 
-var VOLUME_TYPE = []string{"standard", "io1", "io2", "gp2", "gp3", "sc1", "st1"} // array 는 const 불가하여 변수로 처리.
+var VOLUME_TYPE = []string{"standard", "io1", "io2", "gp2", "gp3", "sc1", "st1"} // a slice cannot be const
 const (
 	AWS_VOLUME_STATE_CREATING  = "creating"
 	AWS_VOLUME_STATE_AVAILABLE = "available"
@@ -42,20 +42,7 @@ const (
 	VOLUME_TAG_DEFAULT   = "Name"
 )
 
-//WaitUntilVolumeAvailable
-//WaitUntilVolumeDeleted
-//WaitUntilVolumeInUse
-
-//------ Disk Management
-
-/*
-Spider 의 Disk = AWS 의 Volume
-
-disk type에 따라 달라짐
-- 빈 disk
-- snapshot에서 가져오는 경우
-- 암호화 된 disk
-*/
+// CreateDisk creates an EBS volume (a Spider Disk is an AWS Volume).
 func (DiskHandler *AwsDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, diskReqInfo.IId.NameId, "CreateDisk()")
 	start := call.Start()
@@ -73,23 +60,6 @@ func (DiskHandler *AwsDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.Dis
 	volumeSize, _ := strconv.ParseInt(diskReqInfo.DiskSize, 10, 64)
 	volumeType := diskReqInfo.DiskType
 
-	/*
-		// volume 이름을 위해 Tag 지정.
-		tag := &ec2.Tag{
-			Key:   aws.String(VOLUME_TAG_DEFAULT),
-			Value: &diskReqInfo.IId.NameId,
-		}
-
-		var tags []*ec2.Tag
-		tags = append(tags, tag)
-		tagSpec := &ec2.TagSpecification{
-			ResourceType: aws.String(RESOURCE_TYPE_VOLUME),
-			Tags:         tags,
-		}
-		var tagSpecs []*ec2.TagSpecification
-		tagSpecs = append(tagSpecs, tagSpec)
-	*/
-
 	// Convert TagList to TagSpecifications
 	tagSpecifications, err := ConvertTagListToTagSpecifications(*aws.String(RESOURCE_TYPE_VOLUME), diskReqInfo.TagList, diskReqInfo.IId.NameId)
 	if err != nil {
@@ -105,16 +75,8 @@ func (DiskHandler *AwsDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.Dis
 	switch diskReqInfo.DiskType {
 	case "":
 	}
-	// case1 : 빈 disk 생성
+	// empty disk
 	input.VolumeType = aws.String(volumeType)
-
-	// case2 : snapshot에서 disk 생성
-	//Iops:             aws.Int64(1000),
-	//SnapshotId:       aws.String("snap-066877671789bd71b"),
-
-	// case3 : 암호화된 disk 생성
-	//input.Encrypted = true
-	//input.KmsKeyId = ""
 	result, err := DiskHandler.Client.CreateVolume(input)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
@@ -147,16 +109,10 @@ func (DiskHandler *AwsDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.Dis
 	return returnDiskInfo, nil
 }
 
-/*
-GetDisk와 ListDisk 처리로직 동일하므로 DescribeVolumes 호출.
-단, IDList를 nil로 set.
-*/
+// ListDisk calls DescribeVolumes with a nil ID list (same logic as GetDisk).
 func (DiskHandler *AwsDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, "Disk", "ListDisk()")
 	start := call.Start()
-	//Filters []*Filter `locationName:"Filter" locationNameList:"Filter" type:"list"`
-	//MaxResults *int64 `locationName:"maxResults" type:"integer"`
-	//VolumeIds []*string `locationName:"VolumeId" locationNameList:"VolumeId" type:"list"`
 
 	result, err := DescribeVolumnes(DiskHandler.Client, nil)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
@@ -178,9 +134,7 @@ func (DiskHandler *AwsDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 	return returnDiskInfoList, nil
 }
 
-/*
-ListDisk와 처리로직 동일 but, volumeID 로 호출하므로 1개만 return.
-*/
+// GetDisk describes one volume by ID (same logic as ListDisk).
 func (DiskHandler *AwsDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, diskIID.NameId, "GetDisk()")
 	start := call.Start()
@@ -203,18 +157,7 @@ func (DiskHandler *AwsDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, error
 	return DiskHandler.convertVolumeInfoToDiskInfo(result.Volumes[0])
 }
 
-/*
-		IOPS : Default: The existing value is retained if you keep the same volume type.
-			If you change the volume type to io1, io2, or gp3, the default is 3,000.
-	    //    * gp2 and gp3: 1-16,384
-	    //
-	    //    * io1 and io2: 4-16,384
-	    //
-	    //    * st1 and sc1: 125-16,384
-	    //
-	    //    * standard: 1-1,024
-		Size *int64 `type:"integer"`
-*/
+// ChangeDiskSize modifies the volume size (GiB). Valid ranges: gp2/gp3 1-16,384, io1/io2 4-16,384, st1/sc1 125-16,384, standard 1-1,024.
 func (DiskHandler *AwsDiskHandler) ChangeDiskSize(diskIID irs.IID, size string) (bool, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, diskIID.NameId, "ChangeDiskSize()")
 	start := call.Start()
@@ -228,9 +171,6 @@ func (DiskHandler *AwsDiskHandler) ChangeDiskSize(diskIID irs.IID, size string) 
 	if err != nil {
 		return false, err
 	}
-	// requestParameters
-	// DryRun
-	// Iops
 
 	diskSize, _ := strconv.ParseInt(size, 10, 64)
 	input := &ec2.ModifyVolumeInput{
@@ -247,8 +187,6 @@ func (DiskHandler *AwsDiskHandler) ChangeDiskSize(diskIID irs.IID, size string) 
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		cblogger.Error(err)
@@ -260,10 +198,6 @@ func (DiskHandler *AwsDiskHandler) ChangeDiskSize(diskIID irs.IID, size string) 
 	cblogger.Debug("originalSize : " + strconv.Itoa(int(*result.VolumeModification.OriginalSize)))
 	cblogger.Debug("targetSize : " + strconv.Itoa(int(*result.VolumeModification.TargetSize)))
 
-	// err = WaitUntilVolumeInUse(DiskHandler.Client, diskIID.SystemId)
-	// if err != nil {
-	// 	return false, err
-	// }
 	return true, nil
 }
 func (DiskHandler *AwsDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
@@ -283,8 +217,6 @@ func (DiskHandler *AwsDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		cblogger.Error(err)
@@ -303,37 +235,14 @@ func (DiskHandler *AwsDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
 	return true, nil
 }
 
-//------ Disk Attachment
-
-/*
-EBS multi-attach does not support XFS, EXT2, EXT4, and NTFS file systems. It supports only cluster-aware file systems.
-
-Linux용 권장 디바이스 이름: 루트 볼륨의 경우 /dev/sda1, 데이터 볼륨의 경우 /dev/sd[f-p].
-Windows용 권장 디바이스 이름: 루트 볼륨의 경우 /dev/sda1, 데이터 볼륨의 경우 xvd[f-p].
-max은 아직 권장 디바이스 이름 없고 Linux용 이름 사용
-
-	//device := vmInfo.VMBlockDisk // "/dev/sda1"  이미 있는 이름. rootdisk에서 사용
-	//device := "/dev/sdf" [f ~ p] 사이의 값
-	//device := "/dev/sdf/aa/" // invalid
-*/
+// AttachDisk attaches a volume to a VM. EBS multi-attach does not support XFS, EXT2, EXT4 and NTFS, only cluster-aware file systems.
+// Device names: Linux root /dev/sda1, data /dev/sd[f-p]; Windows data xvd[f-p]. Mac has no recommended name yet, so the Linux names are used.
 func (DiskHandler *AwsDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.IID) (irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, diskIID.NameId, "AttachDisk()")
 	start := call.Start()
-	// getVM에서 정보 추출
-	//VmHandler := AwsVMHandler{Client: DiskHandler.Client}
-	//vmInfo, errGetVM := VmHandler.GetVM(ownerVM)
-	//if errGetVM != nil {
-	//	return irs.DiskInfo{}, errGetVM
-	//}
-	//for _, kv := range vmInfo.KeyValueList {
-	//	if kv.Key == "VirtualizationType" {
-	//		virtualizationType = kv.Value
-	//		break
-	//	}
-	//}
 	device := ""
 
-	defaultVirtualizationType := "/dev/sd" // default :  linux
+	defaultVirtualizationType := "/dev/sd" // Linux default
 	availableVolumeNames := []string{"f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"}
 
 	diskDeviceList, err := DescribeInstanceDiskDeviceList(DiskHandler.Client, ownerVM)
@@ -347,9 +256,9 @@ func (DiskHandler *AwsDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.IID) 
 			device = defaultVirtualizationType + avn
 
 			for _, diskDevice := range diskDeviceList {
-				if *diskDevice.DeviceName == "/dev/sda1" { // root disk 는 skip.
+				if *diskDevice.DeviceName == "/dev/sda1" { // skip the root disk
 					continue
-				} // rootdisk
+				}
 
 				cblogger.Debug(device + " : " + *diskDevice.DeviceName)
 				if device == *diskDevice.DeviceName {
@@ -366,32 +275,16 @@ func (DiskHandler *AwsDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.IID) 
 		}
 
 		if !isAvailable {
-			// 다 돌았는데도 사용할 이름이 없으면 error
+			// every device name is in use
 			return irs.DiskInfo{}, errors.New("There are no names available")
 		}
 	} else {
 		device = defaultVirtualizationType + availableVolumeNames[0]
 	}
 
-	// 만약 hvm, pv 별로 device 이름을 달리줘야하면 instance에서 virtualizationType 같은 값으로 추가 처리 필요
-	//virtualizationType := output.Reservations[0].Instances[0].VirtualizationType
-
-	//switch virtualizationType {
-	//case "hvm":
-	//case "pv":
-	//}
-
-	//rootDeviceName := vmInfo.RootDeviceName
-	//blockDeviceName := vmInfo.VMBlockDisk
-
-	// os가 window일 때
-	// os가 linux일 때
-	// ...
+	// Different device names per hvm/pv would need the instance virtualizationType (not handled)
 
 	input := &ec2.AttachVolumeInput{
-		//Device:     aws.String("/dev/sdf"),
-		//InstanceId: aws.String("i-01474ef662b89480"),
-		//VolumeId:   aws.String("vol-1234567890abcdef0"),
 		Device:     aws.String(device),
 		InstanceId: aws.String(ownerVM.SystemId),
 		VolumeId:   aws.String(diskIID.SystemId),
@@ -431,21 +324,8 @@ func (DiskHandler *AwsDiskHandler) AttachDisk(diskIID irs.IID, ownerVM irs.IID) 
 func (DiskHandler *AwsDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, diskIID.NameId, "DetachDisk()")
 	start := call.Start()
-	//// getVM에서 정보 추출
-	//VmHandler := AwsVMHandler{Client: DiskHandler.Client}
-	//vmInfo, errGetVM := VmHandler.GetVM(ownerVM)
-	//if errGetVM != nil {
-	//	return false, errGetVM
-	//}
-	//
-	//device := vmInfo.VMBlockDisk
 
 	input := &ec2.DetachVolumeInput{
-		//Device:     aws.String("/dev/sdf"),
-		//InstanceId: aws.String("i-01474ef662b89480"),
-		//VolumeId:   aws.String("vol-1234567890abcdef0"),
-
-		//Device:     aws.String(device),	// Required : No
 		InstanceId: aws.String(ownerVM.SystemId), // Required : No
 		VolumeId:   aws.String(diskIID.SystemId), // Required : Yes
 	}
@@ -616,50 +496,10 @@ func convertVolumeStatusToDiskStatus(volumeState string, attachmentList []*ec2.V
 				case AWS_VOLUME_ATTACH_STATE_BUSY:
 					returnStatus = irs.DiskAttached
 				}
-				break // disk는 1개의 vm만 존재
+				break // a disk is attached to one VM only
 			}
 		}
 	}
-
-	//VolumeStateCreating = "creating"
-	//
-	//// VolumeStateAvailable is a VolumeState enum value
-	//VolumeStateAvailable = "available"
-	//
-	//// VolumeStateInUse is a VolumeState enum value
-	//VolumeStateInUse = "in-use"
-	//
-	//// VolumeStateDeleting is a VolumeState enum value
-	//VolumeStateDeleting = "deleting"
-	//
-	//// VolumeStateDeleted is a VolumeState enum value
-	//VolumeStateDeleted = "deleted"
-	//
-	//// VolumeStateError is a VolumeState enum value
-	//VolumeStateError = "error"
-
-	//// VolumeAttachmentStateAttaching is a VolumeAttachmentState enum value
-	//VolumeAttachmentStateAttaching = "attaching"
-	//
-	//// VolumeAttachmentStateAttached is a VolumeAttachmentState enum value
-	//VolumeAttachmentStateAttached = "attached"
-	//
-	//// VolumeAttachmentStateDetaching is a VolumeAttachmentState enum value
-	//VolumeAttachmentStateDetaching = "detaching"
-	//
-	//// VolumeAttachmentStateDetached is a VolumeAttachmentState enum value
-	//VolumeAttachmentStateDetached = "detached"
-	//
-	//// VolumeAttachmentStateBusy is a VolumeAttachmentState enum value
-	//VolumeAttachmentStateBusy = "busy"
-
-	//if strings.EqualFold(, volumeState) {
-	//
-	//}
-	//if !ContainString(DiskStatus, diskReqInfo.DiskType) {
-	//	return errors.New("Disktype : " + diskReqInfo.DiskType + "' is not valid")
-	//}
-	//Status 		DiskStatus	// DiskCreating | DiskAvailable | DiskAttached | DiskDeleting
 
 	return returnStatus, nil
 }
@@ -676,17 +516,15 @@ func (DiskHandler *AwsDiskHandler) convertVolumeInfoToDiskInfo(volumeInfo *ec2.V
 
 	diskInfo.IId = irs.IID{NameId: diskName, SystemId: *volumeInfo.VolumeId}
 	diskInfo.Zone = *volumeInfo.AvailabilityZone
-	// tag에서 빼야하나?
 	diskInfo.DiskSize = strconv.Itoa(int(*volumeInfo.Size))
 	diskInfo.DiskType = *volumeInfo.VolumeType
-	//diskInfo.Status = irs.DiskStatus(*volumeInfo.State) //State: "attached",
 
 	attachments := volumeInfo.Attachments
 	vmId := ""
 	if attachments != nil {
 		for _, attachment := range attachments {
 			if attachment.InstanceId != nil {
-				// disk는 1개의 vm에만 할당되므로 instanceId를 찾으면 더 찾을 필요 없음.
+				// a disk is attached to one VM only, so stop at the first instance found
 				vmId = *attachment.InstanceId
 				break
 			}
@@ -703,31 +541,9 @@ func (DiskHandler *AwsDiskHandler) convertVolumeInfoToDiskInfo(volumeInfo *ec2.V
 
 	if !strings.EqualFold(vmId, "") {
 		diskInfo.OwnerVM = irs.IID{SystemId: vmId}
-		//VmHandler := AwsVMHandler{Client: DiskHandler.Client}
-		//vmInfo, errVm := VmHandler.GetVM(irs.IID{SystemId: vmId})
-		//if errVm != nil {
-		//	return irs.DiskInfo{}, errStatus
-		//}
-		//diskInfo.OwnerVM = vmInfo.IId
 	}
 
 	diskInfo.CreatedTime = *volumeInfo.CreateTime
-
-	// //KeyValueList []KeyValue
-	// var inKeyValueList []irs.KeyValue
-	// //if !reflect.ValueOf(volumeInfo.Encrypted).IsNil() {
-	// inKeyValueList = append(inKeyValueList, irs.KeyValue{Key: "Encrypted", Value: strconv.FormatBool(*volumeInfo.Encrypted)})
-	// //}
-	// if !reflect.ValueOf(volumeInfo.Iops).IsNil() {
-	// 	inKeyValueList = append(inKeyValueList, irs.KeyValue{Key: "Iops", Value: strconv.Itoa(int(*volumeInfo.Iops))})
-	// }
-	// //inKeyValueList = append(inKeyValueList, icbs.KeyValue{Key: "KmsKeyId", Value: *volumeInfo.KmsKeyId})
-	// inKeyValueList = append(inKeyValueList, irs.KeyValue{Key: "MultiAttachEnabled", Value: strconv.FormatBool(*volumeInfo.MultiAttachEnabled)})
-
-	// //inKeyValueList = append(inKeyValueList, icbs.KeyValue{Key: "Tags", Value: strings.Join(volumeInfo.Tags, ",")})
-	// //inKeyValueList = append(inKeyValueList, icbs.KeyValue{Key: "OutpostArn", Value: *volumeInfo.OutpostArn})
-	// diskInfo.KeyValueList = inKeyValueList
-	// cblogger.Debug("keyvalue2")
 
 	// Use irs.StructToKeyValueList to populate KeyValueList
 	diskInfo.KeyValueList = irs.StructToKeyValueList(volumeInfo)

@@ -84,7 +84,6 @@ func handleImage() {
 				} else {
 					fmt.Println("\n==================================================================================================================")
 					cblogger.Info("Image list inquiry Result")
-					//cblogger.Info(result)
 					cblogger.Info("Image Info Count : ", len(result))
 
 					fmt.Println("\n")
@@ -92,9 +91,9 @@ func handleImage() {
 
 					cblogger.Info("Image Info Count : ", len(result))
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// Set the request ID to the first listed item for the get/delete tests.
 					if result != nil {
-						imageReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						imageReqInfo.IId = result[0].IId // use the created ID for get/delete
 					}
 				}
 
@@ -113,26 +112,6 @@ func handleImage() {
 				}
 
 				cblogger.Info("\nGetImage() Test Finished")
-
-				// case 3:
-				// 	cblogger.Infof("[%s] Image Creation Test", imageReqInfo.IId.NameId)
-				// 	result, err := handler.CreateImage(imageReqInfo)
-				// 	if err != nil {
-				// 		cblogger.Infof(imageReqInfo.IId.NameId, " Image Creation 실패 : ", err)
-				// 	} else {
-				// 		cblogger.Infof("Image Creation Result : ", result)
-				// 		imageReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
-				// 		spew.Dump(result)
-				// 	}
-
-				// case 4:
-				// 	cblogger.Infof("[%s] Image Deletion Test", imageReqInfo.IId.NameId)
-				// 	result, err := handler.DeleteImage(imageReqInfo.IId)
-				// 	if err != nil {
-				// 		cblogger.Infof("Failed to Delete the Image : ", err)
-				// 	} else {
-				// 		cblogger.Infof("Image Deletion Result : ", result)
-				// 	}
 			}
 		}
 	}
@@ -147,8 +126,8 @@ func main() {
 	handleImage()
 }
 
-//handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-//(예) ImageHandler.go -> "Image"
+// handlerType : the part of the file name before "Handler" in resources/xxxHandler.go
+// (e.g.) ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ktdrv.KtCloudDriver)
@@ -221,7 +200,7 @@ type Config struct {
 	} `yaml:"ktcloud"`
 }
 
-// 환경변수 CBSPIDER_PATH 설정 후 해당 폴더 하위에 /config/config.yaml 파일 생성해야 함.
+// Set CBSPIDER_ROOT and create /config/config.yaml under it.
 func readConfigFile() Config {
 	rootPath := os.Getenv("CBSPIDER_ROOT")
 	configPath := rootPath + "/cloud-control-manager/cloud-driver/drivers/ktcloud/main/config/config.yaml"
@@ -239,8 +218,6 @@ func readConfigFile() Config {
 	}
 
 	cblogger.Info("Loaded ConfigFile...")
-	//spew.Dump(config)
-	//cblogger.Info(config)
 
 	// NOTE Just for test
 	//cblogger.Info(config.KtCloud.KtCloudAccessKeyID)

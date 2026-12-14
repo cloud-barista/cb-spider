@@ -34,7 +34,7 @@ type AwsClusterHandler struct {
 	Iam            *iam.IAM
 	StsClient      *sts.STS
 	AutoScaling    *autoscaling.AutoScaling
-	TagHandler     *AwsTagHandler // 2024-07-18 TagHandler add
+	TagHandler     *AwsTagHandler
 }
 
 const (
@@ -204,8 +204,6 @@ func (ClusterHandler *AwsClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 			SecurityGroupIds: securityGroupIds,
 			SubnetIds:        subnetIds,
 		},
-		//RoleArn: aws.String("arn:aws:iam::012345678910:role/eks-service-role-AWSServiceRoleForAmazonEKS-J7ONKE3BQ4PI"),
-		//RoleArn: aws.String(roleArn),
 		RoleArn: roleArn,
 		Tags:    tagsMap,
 	}
@@ -350,7 +348,6 @@ func (ClusterHandler *AwsClusterHandler) WaitUntilClusterActive(clusterName stri
 }
 
 func (ClusterHandler *AwsClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
-	//return irs.ClusterInfo{}, nil
 	if ClusterHandler == nil {
 		cblogger.Error("ClusterHandlerIs nil")
 		return nil, errors.New("ClusterHandler is nil")
@@ -397,8 +394,6 @@ func (ClusterHandler *AwsClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -479,8 +474,7 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 		Version:     aws.StringValue(result.Cluster.Version),
 		CreatedTime: aws.TimeValue(result.Cluster.CreatedAt),
 		Status:      convertClusterStatusToClusterInfoStatus(aws.StringValue(result.Cluster.Status)),
-		//AccessInfo:  irs.AccessInfo{Endpoint: *result.Cluster.Endpoint},
-		AccessInfo: irs.AccessInfo{},
+		AccessInfo:  irs.AccessInfo{},
 	}
 	/*
 		NodeGroupList []NodeGroupInfo
@@ -499,7 +493,6 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 		clusterInfo.Network.VpcIID = irs.IID{SystemId: aws.StringValue(result.Cluster.ResourcesVpcConfig.VpcId)}
 
 		// Subnet handling
-		//SubnetIds: ["subnet-0d30ee6b367974a39","subnet-06d5c04b32019b81f","subnet-05c5d26bd2f014591"],
 		if len(result.Cluster.ResourcesVpcConfig.SubnetIds) > 0 {
 			for _, curSubnetId := range result.Cluster.ResourcesVpcConfig.SubnetIds {
 				clusterInfo.Network.SubnetIIDs = append(clusterInfo.Network.SubnetIIDs, irs.IID{SystemId: aws.StringValue(curSubnetId)})
@@ -507,7 +500,6 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 		}
 
 		// Cluster security group handling
-		// ClusterSecurityGroupId: "sg-0bb02bf07fe5f42f0",
 		//@TODO - This security group is auto-created at cluster creation time, so it is intentionally excluded from the CB security group list for now.
 		if !reflect.ValueOf(result.Cluster.ResourcesVpcConfig.ClusterSecurityGroupId).IsNil() {
 			//if *result.Cluster.ResourcesVpcConfig.ClusterSecurityGroupId != "" {
@@ -526,12 +518,6 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 		}
 	}
 
-	// keyValueList := []irs.KeyValue{
-	// 	{Key: "Status", Value: *result.Cluster.Status},
-	// 	{Key: "Arn", Value: *result.Cluster.Arn},
-	// 	{Key: "RoleArn", Value: *result.Cluster.RoleArn},
-	// }
-	// clusterInfo.KeyValueList = keyValueList
 	// Using irs.StructToKeyValueList()
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(result.Cluster)
 	clusterInfo.Network.KeyValueList = irs.StructToKeyValueList(result.Cluster.ResourcesVpcConfig)
@@ -859,8 +845,6 @@ func (ClusterHandler *AwsClusterHandler) DeleteCluster(clusterIID irs.IID) (bool
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return false, err
@@ -1262,14 +1246,11 @@ func (ClusterHandler *AwsClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 	input := &eks.CreateNodegroupInput{
 		// Set mapped AMI type - AWS EKS automatically uses the latest EKS-optimized AMI for this type
 		AmiType: aws.String(amiType),
-		//CapacityType: aws.String("ON_DEMAND"),//Valid Values: ON_DEMAND | SPOT, Required: No
 
-		//ClusterName:   aws.String("cb-eks-cluster"),              //uri, required
 		ClusterName:   aws.String(clusterIID.SystemId),         //uri, required
 		NodegroupName: aws.String(nodeGroupReqInfo.IId.NameId), // required
 		Tags:          aws.StringMap(tags),
-		//NodeRole:      aws.String(eksRoleName), // roleName, required
-		NodeRole: roleArn,
+		NodeRole:      roleArn,
 		ScalingConfig: &eks.NodegroupScalingConfig{
 			DesiredSize: aws.Int64(int64(nodeGroupReqInfo.DesiredNodeSize)),
 			MaxSize:     aws.Int64(int64(nodeGroupReqInfo.MaxNodeSize)),
@@ -1277,31 +1258,10 @@ func (ClusterHandler *AwsClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 		},
 		Subnets: subnetList,
 
-		//DiskSize: 0,
-		//InstanceTypes: ["",""],
-		//Labels : {"key": "value"},
-		//LaunchTemplate: {
-		//	Id: "",
-		//	Name: "",
-		//	Version: ""
-		//},
-
-		//ReleaseVersion: "",
 		RemoteAccess: &eks.RemoteAccessConfig{
 			Ec2SshKey:            &nodeGroupReqInfo.KeyPairIID.SystemId,
 			SourceSecurityGroups: nodeSecurityGroupList,
 		},
-
-		//Taints: [{
-		//	Effect:"",
-		//	Key : "",
-		//	Value :""
-		//}],
-		//UpdateConfig: {
-		//	MaxUnavailable: 0,
-		//	MaxUnavailablePercentage: 0
-		//},
-		//Version: ""
 	}
 
 	// Set optional fields beyond the required ones
@@ -1460,7 +1420,6 @@ func (ClusterHandler *AwsClusterHandler) ListNodeGroup(clusterIID irs.IID) ([]*i
 		nodeGroupInfo, err := ClusterHandler.GetNodeGroup(clusterIID, irs.IID{SystemId: *nodeGroupName})
 		if err != nil {
 			cblogger.Error(err)
-			//return nil, err
 			continue
 		}
 		nodeGroupInfoList = append(nodeGroupInfoList, &nodeGroupInfo)
@@ -1472,8 +1431,6 @@ func (ClusterHandler *AwsClusterHandler) GetNodeGroup(clusterIID irs.IID, nodeGr
 	cblogger.Debugf("Cluster SystemId : [%s] / NodeGroup SystemId : [%s]", clusterIID.SystemId, nodeGroupIID.SystemId)
 
 	input := &eks.DescribeNodegroupInput{
-		//AmiType: "", // Valid Values: AL2_x86_64 | AL2_x86_64_GPU | AL2_ARM_64 | CUSTOM | BOTTLEROCKET_ARM_64 | BOTTLEROCKET_x86_64, Required: No
-		//CapacityType: aws.String("ON_DEMAND"),//Valid Values: ON_DEMAND | SPOT, Required: No
 		ClusterName:   aws.String(clusterIID.SystemId),   //required
 		NodegroupName: aws.String(nodeGroupIID.SystemId), // required
 	}
@@ -1516,14 +1473,11 @@ func (ClusterHandler *AwsClusterHandler) GetAutoScalingGroups(autoScalingGroupNa
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
 	}
 
-	//nodeList := []*irs.IID{}
 	nodeList := []irs.IID{}
 	//AutoScalingGroups
 	if len(result.AutoScalingGroups) > 0 {
@@ -1971,8 +1925,6 @@ func (ClusterHandler *AwsClusterHandler) getRole(role irs.IID) (*iam.GetRoleOutp
 				cblogger.Error(aerr.Error())
 			}
 		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
 			cblogger.Error(err.Error())
 		}
 		return nil, err
@@ -2211,52 +2163,20 @@ func (NodeGroupHandler *AwsClusterHandler) convertNodeGroup(nodeGroupOutput *eks
 	PrintToJson(nodeGroupOutput)
 
 	nodeGroup := nodeGroupOutput.Nodegroup
-	//nodeRole := nodeGroup.NodeRole
-	//version := nodeGroup.Version
-	//releaseVersion := nodeGroup.ReleaseVersion
 
-	//subnetList := nodeGroup.Subnets
-	//nodeGroupStatus := nodeGroup.Status
 	nodeGroupInfo.Status = convertNodeGroupStatusToNodeGroupInfoStatus(aws.StringValue(nodeGroup.Status))
 	instanceTypeList := nodeGroup.InstanceTypes // spec
 
-	//nodes := nodeGroup.Health.Issues[0].ResourceIds // may only contain nodes with issues
 	rootDiskSize := nodeGroup.DiskSize
-	//nodeGroup.Taints // unused
 	nodeGroupTagList := nodeGroup.Tags
 	scalingConfig := nodeGroup.ScalingConfig
-	//nodeGroup.RemoteAccess
 	nodeGroupName := nodeGroup.NodegroupName
 
-	//nodeGroup.LaunchTemplate // unused
-	//clusterName := nodeGroup.ClusterName
-	//capacityType := nodeGroup.CapacityType // "ON_DEMAND"
 	// The runtime builds the response ImageIID.NameId from SystemId, so set both (same as GCP/Azure).
 	amiType := aws.StringValue(nodeGroup.AmiType) // e.g. AL2023_x86_64_STANDARD, AL2023_ARM_64_STANDARD
 	nodeGroupInfo.ImageIID = irs.IID{NameId: amiType, SystemId: amiType}
-	//createTime := nodeGroup.CreatedAt
-	//health := nodeGroup.Health // Code, Message, ResourceIds	// ,"Health":{"Issues":[{"Code":"NodeCreationFailure","Message":"Unhealthy nodes in the kubernetes cluster",
-	//labelList := nodeGroup.Labels
-	//nodeGroupArn := nodeGroup.NodegroupArn
-	//nodeGroupResources := nodeGroup.Resources
-	//nodeGroupResources.AutoScalingGroups // unused
-	//nodeGroupResources.RemoteAccessSecurityGroup // unused
 
-	/*
-		nodes := []irs.IID{}
-		for _, issue := range nodeGroup.Health.Issues {
-			resourceIds := issue.ResourceIds
-			for _, resourceId := range resourceIds {
-				nodes = append(nodes, irs.IID{SystemId: *resourceId})
-			}
-		}
-		nodeGroupInfo.NodeList = nodes
-	*/
-
-	//=============
-	// Query VM nodes
-	//=============
-	// Extract VM list from Auto Scaling group list
+	// query the VM nodes: extract the VM list from the Auto Scaling group list
 	//"Resources":{"AutoScalingGroups":[{"Name":"eks-cb-eks-nodegroup-test-fec135d9-c812-8862-e3b0-7b773ce70d2e"}],
 
 	if !reflect.ValueOf(nodeGroup.Resources).IsNil() {
@@ -2303,7 +2223,6 @@ func (NodeGroupHandler *AwsClusterHandler) convertNodeGroup(nodeGroupOutput *eks
 		}
 		cblogger.Debug(key, *val)
 	}
-	//printToJson(nodeGroupTagList)
 	cblogger.Debug("nodeGroupName=", *nodeGroupName)
 	cblogger.Debug("tag=", nodeGroupTagList[NODEGROUP_TAG])
 	nodeGroupInfo.IId = irs.IID{
@@ -2311,7 +2230,6 @@ func (NodeGroupHandler *AwsClusterHandler) convertNodeGroup(nodeGroupOutput *eks
 		SystemId: *nodeGroupName,
 	}
 	nodeGroupInfo.VMSpecName = *instanceTypeList[0]
-	//nodeGroupInfo.ImageIID
 
 	if !reflect.ValueOf(nodeGroup.RemoteAccess).IsNil() {
 		if !reflect.ValueOf(nodeGroup.RemoteAccess.Ec2SshKey).IsNil() {
@@ -2323,56 +2241,10 @@ func (NodeGroupHandler *AwsClusterHandler) convertNodeGroup(nodeGroupOutput *eks
 
 	nodeGroupInfo.RootDiskSize = strconv.FormatInt(aws.Int64Value(rootDiskSize), 10)
 
-	// TODO : should node list be queried by NodegroupArn?
-	//nodeList := []irs.IID{}
-	//if nodeList != nil {
-	//	for _, nodeId := range nodes {
-	//		nodeList = append(nodeList, irs.IID{NameId: "", SystemId: *nodeId})
-	//	}
-	//}
-	//nodeGroupInfo.NodeList = nodeList
-	//cblogger.Info("NodeGroup")
-	//	{"Nodegroup":
-	//		{"AmiType":"AL2_x86_64"
-	//		,"CapacityType":"ON_DEMAND"
-	//		,"ClusterName":"cb-eks-cluster"
-	//		,"CreatedAt":"2022-08-05T01:51:49.673Z"
-	//		,"DiskSize":20
-	//		,"Health":{
-	//					"Issues":[
-	//							{"Code":"NodeCreationFailure"
-	//							,"Message":"Unhealthy nodes in the kubernetes cluster"
-	//							,"ResourceIds":["i-06ee95583f3f7de5c","i-0a283a92dcce27aa8"]}]},
-	//		"InstanceTypes":["t3.medium"],
-	//		"Labels":{},
-	//		"LaunchTemplate":null,
-	//		"ModifiedAt":"2022-08-05T02:15:14.308Z",
-	//		"NodeRole":"arn:aws:iam::050864702683:role/cb-eks-nodegroup-role",
-	//		"NodegroupArn":"arn:aws:eks:ap-northeast-2:050864702683:nodegroup/cb-eks-cluster/cb-eks-nodegroup-test/fec135d9-c812-8862-e3b0-7b773ce70d2e","NodegroupName":"cb-eks-nodegro
-	//up-test",
-	//		"ReleaseVersion":"1.22.9-20220725",
-	//		"RemoteAccess":{"Ec2SshKey":"cb-webtool","SourceSecurityGroups":["sg-04607666"]},
-	//		"Resources":{"AutoScalingGroups":[{"Name":"eks-cb-eks-nodegroup-test-fec135d9-c812-8862-e3b0-7b773ce70d2e"}],
-	//		"RemoteAccessSecurityGroup":null},
-	//		"ScalingConfig":{"DesiredSize":2,"MaxSize":2,"MinSize":2},
-	//		"Status":"CREATE_FAILED",
-	//		"Subnets":["subnet-262d6d7a","subnet-d0ee6fab","subnet-875a62cb","subnet-e08f5b8b"],
-	//		"Tags":{},
-	//		"Taints":null,
-	//		"UpdateConfig":{"MaxUnavailable":1,"MaxUnavailablePercentage":null},
-	//		"Version":"1.22"}}
-
-	//nodeGroupArn
-	// arn format
-	//arn:partition:service:region:account-id:resource-id
-	//arn:partition:service:region:account-id:resource-type/resource-id
-	//arn:partition:service:region:account-id:resource-type:resource-id
-
 	// Using irs.StructToKeyValueList()
 	nodeGroupInfo.KeyValueList = irs.StructToKeyValueList(nodeGroup)
 
 	PrintToJson(nodeGroupInfo)
-	//return irs.NodeGroupInfo{}, awserr.New(CUSTOM_ERR_CODE_BAD_REQUEST, "extraction error", nil)
 	return nodeGroupInfo, nil
 }
 

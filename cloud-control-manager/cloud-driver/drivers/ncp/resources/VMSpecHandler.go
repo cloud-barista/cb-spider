@@ -187,7 +187,6 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) GetOrgVMSpec(specName string) (string,
 // func (vmSpecHandler *NcpVpcVMSpecHandler) mappingVMSpecInfo(ImageId string, NcpVMSpec *vserver.Product) irs.VMSpecInfo {
 func (vmSpecHandler *NcpVpcVMSpecHandler) mappingVMSpecInfo(ImageId string, vmSpec *vserver.ServerSpec) irs.VMSpecInfo {
 	cblogger.Debug("NCP VPC Cloud driver: called mappingVMSpecInfo()!")
-	// spew.Dump(vmSpec)
 
 	if strings.EqualFold(ImageId, "") {
 		newErr := fmt.Errorf("Invalid ImageId!!")
@@ -287,7 +286,6 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) getNcpVpcVMSpecList() ([]*vserver.Serv
 
 	var vmSpecList []*vserver.ServerSpec
 	for _, image := range imgListResult {
-		// cblogger.Infof("\n### Lookup by NCP VPC Image ID(ImageProductCode) : [%s]", image.IId.SystemId)
 
 		specReq := vserver.GetServerSpecListRequest{
 			RegionCode:    &vmSpecHandler.RegionInfo.Region, //CAUTION!!
@@ -302,7 +300,6 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) getNcpVpcVMSpecList() ([]*vserver.Serv
 		}
 		LoggingInfo(callLogInfo, callLogStart)
 
-		// spew.Dump(result)
 		if len(result.ServerSpecList) < 1 {
 			rtnErr := logAndReturnError(callLogInfo, "# VMSpec info corresponding to the Image ID does Not Exist!!", "")
 			return nil, rtnErr
@@ -340,7 +337,6 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) getNcpVpcVMSpec(specName string) (*vse
 	}
 	LoggingInfo(callLogInfo, callLogStart)
 
-	// spew.Dump(result)
 	if len(result.ServerSpecList) < 1 {
 		rtnErr := logAndReturnError(callLogInfo, "The VMSpec Name does Not Exist!!", "")
 		return nil, rtnErr
@@ -369,7 +365,6 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) getNcpVpcServerProductCode(specName st
 		return "", newErr
 	}
 
-	// spew.Dump(result)
 	if len(*vmSpec.ServerProductCode) < 1 {
 		newErr := fmt.Errorf("Failed to Get ServerProductCode from NCP VPC : ", err)
 		cblogger.Error(newErr.Error())

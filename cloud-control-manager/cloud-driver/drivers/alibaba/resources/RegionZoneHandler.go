@@ -18,7 +18,7 @@ type AlibabaRegionZoneHandler struct {
 	Client *ecs.Client
 }
 
-// 모든 Region 및 Zone 정보 조회
+// Get all Region and Zone info
 func (regionZoneHandler AlibabaRegionZoneHandler) ListRegionZone() ([]*irs.RegionZoneInfo, error) {
 	result, err := DescribeRegions(regionZoneHandler.Client)
 	if err != nil {
@@ -75,7 +75,7 @@ func (regionZoneHandler AlibabaRegionZoneHandler) ListRegionZone() ([]*irs.Regio
 	return regionZoneInfoList, nil
 }
 
-// 모든 Region 정보 조회(json return)
+// Get all Region info (returns json)
 func (regionZoneHandler AlibabaRegionZoneHandler) ListOrgRegion() (string, error) {
 	result, err := DescribeRegions(regionZoneHandler.Client)
 	if err != nil {
@@ -89,8 +89,8 @@ func (regionZoneHandler AlibabaRegionZoneHandler) ListOrgRegion() (string, error
 	return jsonString, errJson
 }
 
-// 모든 Zone 정보 조회(json return)
-// Region에 따라 zone 정보가 달려있으므로 region 조회 후 -> zone 정보 조회
+// Get all Zone info (returns json)
+// Zone info depends on the Region, so query the Region first, then the Zone info
 func (regionZoneHandler AlibabaRegionZoneHandler) ListOrgZone() (string, error) {
 	regionsResult, err := DescribeRegions(regionZoneHandler.Client)
 	if err != nil {
@@ -116,7 +116,7 @@ func (regionZoneHandler AlibabaRegionZoneHandler) ListOrgZone() (string, error) 
 	return jsonString, errJson
 }
 
-// 특정 Region에 대한 정보 조회.
+// Get info of a specific Region.
 func (regionZoneHandler AlibabaRegionZoneHandler) GetRegionZone(reqRegionId string) (irs.RegionZoneInfo, error) {
 	regionInfo := irs.RegionZoneInfo{}
 	result, err := DescribeRegions(regionZoneHandler.Client)

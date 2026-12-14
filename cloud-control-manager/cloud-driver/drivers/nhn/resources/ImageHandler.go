@@ -56,9 +56,6 @@ func (imageHandler *NhnCloudImageHandler) ListImage() ([]*irs.ImageInfo, error) 
 	}
 	LoggingInfo(callLogInfo, start)
 
-	// cblogger.Info("\n\n### nhnImageList : ")
-	// spew.Dump(nhnImageList)
-
 	var imageInfoList []*irs.ImageInfo
 	for _, nhnImage := range nhnImageList {
 		imageInfo := imageHandler.mappingImageInfo(nhnImage)
@@ -79,7 +76,6 @@ func (imageHandler *NhnCloudImageHandler) GetImage(imageIID irs.IID) (irs.ImageI
 	}
 
 	start := call.Start()
-	// nhnImage, err := comimages.Get(imageHandler.VMClient, imageIID.SystemId).Extract() // VM Client
 	nhnImage, err := images.Get(imageHandler.ImageClient, imageIID.SystemId).Extract() // Image Client
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get NHN Cloud Image Info. [%v]", err.Error())
@@ -136,7 +132,6 @@ func (imageHandler *NhnCloudImageHandler) CheckWindowsImage(imageIID irs.IID) (b
 	}
 
 	start := call.Start()
-	// nhnImage, err := comimages.Get(imageHandler.VMClient, imageIID.SystemId).Extract() // VM Client
 	nhnImage, err := images.Get(imageHandler.ImageClient, imageIID.SystemId).Extract() // Image Client
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get NHN Cloud Image Info. [%v]", err.Error())
@@ -188,7 +183,7 @@ func (imageHandler *NhnCloudImageHandler) mappingImageInfo(image images.Image) *
 	platform = irs.Linux_UNIX
 
 	imageInfo := &irs.ImageInfo{
-		// 2025-01-18: Postpone the deprecation of IID, so revoke IID changes.
+		// IID deprecation is postponed, so IID changes are reverted.
 		IId: irs.IID{
 			NameId:   image.ID,
 			SystemId: image.ID,

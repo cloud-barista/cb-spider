@@ -1,4 +1,4 @@
-# Image Guest OS : Ubuntu Linux 18.04 LTS Bionic Beaver Minimal Install (amd64) 기준
+# Based on Image Guest OS: Ubuntu Linux 18.04 LTS Bionic Beaver Minimal Install (amd64)
 # VM Spec : vCPU: 2, Mem: 8GB
 
 export CONN_CONFIG=ibm-us-east-1-config

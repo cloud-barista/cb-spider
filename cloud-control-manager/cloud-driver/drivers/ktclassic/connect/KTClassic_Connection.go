@@ -45,12 +45,6 @@ func init() {
 func (cloudConn *KtCloudConnection) CreateVMHandler() (irs.VMHandler, error) {
 	cblogger.Info("KT Cloud Driver: called CreateVMHandler()!")
 
-	//NOTE Just for Test!!
-	// cblogger.Info("cloudConn.CredentialInfo.ClientId : ")
-	// spew.Dump(cloudConn.CredentialInfo.ClientId)
-	// cblogger.Info("cloudConn.RegionInfo : ")
-	// spew.Dump(cloudConn.RegionInfo)
-
 	vmHandler := ktrs.KtCloudVMHandler{
 		CredentialInfo: cloudConn.CredentialInfo,
 		RegionInfo:     cloudConn.RegionInfo,

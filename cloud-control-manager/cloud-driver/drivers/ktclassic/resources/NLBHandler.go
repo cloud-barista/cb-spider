@@ -72,7 +72,7 @@ func (nlbHandler *KtCloudNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (irs.NLBI
 		Name:            nlbReqInfo.IId.NameId,             // Required
 		ZoneId:          nlbHandler.RegionInfo.Zone,        // Required
 		NLBOption:       DefaultNLBOption,                  // Required
-		ServiceIP:       "",                                // Required. KT Cloud Virtual IP. $$$ In case of an empty value(""), it is newly created.
+		ServiceIP:       "",                                // Required. KT Cloud Virtual IP. In case of an empty value(""), it is newly created.
 		ServicePort:     nlbReqInfo.Listener.Port,          // Required
 		ServiceType:     nlbReqInfo.Listener.Protocol,      // Required
 		HealthCheckType: nlbReqInfo.HealthChecker.Protocol, // Required
@@ -130,7 +130,6 @@ func (nlbHandler *KtCloudNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(result)
 
 	time.Sleep(time.Second * 1) // Before 'return'
 	// To Prevent the Error : "Unable to execute API command listTags due to ratelimit timeout"
@@ -139,8 +138,6 @@ func (nlbHandler *KtCloudNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		cblogger.Info("# KT Cloud NLB does Not Exist!!")
 		return nil, nil // Not Return Error
 	}
-	// cblogger.Info("\n\n### nlbResp.Listnlbsresponse : ")
-	// spew.Dump(nlbResp.Listnlbsresponse)
 
 	var nlbInfoList []*irs.NLBInfo
 	for _, nlb := range nlbResp.Listnlbsresponse.NLB {
@@ -245,8 +242,6 @@ func (nlbHandler *KtCloudNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {
 		return false, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// cblogger.Info("\n\n### delResult : ")
-	// spew.Dump(nlbResp)
 
 	if !delResp.Deletenlbresponse.Success {
 		newErr := fmt.Errorf("Failed to Delete the NLB!! : [%s] ", delResp.Deletenlbresponse.Displaytext)
@@ -351,9 +346,6 @@ func (nlbHandler *KtCloudNLBHandler) AddVMs(nlbIID irs.IID, vmIIDs *[]irs.IID) (
 			return irs.VMGroupInfo{}, newErr
 		}
 		LoggingInfo(callLogInfo, start)
-		// cblogger.Info("\n\n### AddVMResp : ")
-		// spew.Dump(addVMResp)
-		// cblogger.Info("\n")
 		cblogger.Infof("# ServiceId of the VM : %s : %d ", vmId, addVMResp.Addnlbvmresponse.ServiceId)
 
 		time.Sleep(time.Second * 1)
@@ -432,9 +424,6 @@ func (nlbHandler *KtCloudNLBHandler) RemoveVMs(nlbIID irs.IID, vmIIDs *[]irs.IID
 			return false, newErr
 		}
 		LoggingInfo(callLogInfo, start)
-		// cblogger.Info("\n\n### RemoveResp : ")
-		// spew.Dump(removeResp)
-		// cblogger.Info("\n")
 
 		time.Sleep(time.Second * 1) // Before 'return'
 		// To Prevent the Error : "Unable to execute API command listTags due to ratelimit timeout"
@@ -480,8 +469,6 @@ func (nlbHandler *KtCloudNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.H
 		cblogger.Error(newErr.Error())
 		return irs.HealthInfo{}, newErr
 	}
-	// cblogger.Info("\n\n### nlbResp.Listnlbsresponse : ")
-	// spew.Dump(nlbResp.Listnlbvmsresponse)
 
 	vmHandler := KtCloudVMHandler{
 		RegionInfo: nlbHandler.RegionInfo,
@@ -605,7 +592,6 @@ func (nlbHandler *KtCloudNLBHandler) getVMGroupInfo(nlbId string) (irs.VMGroupIn
 		return irs.VMGroupInfo{}, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// spew.Dump(nlbResp)
 
 	time.Sleep(time.Second * 1) // Before 'return'
 	// To Prevent the Error : "Unable to execute API command listTags due to ratelimit timeout"
@@ -614,8 +600,6 @@ func (nlbHandler *KtCloudNLBHandler) getVMGroupInfo(nlbId string) (irs.VMGroupIn
 		cblogger.Info("# NLB VM does Not Exist Yet!!")
 		return irs.VMGroupInfo{}, nil // Not Return Error
 	}
-	// cblogger.Info("\n\n### nlbResp.Listnlbsresponse : ")
-	// spew.Dump(nlbResp.Listnlbvmsresponse)
 
 	vmGroupInfo := irs.VMGroupInfo{
 		Protocol: serviceProtocol, // Caution!!
@@ -687,8 +671,6 @@ func (nlbHandler *KtCloudNLBHandler) getServiceIdWithVMId(nlbId string, vmId str
 		cblogger.Error(newErr.Error())
 		return 0, newErr
 	}
-	// cblogger.Info("\n\n### nlbResp.Listnlbsresponse : ")
-	// spew.Dump(nlbResp.Listnlbvmsresponse)
 
 	var serviceId int // Not 'string'
 	for _, vm := range nlbResp.Listnlbvmsresponse.NLBVM {
@@ -709,8 +691,6 @@ func (nlbHandler *KtCloudNLBHandler) getServiceIdWithVMId(nlbId string, vmId str
 
 func (nlbHandler *KtCloudNLBHandler) mappingNlbInfo(nlb *ktsdk.NLB) (irs.NLBInfo, error) {
 	cblogger.Info("KT Cloud Driver: called mappingNlbInfo()")
-	// cblogger.Info("\n\n### nlb : ")
-	// spew.Dump(nlb)
 
 	nlbInfo := irs.NLBInfo{
 		IId: irs.IID{
@@ -787,8 +767,6 @@ func (nlbHandler *KtCloudNLBHandler) getKTCloudNLB(nlbId string) (*ktsdk.NLB, er
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, start)
-	// cblogger.Info("\n# nlbResp : ")
-	// spew.Dump(nlbResp)
 
 	time.Sleep(time.Second * 1) // Before 'return'
 	// To Prevent the Error : "Unable to execute API command listTags due to ratelimit timeout"
@@ -798,8 +776,6 @@ func (nlbHandler *KtCloudNLBHandler) getKTCloudNLB(nlbId string) (*ktsdk.NLB, er
 		cblogger.Error(newErr.Error())
 		return nil, newErr
 	}
-	// cblogger.Info("\n\n### result.Listnlbsresponse : ")
-	// spew.Dump(result.Listnlbsresponse)
 
 	return &nlbResp.Listnlbsresponse.NLB[0], nil
 }

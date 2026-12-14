@@ -1010,7 +1010,6 @@ func getRawInstance(vmIID irs.IID, vpcService *vpcv1.VpcV1, ctx context.Context)
 				}
 				instances, _, err = vpcService.ListInstancesWithContext(ctx, listInstanceOptionsNext)
 				if err != nil {
-					// LoggingError(hiscallInfo, err)
 					return vpcv1.Instance{}, err
 					//break
 				}
@@ -1039,8 +1038,6 @@ func getSuspendVMCheck(status string) error {
 		return errors.New(fmt.Sprintf("can't ReBoot VM when your VM Status is %s", status))
 	case "deleting":
 		return errors.New("can't ReBoot VM when your VM Status is Terminating")
-	//case "starting":
-	//	return errors.New("can't ReBoot VM when your VM Status is Creating ")
 	case "":
 		return errors.New("can't ReBoot VM when your VM Status is NotExist")
 	default:
@@ -1057,8 +1054,6 @@ func getResumeVMCheck(status string) error {
 		return errors.New(fmt.Sprintf("can't ReBoot VM when your VM Status is %s", status))
 	case "deleting":
 		return errors.New("can't ReBoot VM when your VM Status is Terminating")
-	//case "starting":
-	//	return errors.New("can't ReBoot VM when your VM Status is Creating ")
 	case "":
 		return errors.New("can't ReBoot VM when your VM Status is NotExist")
 	default:
@@ -1071,8 +1066,6 @@ func getRebootCheck(status string) error {
 		return nil
 	case "deleting":
 		return errors.New("can't ReBoot VM when your VM Status is Terminating")
-	//case "starting":
-	//	return errors.New("can't ReBoot VM when your VM Status is Creating")
 	case "":
 		return errors.New("can't ReBoot VM when your VM Status is NotExist")
 	default:
@@ -1096,7 +1089,7 @@ func convertInstanceStatus(status string) (irs.VMStatus, error) {
 		return irs.Terminating, nil
 	case "running":
 		return irs.Running, nil
-	// TODO: starting and Creating 구분 못함.
+	// TODO: cannot distinguish starting from Creating.
 	case "starting":
 		return irs.Resuming, nil
 	case "":

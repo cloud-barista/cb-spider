@@ -86,14 +86,11 @@ func (vmSpecHandler *KtCloudVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 		return nil, errors.New("Failed to Get Image list!!")
 	}
 
-	// Populate the Global Map : globalImageMap
-	// cblogger.Infof("\n\n### Image list count in globalImageMap :  [%d]\n", len(globalImageMap))
 	if len(globalImageMap) < 1 {
 		for _, imageInfo := range imageInfoList {
 			globalImageMap[imageInfo.Name] = imageInfo
 		}
 	}
-	// cblogger.Infof("\n\n### Image list count in globalImageMap :  [%d]\n", len(globalImageMap))
 
 	productList, err := vmSpecHandler.Client.ListAvailableProductTypes(vmSpecHandler.RegionInfo.Zone)
 	if err != nil {
@@ -101,8 +98,6 @@ func (vmSpecHandler *KtCloudVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 		cblogger.Error(newErr.Error())
 		return nil, newErr
 	}
-	// cblogger.Infof("### Spec list Count : [%d]", len(productList.Listavailableproducttypesresponse.ProductTypes))
-	// spew.Dump(productList)
 
 	if len(productList.Listavailableproducttypesresponse.ProductTypes) < 1 {
 		return nil, errors.New("Failed to Find Any Product types!!")
@@ -139,12 +134,6 @@ func (vmSpecHandler *KtCloudVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 							break
 						}
 					}
-					// if !found {
-					// 	existingSpec.KeyValueList = append(existingSpec.KeyValueList, irs.KeyValue{
-					// 		Key:   "CorrespondingImageIds",
-					// 		Value: image.IId.SystemId,
-					// 	})
-					// }
 				} else {
 					// If the VMSpec is new, add it to the map and initialize the corresponding images list in KeyValueList
 					vmSpecInfo.KeyValueList = append(vmSpecInfo.KeyValueList, irs.KeyValue{
@@ -153,60 +142,40 @@ func (vmSpecHandler *KtCloudVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 					})
 					vmSpecMap[vmSpecInfo.Name] = &vmSpecInfo
 				}
-				// time.Sleep(30 * time.Millisecond)
-				// To prvent error : "Unable to execute API command listAvailableProductTypes  due to ratelimit timeout"
 			}
 		}
 	}
 
 	// Reinitialize the Global Map to Clear all data : globalImageMap
 	globalImageMap = make(map[string]*irs.ImageInfo)
-	// cblogger.Infof("\n\n### Image list count in globalImageMap :  [%d]\n", len(globalImageMap))
 
 	var vmSpecInfoList []*irs.VMSpecInfo
 	for _, specInfo := range vmSpecMap {
 		vmSpecInfoList = append(vmSpecInfoList, specInfo)
 	}
-	// cblogger.Info("# Supported VM Spec count : ", len(vmSpecInfoList))
 	return vmSpecInfoList, nil
 }
 
 // Extract instance Specification information
 func (vmSpecHandler *KtCloudVMSpecHandler) mappingVMSpecInfo(productType *ktsdk.ProductTypes) (irs.VMSpecInfo, error) {
 	cblogger.Info("KT Classic driver: called mappingVMSpecInfo()!")
-	// spew.Dump(vmSpec)
 
 	// Caution: If you use # instead of ! as the string split symbol below, the entire string will not be delivered through the CB-Spider API, only up to the #.
 	ktVMSpecId := productType.ServiceOfferingId + "!" + productType.DiskOfferingId + "_disk" + productType.DiskOfferingDesc
 	ktVMSpecString := productType.ServiceOfferingDesc
-	// ex) productType.Serviceofferingdesc => "XS71 12vCore 16GB" //Caution!!
-	// vCpuCount := strtmp[5:7]
-	// productMem := strtmp[13:15]
 
 	// Split the string based on " " (space) using the Split function
 	specSlice := strings.Split(ktVMSpecString, " ")
-	// for _, str := range specSlice {
-	// 	cblogger.Infof("Splitted string : [%s]", str)
-	// }
-
-	// KT Cloud provides the number of cores in the form of '4vcore' or '16vCore'. (Be careful with string processing, number of digits, and case sensitivity)
-	// vCpuCount := productVCpu[0:2] // 24vCore is fine, but 1vCore has a different total number of digits, so it's not appropriate
 
 	productVCpu := strings.Replace(specSlice[1], "C", "c", 1) // If there is an uppercase C, change it to lowercase c ex) 1vCore -> 1vcore
 	productVCpu = strings.TrimSuffix(productVCpu, "vcore")    // Remove 'vcore' from the right side of the string
 	productMem := strings.TrimRight(specSlice[2], "GB")       // Remove G and B from the right side of the string
-	//productMem := strings.TrimSuffix(specSlice[2], "GB")
 
 	MemCountGb, err := strconv.Atoi(productMem) // Convert string to number
 	if err != nil {
 		cblogger.Error(err)
 	}
 	MemCountMbStr := strconv.Itoa(MemCountGb * 1024) // Convert number to string
-
-	// In case: productType.DiskOfferingDesc : 100G (After Disk Add)
-	// if len(productType.DiskOfferingId) > 1 {
-	// 	ktVMSpecID = productType.ServiceOfferingId + "#" + productType.DiskOfferingId + "_disk" + productType.DiskOfferingDesc
-	// }
 
 	vmSpecInfo := irs.VMSpecInfo{
 		Region:     productType.ZoneDesc,

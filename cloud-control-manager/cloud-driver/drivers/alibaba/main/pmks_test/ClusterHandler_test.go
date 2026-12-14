@@ -45,9 +45,9 @@ func getClusterHandler() (irs.ClusterHandler, error) {
 	return clusterHandler, nil
 }
 
-// K8S 버전 변경
-// 기존에 정상적으로 생되던 K8S 버전이 지금은 지원안됨
-// K8S 버전을 지원되는 버전으로 변경
+// Change the K8S version
+// The K8S version that used to work is no longer supported
+// Change it to a supported version
 //
 //	"message":"The specified KubernetesVersion 1.22.10-aliyun.1 is invalid,
 //	allowd values are [1.24.6-aliyun.1 1.22.15-aliyun.1]
@@ -133,7 +133,7 @@ func TestCreateClusterWith1NodeGroup(t *testing.T) {
 		NodeGroupList: []irs.NodeGroupInfo{
 			{
 				IId: irs.IID{NameId: "nodepoolx101", SystemId: ""},
-				// ImageIID:        irs.IID{NameId: "", SystemId: "ubuntu_20_04_x64_20G_alibase_20220824.vhd"}, //옵션, Not Working
+				// ImageIID:        irs.IID{NameId: "", SystemId: "ubuntu_20_04_x64_20G_alibase_20220824.vhd"}, // optional, not working
 				VMSpecName:      "ecs.c6.xlarge",
 				RootDiskType:    "cloud_essd",
 				RootDiskSize:    "70",
@@ -195,7 +195,7 @@ func TestGetCluster(t *testing.T) {
 	}
 }
 
-// 마지막 테스트로 이동
+// Moved to the last test
 // func TestDeleteCluster(t *testing.T) {
 // }
 
@@ -208,7 +208,7 @@ func TestAddNodeGroup(t *testing.T) {
 
 	new_node_group := &irs.NodeGroupInfo{
 		IId: irs.IID{NameId: "nodepool-x", SystemId: ""},
-		// ImageIID:        irs.IID{NameId: "", SystemId: "ubuntu_20_04_x64_20G_alibase_20220824.vhd"}, // 옵션, 설정해도 안됨
+		// ImageIID:        irs.IID{NameId: "", SystemId: "ubuntu_20_04_x64_20G_alibase_20220824.vhd"}, // optional, no effect even when set
 		VMSpecName:      "ecs.c6.xlarge",
 		RootDiskType:    "cloud_essd",
 		RootDiskSize:    "70",
@@ -239,7 +239,7 @@ func TestAddNodeGroupTokyo(t *testing.T) {
 
 	new_node_group := &irs.NodeGroupInfo{
 		IId: irs.IID{NameId: "nodepool-x2", SystemId: ""},
-		// ImageIID:        irs.IID{NameId: "", SystemId: "ubuntu_20_04_x64_20G_alibase_20220824.vhd"}, // 옵션, 설정해도 안됨
+		// ImageIID:        irs.IID{NameId: "", SystemId: "ubuntu_20_04_x64_20G_alibase_20220824.vhd"}, // optional, no effect even when set
 		VMSpecName:      "ecs.c6.xlarge",
 		RootDiskType:    "cloud_essd",
 		RootDiskSize:    "70",

@@ -26,7 +26,7 @@ func init() {
 	cblog.SetLevel("debug")
 }
 
-// GCP에서 다운로드한 JSON파일 포멧
+// Format of the JSON key file downloaded from GCP
 type Config struct {
 	Type         string `json:"type"`
 	ProjectID    string `json:"project_id"`
@@ -65,7 +65,7 @@ const (
 	// zone   = "us-central1-b"
 )
 
-// 환경변수 : GOOGLE_APPLICATION_CREDENTIALS - 인증용 .json 파일의 위치
+// Env var GOOGLE_APPLICATION_CREDENTIALS holds the path of the credentials .json file
 func GetResourceHandler(handlerType HandlerType) (interface{}, error) {
 	cloudDriver := new(gcpdrv.GCPDriver)
 

@@ -1054,15 +1054,6 @@ func (securityHandler *NcpVpcSecurityHandler) RemoveRules(sgIID irs.IID, securit
 		}
 	}
 
-	// // Return Current S/G Info.
-	// sgInfo, err := securityHandler.GetSecurity(irs.IID{SystemId: sgNo})
-	// if err != nil {
-	// 	cblogger.Error(err.Error())
-	// 	LoggingError(callLogInfo, err)
-	// 	return false, err
-	// }
-	// spew.Dump(sgInfo)
-
 	return true, nil
 }
 

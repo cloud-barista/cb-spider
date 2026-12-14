@@ -637,7 +637,7 @@ func (nlbHandler *OpenStackNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs
 		} else if strings.EqualFold(strings.ToUpper(member.OperatingStatus), "DRAINING") {
 			unHealthVMs = append(unHealthVMs, vmIID)
 		} else {
-			// OFFLINE DEGRADED ERROR NO_MONITOR 일 경우, HealthCheck 결과가 멤버에 제대로 갱신되지 않는 octavia 이슈일 수 있음
+			// OFFLINE/DEGRADED/ERROR/NO_MONITOR may be an Octavia issue where the health check result is not propagated to the member
 			if strings.ToUpper(vm.Status) == "ACTIVE" {
 				member.OperatingStatus = "ONLINE"
 				healthVMs = append(healthVMs, vmIID)
@@ -861,7 +861,7 @@ func (nlbHandler *OpenStackNLBHandler) getVMGroup(nlb loadbalancers.LoadBalancer
 
 	vmIIds := make([]irs.IID, 0)
 	for _, member := range *members {
-		// 생성시 member의 이름을 vm의 이름과 동일하게 설정.
+		// set the member name to the VM name on creation
 		vm, err := nlbHandler.getRawVMByName(member.Name)
 		if err == nil {
 			vmIIds = append(vmIIds, irs.IID{
@@ -1117,7 +1117,6 @@ func (nlbHandler *OpenStackNLBHandler) getMemberCreateOpt(vmIIds []irs.IID, port
 		subnetID := ""
 		portResource, _ := GetPortByDeviceID(nlbHandler.NetworkClient, vm.ID)
 		if portResource != nil {
-			// Subnet 정보 설정
 			if len(portResource.FixedIPs) > 0 {
 				ipInfo := portResource.FixedIPs[0]
 				subnetID = ipInfo.SubnetID
@@ -1174,7 +1173,7 @@ func (nlbHandler *OpenStackNLBHandler) getPoolCreateOpt(nlbReqInfo irs.NLBInfo, 
 		return pools.CreateOpts{}, errors.New("invalid vmGroup Port")
 	}
 
-	// TODO : GET에서 해당 Description 이용
+	// TODO: use Description in GET
 	vmGroupPortSticker := generateVMGroupPortDescription(portInt)
 	return pools.CreateOpts{
 		LoadbalancerID: nlbId,
@@ -1285,7 +1284,6 @@ func (nlbHandler *OpenStackNLBHandler) getNLBRawPublicIP(nlbIId irs.IID) (floati
 }
 
 func (nlbHandler *OpenStackNLBHandler) AssociatePublicIP(nlbPortId string) (bool, error) {
-	// PublicIP 생성
 	externVPCID, err := GetPublicVPCInfo(nlbHandler.NetworkClient, "ID")
 	if err != nil {
 		return false, err

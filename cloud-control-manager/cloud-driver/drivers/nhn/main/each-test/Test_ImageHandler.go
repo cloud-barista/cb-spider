@@ -82,7 +82,6 @@ func handleImage() {
 				} else {
 					fmt.Println("\n==================================================================================================================")
 					cblogger.Info("Result of ListImage()")
-					//cblogger.Info(result)
 					cblogger.Info("ListImage() count : ", len(result))
 					fmt.Println("\n")
 					spew.Dump(result)
@@ -149,7 +148,6 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	cloudDriver = new(nhndrv.NhnCloudDriver)
 
 	config := readConfigFile()
-	// spew.Dump(config)
 
 	connectionInfo := idrv.ConnectionInfo{
 		CredentialInfo: idrv.CredentialInfo{

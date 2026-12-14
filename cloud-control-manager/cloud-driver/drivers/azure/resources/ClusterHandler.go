@@ -983,18 +983,18 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 		}
 	}
 
-	// Azure의 SSH키는 클러스터 의존, NodeGroup에 의존하지 않음
+	// Azure's SSH key belongs to the cluster, not the NodeGroup
 	var sshKeyIID *irs.IID
 	for i, nodeGroup := range nodeGroups {
 		// require Name
 		if nodeGroup.IId.NameId == "" {
 			return errors.New("nodeGroup Name Empty")
 		}
-		// image지정 제공 안함(Azure에서 기본적으로 매핑.)
+		// image cannot be specified (Azure maps it by default)
 		if nodeGroup.ImageIID.NameId != "" || nodeGroup.ImageIID.SystemId != "" {
 			return errors.New("The Cluster in Azure does not provide Image Designation. Please remove the name of the image and try")
 		}
-		// vmSpec CPU 2이상
+		// vmSpec requires 2 or more CPUs
 		if nodeGroup.VMSpecName == "" {
 			return errors.New("nodeGroup VMSpecName Empty")
 		}
@@ -1006,7 +1006,7 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 			sshKeyIID = &keyIID
 		}
 		if i != 0 && sshKeyIID != nil {
-			// NameId, SystemId 둘다 값이 있음
+			// both NameId and SystemId have values
 			if nodeGroup.KeyPairIID.NameId != "" && nodeGroup.KeyPairIID.SystemId != "" {
 				if nodeGroup.KeyPairIID.NameId != sshKeyIID.NameId || nodeGroup.KeyPairIID.SystemId != sshKeyIID.SystemId {
 					return errors.New("the SSHkey in the Azure Cluster NodeGroup must all be the same")
@@ -1041,7 +1041,7 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 		if !checkVMSpecCore {
 			return errors.New(fmt.Sprintf("VMSpec for nodeGroup must have at least 2 cores."))
 		}
-		// RootDiskType 제공하지 않음 PremiumSSD
+		// RootDiskType is not provided; PremiumSSD
 		if !(nodeGroup.RootDiskType == "" || strings.ToLower(nodeGroup.RootDiskType) == "default" || strings.ToLower(nodeGroup.RootDiskType) == "PremiumSSD") {
 			return errors.New(fmt.Sprintf("The RootDiskType of the Azure Cluster NodeGroup provides Premium SSDs only. Set the RootDiskType of NodeGroup to default or Premium SSD."))
 		}
@@ -1124,7 +1124,6 @@ func (ac *AzureClusterHandler) deleteDnsZone(clusterName string) {
 }
 
 func checkValidationCreateCluster(clusterReqInfo irs.ClusterInfo, virtualMachineSizesClient *armcompute.VirtualMachineSizesClient, regionInfo idrv.RegionInfo, ctx context.Context) error {
-	// nodegroup 확인
 	err := checkValidationNodeGroups(clusterReqInfo.NodeGroupList, virtualMachineSizesClient, regionInfo, ctx)
 	// network
 	if err != nil {
@@ -1380,8 +1379,6 @@ func generatorServiceCidrDNSServiceIP(subnetCidr string) (ServiceCidr string, DN
 			break
 		}
 	}
-	// 허용 범위중 서브넷 범위중 가장 큰 ?.?.?.?/9 대역이여도,
-	//ServiceCidr = fmt.Sprintf("10.128.0.0/%d", networkRange)
 	if ServiceCidr == "" {
 		return "", "", errors.New("the cidr on the current subnet and the serviceCidr on the cb-spider are overlapping. The areas of ServiceCidr checking for superposition in cb-spider are 10.0.0.0/16 to 10.255.0.0/16, and 172.16.0.0 to 172.29.0")
 	}
@@ -1508,7 +1505,7 @@ func generateAgentPoolProfileProperties(nodeGroupInfo irs.NodeGroupInfo, subnet 
 		Mode:               (*armcontainerservice.AgentPoolMode)(toStrPtr(string(armcontainerservice.AgentPoolModeSystem))), // User? System?
 		EnableNodePublicIP: toBoolPtr(true),
 		EnableAutoScaling:  toBoolPtr(nodeGroupInfo.OnAutoScaling),
-		// MinCount가 있으려면 true 여야함
+		// must be true for MinCount to apply
 		VnetSubnetID: subnet.ID,
 	}
 	// Azure rejects minCount/maxCount when enableAutoScaling is false,
@@ -1552,7 +1549,7 @@ func generateAgentPoolProfile(nodeGroupInfo irs.NodeGroupInfo, subnet armnetwork
 		Mode:               (*armcontainerservice.AgentPoolMode)(toStrPtr(string(armcontainerservice.AgentPoolModeSystem))), // User? System?
 		EnableNodePublicIP: toBoolPtr(true),
 		EnableAutoScaling:  toBoolPtr(nodeGroupInfo.OnAutoScaling),
-		// MinCount가 있으려면 true 여야함
+		// must be true for MinCount to apply
 		VnetSubnetID: subnet.ID,
 	}
 	if !nodeGroupInfo.OnAutoScaling {
@@ -1680,7 +1677,7 @@ func applySecurityGroupList(sourceSecurity armnetwork.SecurityGroup, targetSecur
 			update := inboundsgRule
 			update.Properties.Priority = inboundsgRule.Properties.Priority
 			if *update.Properties.Priority >= 500 {
-				// AKS baseRule 회피: +100 offset to avoid conflicts with AKS default rules.
+				// +100 offset to avoid conflicts with AKS default rules.
 				// Skip rules whose adjusted priority would exceed Azure's 4096 limit.
 				adjusted := *inboundsgRule.Properties.Priority + 100
 				if adjusted > 4096 {
@@ -1774,7 +1771,7 @@ func applySecurityGroup(clusterIID irs.IID, sourceSecurityGroupIID irs.IID, clus
 	//}
 	err = applySecurityGroupList(*sourceSecurityGroup, []armnetwork.SecurityGroup{clusterBaseSecurityGroup}, securityRulesClient, ctx)
 	return err
-	// virtualMachineScaleSet에서, VirtualMachineProfile.NetworkProfile.NetworkInterfaceConfigurations에서 Primary 확인 후, NetworkSecurityGroup를 가져와, 수정
+	// in the virtualMachineScaleSet, find the Primary under VirtualMachineProfile.NetworkProfile.NetworkInterfaceConfigurations, then fetch and modify its NetworkSecurityGroup
 }
 
 func checkAutoScaleModeNodeGroupScaleValid(desiredNodeSize int, minNodeSize int, maxNodeSize int) error {
@@ -1952,7 +1949,7 @@ func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID 
 		updateAgentPool.Properties.MinCount = nil
 		updateAgentPool.Properties.MaxCount = nil
 	} else {
-		// TODO autoScale 시, Min, Max 값 필요
+		// TODO: Min and Max values are required when autoScale is enabled
 		minCount := int32(1)
 		updateAgentPool.Properties.MinCount = &minCount
 		updateAgentPool.Properties.MaxCount = updateAgentPool.Properties.Count

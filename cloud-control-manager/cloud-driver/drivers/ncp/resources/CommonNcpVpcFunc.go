@@ -63,7 +63,7 @@ func ConvertJsonString(v interface{}) (string, error) {
 	return jsonString, nil
 }
 
-// int32 to string 변환 : String(), int64 to string 변환 : strconv.Itoa()
+// int32 to string: String(); int64 to string: strconv.Itoa()
 func String(n int32) string {
 	buf := [11]byte{}
 	pos := len(buf)

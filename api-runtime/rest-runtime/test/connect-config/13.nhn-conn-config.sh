@@ -14,7 +14,7 @@ curl -X POST http://$RESTSERVER:1024/spider/credential -H 'Content-Type: applica
         {"Key":"DomainName", "Value":"default"},
         {"Key":"TenantId", "Value":"XXXXXXXXXXXXXXXXX"}
 ]}'
-    # TenantId : NHN Cloud Console > Instance > 관리 > API 엔드포인트 설정 > TenantID를 입력해야함.
+    # TenantId : enter the TenantID from NHN Cloud Console > Instance > Management > API Endpoint Settings.
 
  # Cloud Region Info
 curl -X POST http://$RESTSERVER:1024/spider/region -H 'Content-Type: application/json' -d '{"RegionName":"nhn-korea-pangyo1","ProviderName":"NHN","KeyValueInfoList": [{"Key":"Region", "Value":"KR1"}, {"Key":"Zone", "Value":"kr-pub-a"}]}'

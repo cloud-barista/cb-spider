@@ -51,22 +51,17 @@ func (keyPairHandler *KtCloudKeyPairHandler) ListKey() ([]*irs.KeyPairInfo, erro
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, callLogStart)
-	// spew.Dump(result)
 
 	if result.Listsshkeypairsresponse.Count < 1 {
-		// if len(result.Listsshkeypairsresponse.Keypair) < 1 {
 		cblogger.Info("KeyPair does not exit on the zone!!")
 		return nil, nil // Caution!!
 	}
 
-	//cblogger.Debugf("Key Pairs:")
 	var keyPairList []*irs.KeyPairInfo
 	for _, keyPair := range result.Listsshkeypairsresponse.KeyPair {
 		keyPairInfo := mappingKeyPairInfo(keyPair)
 		keyPairList = append(keyPairList, &keyPairInfo)
 	}
-	// cblogger.Debug(keyPairList)
-	//spew.Dump(keyPairList)
 	return keyPairList, nil
 }
 
@@ -74,13 +69,11 @@ func (keyPairHandler *KtCloudKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPai
 	cblogger.Info("KT Classic driver: called CreateKey()!!")
 	InitLog()
 	callLogInfo := GetCallLogScheme(keyPairHandler.RegionInfo.Zone, call.VMKEYPAIR, keyPairReqInfo.IId.NameId, "CreateKey()")
-	// cblogger.Info(keyPairReqInfo)
 
 	//***** Make sure that Keypair Name already exists *****
 	resultKey, keyGetError := keyPairHandler.GetKey(keyPairReqInfo.IId)
 	if keyGetError != nil {
 		cblogger.Debug("The KeyPair with the Name does't exit!!: [%v]", keyGetError)
-		// spew.Dump(keyGetError)
 	}
 
 	if resultKey.Fingerprint == "" {
@@ -97,8 +90,6 @@ func (keyPairHandler *KtCloudKeyPairHandler) CreateKey(keyPairReqInfo irs.KeyPai
 		return irs.KeyPairInfo{}, err
 	}
 	LoggingInfo(callLogInfo, callLogStart)
-	// spew.Dump(result)
-	// cblogger.Infof("Created Private key \n%s\n", result.Createsshkeypairresponse.KeyPair.PrivateKey)
 
 	// Create PublicKey from PrivateKey
 	publicKey, makePublicKeyErr := keycommon.MakePublicKeyFromPrivateKey(createResult.Createsshkeypairresponse.KeyPair.PrivateKey)
@@ -156,7 +147,6 @@ func (keyPairHandler *KtCloudKeyPairHandler) GetKey(keyIID irs.IID) (irs.KeyPair
 		cblogger.Error(newErr.Error())
 		return irs.KeyPairInfo{}, newErr
 	}
-	// spew.Dump(result)
 
 	var resultKeyPairInfo irs.KeyPairInfo
 	if result.Listsshkeypairsresponse.Count < 1 {
@@ -165,7 +155,6 @@ func (keyPairHandler *KtCloudKeyPairHandler) GetKey(keyIID irs.IID) (irs.KeyPair
 
 	} else {
 		resultKeyPairInfo = mappingKeyPairInfo(result.Listsshkeypairsresponse.KeyPair[0])
-		// spew.Dump(result.Listsshkeypairsresponse.Keypair[0])
 	}
 	return resultKeyPairInfo, nil
 }
@@ -244,8 +233,8 @@ func mappingKeyPairInfo(KtCloudKeyPair ktsdk.KeyPair) irs.KeyPairInfo {
 		VMUserID:    LinuxUserName,
 
 		// PrivateKey: KtCloudKeyPairList.Privatekey,
-		// Note) KT Cloud에서 KtCloud KeyPairList 조회시에는 response에 Private key값은 없음.
-		// CreateSSHKeyPair() 할때만 response로 받음.
+		// Note) The KT Cloud keypair list response has no private key;
+		// it is returned only by CreateSSHKeyPair().
 	}
 	return keyPairInfo
 }
@@ -264,7 +253,6 @@ func (keyPairHandler *KtCloudKeyPairHandler) ListIID() ([]*irs.IID, error) {
 		return nil, newErr
 	}
 	LoggingInfo(callLogInfo, callLogStart)
-	// spew.Dump(result)
 
 	if result.Listsshkeypairsresponse.Count < 1 {
 		cblogger.Info("KeyPair does not exist in the zone!!")

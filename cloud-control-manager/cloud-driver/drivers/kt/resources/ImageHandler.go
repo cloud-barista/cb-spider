@@ -49,8 +49,6 @@ func (imageHandler *KTVpcImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		return nil, newErr
 	}
 	loggingInfo(callLogInfo, start)
-	// cblogger.Info("### allPages : ")
-	// spew.Dump(allPages)
 
 	imageList, err := images.ExtractImages(allPages)
 	if err != nil {
@@ -59,8 +57,6 @@ func (imageHandler *KTVpcImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 		loggingError(callLogInfo, newErr)
 		return nil, newErr
 	}
-	// cblogger.Info("### imageList : ")
-	// spew.Dump(imageList)
 
 	var imageInfoList []*irs.ImageInfo
 	for _, image := range imageList {
@@ -150,9 +146,6 @@ func (imageHandler *KTVpcImageHandler) DeleteImage(imageIID irs.IID) (bool, erro
 
 func (imageHandler *KTVpcImageHandler) mappingImageInfo(image *images.Image) (*irs.ImageInfo, error) {
 	cblogger.Info("KT Cloud VPC Driver: called mappingImageInfo()!")
-	// cblogger.Info("\n\n### image : ")
-	// spew.Dump(image)
-	// cblogger.Info("\n")
 
 	//Ref) 'Image API' return struct of image :ktcloudvpc-sdk-go/openstack/imageservice/v2/images/results.go
 	//Ref) 'Compute API' return struct of image : ktcloudvpc-sdk-go/openstack/compute/v2/images/results.go
@@ -184,8 +177,6 @@ func (imageHandler *KTVpcImageHandler) mappingImageInfo(image *images.Image) (*i
 	}
 
 	// ### Note) 'image.SizeBytes' is not Root Disk Size
-	// valueInGB := float64(image.SizeBytes) / (1024 * 1024 * 1024)
-	// diskSizeInGB := strconv.FormatFloat(valueInGB, 'f', 0, 64)
 
 	imageInfo := &irs.ImageInfo{
 		IId: irs.IID{

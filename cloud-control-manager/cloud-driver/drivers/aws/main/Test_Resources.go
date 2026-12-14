@@ -2,8 +2,6 @@
 // The CB-Spider Mission is to connect all the clouds with a single interface.
 //
 //      * Cloud-Barista: https://github.com/cloud-barista
-//
-// by devunet@mz.co.kr, 2019.08.
 
 package main
 
@@ -31,7 +29,6 @@ func init() {
 	fmt.Println("init start")
 	// cblog is a global variable.
 	cblogger = cblog.GetLogger("AWS Resource Test")
-	//cblog.SetLevel("info")
 	cblog.SetLevel("debug")
 }
 
@@ -43,9 +40,6 @@ func handleSecurity() {
 		panic(err)
 	}
 	handler := ResourceHandler.(irs.SecurityHandler)
-
-	//config := readConfigFile()
-	//VmID := config.Aws.VmID
 
 	securityName := "CB-SecurityTagTest"
 	securityId := "sg-0d6a2bb960481ce68"
@@ -79,7 +73,6 @@ func handleSecurity() {
 					cblogger.Info(" ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info(" ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -92,7 +85,7 @@ func handleSecurity() {
 					cblogger.Info(result)
 
 					if result != nil {
-						securityId = result[0].IId.SystemId // 조회 및 삭제를 위해 생성된 ID로 변경
+						securityId = result[0].IId.SystemId // switch to the created ID for get/delete
 					}
 				}
 
@@ -100,12 +93,11 @@ func handleSecurity() {
 				cblogger.Infof("[%s] Security Create Test", securityName)
 
 				securityReqInfo := irs.SecurityReqInfo{
-					IId:    irs.IID{NameId: securityName},
-					VpcIID: irs.IID{SystemId: vpcId},
-					//TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}, {Key: "Name", Value: securityName+"123"}},
+					IId:     irs.IID{NameId: securityName},
+					VpcIID:  irs.IID{SystemId: vpcId},
 					TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}},
-					SecurityRules: &[]irs.SecurityRuleInfo{ //보안 정책 설정
-						//CIDR 테스트
+					SecurityRules: &[]irs.SecurityRuleInfo{ // security rules
+						// CIDR test
 						{
 							FromPort:   "30",
 							ToPort:     "30",
@@ -120,61 +112,6 @@ func handleSecurity() {
 							Direction:  "outbound",
 							CIDR:       "10.13.1.10/32",
 						},
-						// {
-						// 	FromPort:   "30",
-						// 	ToPort:     "30",
-						// 	IPProtocol: "tcp",
-						// 	Direction:  "outbound",
-						// 	CIDR:       "1.2.3.4/0",
-						// },
-						// {
-						// 	FromPort:   "20",
-						// 	ToPort:     "22",
-						// 	IPProtocol: "tcp",
-						// 	Direction:  "inbound",
-						// 	//CIDR:       "1.2.3.4/0",
-						// },
-						/*
-							{
-								FromPort:   "80",
-								ToPort:     "80",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-								CIDR:       "1.2.3.4/0",
-							},
-							{
-								FromPort:   "8080",
-								ToPort:     "8080",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{
-								FromPort:   "-1",
-								ToPort:     "-1",
-								IPProtocol: "icmp",
-								Direction:  "inbound",
-							},
-							{
-								FromPort:   "443",
-								ToPort:     "443",
-								IPProtocol: "tcp",
-								Direction:  "outbound",
-							},
-							{
-								FromPort:   "8443",
-								ToPort:     "9999",
-								IPProtocol: "tcp",
-								Direction:  "outbound",
-							},
-						*/
-						/*
-							{
-								//FromPort:   "8443",
-								//ToPort:     "9999",
-								IPProtocol: "-1", // 모두 허용 (포트 정보 없음)
-								Direction:  "inbound",
-							},
-						*/
 					},
 				}
 
@@ -301,169 +238,30 @@ func handleSecurityOld() {
 	securityId := config.Aws.SecurityGroupID
 	cblogger.Infof(securityId)
 	securityId = "sg-0101df0e8d4f27fec"
-	//securityId = "cb-sgtest-mcloud-barista"
-
-	//result, err := handler.GetSecurity(irs.IID{SystemId: securityId})
-	//result, err := handler.GetSecurity("sg-0fd2d90b269ebc082") // sgtest-mcloub-barista
-	//result, err := handler.DeleteSecurity(irs.IID{SystemId: securityId})
-	//result, err := handler.DeleteSecurity(irs.IID{SystemId: "sg-0101df0e8d4f27fec"})
 	result, err := handler.ListSecurity()
 
 	securityReqInfo := irs.SecurityReqInfo{
 		IId:    irs.IID{NameId: "cb-sgtest2-mcloud-barista"},
 		VpcIID: irs.IID{NameId: "CB-VNet", SystemId: "vpc-0c23cb9c0e68c735a"},
-		SecurityRules: &[]irs.SecurityRuleInfo{ //보안 정책 설정
+		SecurityRules: &[]irs.SecurityRuleInfo{ // security rules
 			{
 				FromPort:   "20",
 				ToPort:     "22",
 				IPProtocol: "tcp",
 				Direction:  "inbound",
 			},
-			/*
-				{
-					FromPort:   "80",
-					ToPort:     "80",
-					IPProtocol: "tcp",
-					Direction:  "inbound",
-				},
-				{
-					FromPort:   "8080",
-					ToPort:     "8080",
-					IPProtocol: "tcp",
-					Direction:  "inbound",
-				},
-				{
-					FromPort:   "443",
-					ToPort:     "443",
-					IPProtocol: "tcp",
-					Direction:  "outbound",
-				},
-				{
-					FromPort:   "8443",
-					ToPort:     "9999",
-					IPProtocol: "tcp",
-					Direction:  "outbound",
-				},
-				{
-					//FromPort:   "8443",
-					//ToPort:     "9999",
-					IPProtocol: "-1", // 모두 허용 (포트 정보 없음)
-					Direction:  "inbound",
-				},
-			*/
 		},
 	}
 
 	cblogger.Info(securityReqInfo)
-	//result, err := handler.CreateSecurity(securityReqInfo)
 
 	if err != nil {
 		cblogger.Infof("Security Group Lookup Failed : ", err)
 	} else {
 		cblogger.Info("Security Group Lookup Result")
-		//cblogger.Info(result)
 		spew.Dump(result)
 	}
 }
-
-/*
-// Test PublicIp
-func handlePublicIP() {
-	cblogger.Debug("Start Publicip Resource Test")
-
-	ResourceHandler, err := getResourceHandler("Publicip")
-	if err != nil {
-		panic(err)
-	}
-
-	handler := ResourceHandler.(irs.PublicIPHandler)
-
-	config := readConfigFile()
-	//reqGetPublicIP := "13.124.140.207"
-	reqPublicIP := config.Aws.PublicIP
-	reqPublicIP = "mcloud-barista-eip-test"
-	//reqPublicIP = "eipalloc-0231a3e16ec42e869"
-	cblogger.Info("reqPublicIP : ", reqPublicIP)
-	//handler.CreatePublicIP(publicIPReqInfo)
-	//handler.ListPublicIP()
-	//handler.GetPublicIP("13.124.140.207")
-
-	for {
-		fmt.Println("")
-		fmt.Println("Publicip Resource Test")
-		fmt.Println("1. ListPublicIP()")
-		fmt.Println("2. GetPublicIP()")
-		fmt.Println("3. CreatePublicIP()")
-		fmt.Println("4. DeletePublicIP()")
-		fmt.Println("5. Exit")
-
-		var commandNum int
-		var reqDelIP string
-
-		inputCnt, err := fmt.Scan(&commandNum)
-		if err != nil {
-			panic(err)
-		}
-
-		if inputCnt == 1 {
-			switch commandNum {
-			case 1:
-				fmt.Println("Start ListPublicIP() ...")
-				result, err := handler.ListPublicIP()
-				if err != nil {
-					cblogger.Error("PublicIP List Lookup Failed : ", err)
-				} else {
-					cblogger.Info("PublicIP List Lookup Result")
-					spew.Dump(result)
-				}
-
-				fmt.Println("Finish ListPublicIP()")
-
-			case 2:
-				fmt.Println("Start GetPublicIP() ...")
-				result, err := handler.GetPublicIP(reqPublicIP)
-				if err != nil {
-					cblogger.Error(reqPublicIP, " PublicIP 정보 Lookup Failed : ", err)
-				} else {
-					cblogger.Infof("PublicIP[%s]  정보 Lookup Result", reqPublicIP)
-					spew.Dump(result)
-				}
-				fmt.Println("Finish GetPublicIP()")
-
-			case 3:
-				fmt.Println("Start CreatePublicIP() ...")
-				reqInfo := irs.PublicIPReqInfo{Name: "mcloud-barista-eip-test"}
-				result, err := handler.CreatePublicIP(reqInfo)
-				if err != nil {
-					cblogger.Error("PublicIP Create Failed : ", err)
-				} else {
-					cblogger.Info("PublicIP 생성 Success ", result)
-					spew.Dump(result)
-				}
-				fmt.Println("Finish CreatePublicIP()")
-
-			case 4:
-				fmt.Println("Start DeletePublicIP() ...")
-				result, err := handler.DeletePublicIP(reqPublicIP)
-				if err != nil {
-					cblogger.Error(reqDelIP, " PublicIP Delete Failed : ", err)
-				} else {
-					if result {
-						cblogger.Infof("PublicIP[%s] 삭제 완료", reqDelIP)
-					} else {
-						cblogger.Errorf("PublicIP[%s] Delete Failed", reqDelIP)
-					}
-				}
-				fmt.Println("Finish DeletePublicIP()")
-
-			case 5:
-				fmt.Println("Exit")
-				return
-			}
-		}
-	}
-}
-*/
 
 // Test KeyPair
 func handleKeyPair() {
@@ -473,11 +271,8 @@ func handleKeyPair() {
 	if err != nil {
 		panic(err)
 	}
-	//config := readConfigFile()
-	//VmID := config.Aws.VmID
 
 	keyPairName := "CB-KeyPairTagTest"
-	//keyPairName := config.Aws.KeyName
 
 	for {
 		fmt.Println("KeyPair Management")
@@ -505,7 +300,6 @@ func handleKeyPair() {
 					cblogger.Info(" ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info(" ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -515,17 +309,14 @@ func handleKeyPair() {
 					cblogger.Infof(" KeyPair List Lookup Failed : ", err)
 				} else {
 					cblogger.Info("KeyPair List Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
 			case 2:
 				cblogger.Infof("[%s] KeyPair Create Test", keyPairName)
 				keyPairReqInfo := irs.KeyPairReqInfo{
-					IId: irs.IID{NameId: keyPairName},
-					//Name: keyPairName,
+					IId:     irs.IID{NameId: keyPairName},
 					TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}, {Key: "Name", Value: keyPairName + "123"}},
-					//TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}},
 				}
 				result, err := KeyPairHandler.CreateKey(keyPairReqInfo)
 				if err != nil {
@@ -556,98 +347,6 @@ func handleKeyPair() {
 	}
 }
 
-// Test handleVNetwork (VPC)
-/*
-func handleVNetwork() {
-	cblogger.Debug("Start VPC Resource Test")
-
-	VPCHandler, err := setVPCHandler()
-	if err != nil {
-		panic(err)
-	}
-
-	vNetworkReqInfo := irs.VNetworkReqInfo{
-		//Id:   "subnet-044a2b57145e5afc5",
-		//Name: "CB-VNet-Subnet", // 웹 도구 등 외부에서 전달 받지 않고 드라이버 내부적으로 자동 구현때문에 사용하지 않음.
-		IId: irs.IID{NameId: "CB-VNet-Subnet"},
-		//CidrBlock: "10.0.0.0/16",
-		//CidrBlock: "192.168.0.0/16",
-	}
-	//reqSubnetId := "subnet-0b9ea37601d46d8fa"
-	reqSubnetId := irs.IID{NameId: "subnet-0b9ea37601d46d8fa"}
-	//reqSubnetId = ""
-
-	for {
-		fmt.Println("VPCHandler Management")
-		fmt.Println("0. Quit")
-		fmt.Println("1. VNetwork List")
-		fmt.Println("2. VNetwork Create")
-		fmt.Println("3. VNetwork Get")
-		fmt.Println("4. VNetwork Delete")
-
-		var commandNum int
-		inputCnt, err := fmt.Scan(&commandNum)
-		if err != nil {
-			panic(err)
-		}
-
-		if inputCnt == 1 {
-			switch commandNum {
-			case 0:
-				return
-
-			case 1:
-				result, err := VPCHandler.ListVNetwork()
-				if err != nil {
-					cblogger.Infof(" VNetwork List Lookup Failed : ", err)
-				} else {
-					cblogger.Info("VNetwork List Lookup Result")
-					//cblogger.Info(result)
-					spew.Dump(result)
-
-					// 내부적으로 1개만 존재함.
-					//조회및 Delete Test를 위해 리스트의 첫번째 서브넷 ID를 요청ID로 자동 갱신함.
-					if result != nil {
-						reqSubnetId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
-					}
-				}
-
-			case 2:
-				cblogger.Infof("[%s] VNetwork Create Test", vNetworkReqInfo.IId.NameId)
-				//vNetworkReqInfo := irs.VNetworkReqInfo{}
-				result, err := VPCHandler.CreateVNetwork(vNetworkReqInfo)
-				if err != nil {
-					cblogger.Infof(reqSubnetId.NameId, " VNetwork Create Failed : ", err)
-				} else {
-					cblogger.Infof("VNetwork Create Result : ", result)
-					reqSubnetId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
-					spew.Dump(result)
-				}
-
-			case 3:
-				cblogger.Infof("[%s] VNetwork Lookup Test", reqSubnetId)
-				result, err := VPCHandler.GetVNetwork(reqSubnetId)
-				if err != nil {
-					cblogger.Infof("[%s] VNetwork Lookup Failed : ", reqSubnetId, err)
-				} else {
-					cblogger.Infof("[%s] VNetwork Lookup Result : [%s]", reqSubnetId, result)
-					spew.Dump(result)
-				}
-
-			case 4:
-				cblogger.Infof("[%s] VNetwork Delete Test", reqSubnetId)
-				result, err := VPCHandler.DeleteVNetwork(reqSubnetId)
-				if err != nil {
-					cblogger.Infof("[%s] VNetwork Delete Failed : ", reqSubnetId, err)
-				} else {
-					cblogger.Infof("[%s] VNetwork Delete Result : [%s]", reqSubnetId, result)
-				}
-			}
-		}
-	}
-}
-*/
-
 func handleVPC() {
 	cblogger.Debug("Start VPC Resource Test")
 
@@ -659,8 +358,7 @@ func handleVPC() {
 	subnetReqInfo := irs.SubnetInfo{
 		IId:       irs.IID{NameId: "AddTest-Subnet"},
 		IPv4_CIDR: "10.0.2.0/24",
-		//TagList: []irs.KeyValue{{Key: "Name1", Value: "Subnet Name Value1"}, {Key: "Name2", Value: "Subnet Name Value2"}, {Key: "Name", Value: "AddTest-Subnet123"}},
-		TagList: []irs.KeyValue{{Key: "Name1", Value: "Subnet Name Value1"}, {Key: "Name2", Value: "Subnet Name Value2"}},
+		TagList:   []irs.KeyValue{{Key: "Name1", Value: "Subnet Name Value1"}, {Key: "Name2", Value: "Subnet Name Value2"}},
 	}
 
 	subnetReqVpcInfo := irs.IID{SystemId: "vpc-00e513fd64a7d9972"}
@@ -676,21 +374,9 @@ func handleVPC() {
 				IId:       irs.IID{NameId: "New-CB-Subnet"},
 				IPv4_CIDR: "10.0.1.0/24",
 				TagList:   []irs.KeyValue{{Key: "Name1", Value: "Subnet Name Value1"}, {Key: "Name2", Value: "Subnet Name Value2"}, {Key: "Name", Value: "AddTest-Subnet123"}},
-				//TagList: []irs.KeyValue{{Key: "Name1", Value: "Subnet Name Value1"}, {Key: "Name2", Value: "Subnet Name Value2"}},
 			},
-			/*
-				{
-					IId:       irs.IID{NameId: "New-CB-Subnet2"},
-					IPv4_CIDR: "10.0.2.0/24",
-				},
-			*/
 		},
-		//Id:   "subnet-044a2b57145e5afc5",
-		//Name: "CB-VNet-Subnet", // 웹 도구 등 외부에서 전달 받지 않고 드라이버 내부적으로 자동 구현때문에 사용하지 않음.
-		//CidrBlock: "10.0.0.0/16",
-		//CidrBlock: "192.168.0.0/16",
 		TagList: []irs.KeyValue{{Key: "Name1", Value: "Subnet Name Value1"}, {Key: "Name2", Value: "Subnet Name Value2"}, {Key: "Name", Value: "New-CB-VPC123"}},
-		//TagList: []irs.KeyValue{{Key: "Name1", Value: "VPC Name Value1"}, {Key: "Name2", Value: "VPC Name Value2"}},
 	}
 
 	reqSubnetId := irs.IID{SystemId: "vpc-04f6de5c2af880978"}
@@ -724,7 +410,6 @@ func handleVPC() {
 					cblogger.Infof(" VNetwork ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info("VNetwork ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -734,26 +419,24 @@ func handleVPC() {
 					cblogger.Infof(" VNetwork List Lookup Failed : ", err)
 				} else {
 					cblogger.Info("VNetwork List Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 
-					// 내부적으로 1개만 존재함.
-					//조회및 Delete Test를 위해 리스트의 첫번째 서브넷 ID를 요청ID로 자동 갱신함.
+					// only one exists internally
+					// use the first item of the list as the request ID for the get/delete test
 					if result != nil {
-						reqSubnetId = result[0].IId    // 조회 및 삭제를 위해 생성된 ID로 변경
-						subnetReqVpcInfo = reqSubnetId //Subnet 추가/Delete Test용
+						reqSubnetId = result[0].IId    // switch to the created ID for get/delete
+						subnetReqVpcInfo = reqSubnetId // for the subnet add/delete test
 					}
 				}
 
 			case 2:
 				cblogger.Infof("[%s] VNetwork Create Test", vpcReqInfo.IId.NameId)
-				//vpcReqInfo := irs.VPCReqInfo{}
 				result, err := VPCHandler.CreateVPC(vpcReqInfo)
 				if err != nil {
 					cblogger.Infof(reqSubnetId.NameId, " VNetwork Create Failed : ", err)
 				} else {
 					cblogger.Infof("VNetwork Create Result : ", result)
-					reqSubnetId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					reqSubnetId = result.IId // switch to the created ID for get/delete
 					spew.Dump(result)
 				}
 
@@ -783,7 +466,6 @@ func handleVPC() {
 					cblogger.Infof(reqSubnetId.NameId, " VNetwork Create Failed : ", err)
 				} else {
 					cblogger.Infof("VNetwork Create Result : ", result)
-					//reqSubnetId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
 					spew.Dump(result)
 				}
 
@@ -811,10 +493,7 @@ func handleImage() {
 	handler := ResourceHandler.(irs.ImageHandler)
 
 	imageReqInfo := irs.ImageReqInfo{
-		//IId: irs.IID{NameId: "Test OS Image", SystemId: "ami-0c068f008ea2bdaa1"}, //Microsoft Windows Server 2019
-		IId: irs.IID{NameId: "Test OS Image", SystemId: "ami-088da9557aae42f39"}, //Ubuntu Server 20.04 LTS (HVM), SSD Volume Type 64비트 x86
-		//Id:   "ami-047f7b46bd6dd5d84",
-		//Name: "Test OS Image",
+		IId: irs.IID{NameId: "Test OS Image", SystemId: "ami-088da9557aae42f39"}, // Ubuntu Server 20.04 LTS (HVM), SSD Volume Type 64-bit x86
 	}
 
 	for {
@@ -844,12 +523,11 @@ func handleImage() {
 					cblogger.Info("Image List Lookup Result")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 
-					//조회및 Delete Test를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// use the first item of the list as the request ID for the get/delete test
 					if result != nil {
-						imageReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						imageReqInfo.IId = result[0].IId // switch to the created ID for get/delete
 					}
 				}
 
@@ -860,7 +538,7 @@ func handleImage() {
 					cblogger.Infof(imageReqInfo.IId.NameId, " Image Create Failed : ", err)
 				} else {
 					cblogger.Infof("Image Create Result : ", result)
-					imageReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					imageReqInfo.IId = result.IId // switch to the created ID for get/delete
 					spew.Dump(result)
 				}
 
@@ -887,94 +565,7 @@ func handleImage() {
 	}
 }
 
-/*
-// Test VNic
-func handleVNic() {
-	cblogger.Debug("Start VNicHandler Resource Test")
-
-	ResourceHandler, err := getResourceHandler("VNic")
-	if err != nil {
-		panic(err)
-	}
-	handler := ResourceHandler.(irs.VNicHandler)
-	reqVnicID := "eni-093deb03ca6eb70eb"
-	vNicReqInfo := irs.VNicReqInfo{
-		Name: "TestCB-VNic2",
-		SecurityGroupIds: []string{
-			//"sg-0d4d11c090c4814e8", "sg-0dc15d050f8272e24",
-			"sg-06c4523b969eaafc7",
-		},
-	}
-
-	for {
-		fmt.Println("VNicHandler Management")
-		fmt.Println("0. Quit")
-		fmt.Println("1. VNic List")
-		fmt.Println("2. VNic Create")
-		fmt.Println("3. VNic Get")
-		fmt.Println("4. VNic Delete")
-
-		var commandNum int
-		inputCnt, err := fmt.Scan(&commandNum)
-		if err != nil {
-			panic(err)
-		}
-
-		if inputCnt == 1 {
-			switch commandNum {
-			case 0:
-				return
-
-			case 1:
-				result, err := handler.ListVNic()
-				if err != nil {
-					cblogger.Infof(" VNic List Lookup Failed : ", err)
-				} else {
-					cblogger.Info("VNic List Lookup Result")
-					spew.Dump(result)
-					if len(result) > 0 {
-						reqVnicID = result[0].Id // 조회 및 삭제 편의를 위해 목록의 첫번째 ID로 변경
-					}
-				}
-
-			case 2:
-				cblogger.Infof("[%s] VNic Create Test", vNicReqInfo.Name)
-				result, err := handler.CreateVNic(vNicReqInfo)
-				if err != nil {
-					cblogger.Infof(reqVnicID, " VNic Create Failed : ", err)
-				} else {
-					cblogger.Infof("VNic Create Result : ", result)
-					reqVnicID = result.Id // 조회 및 삭제를 위해 생성된 ID로 변경
-					spew.Dump(result)
-				}
-
-			case 3:
-				cblogger.Infof("[%s] VNic Lookup Test", reqVnicID)
-				result, err := handler.GetVNic(reqVnicID)
-				if err != nil {
-					cblogger.Infof("[%s] VNic Lookup Failed : ", reqVnicID, err)
-				} else {
-					cblogger.Infof("[%s] VNic Lookup Result : [%s]", reqVnicID, result)
-					spew.Dump(result)
-				}
-
-			case 4:
-				cblogger.Infof("[%s] VNic Delete Test", reqVnicID)
-				result, err := handler.DeleteVNic(reqVnicID)
-				if err != nil {
-					cblogger.Infof("[%s] VNic Delete Failed : ", reqVnicID, err)
-				} else {
-					cblogger.Infof("[%s] VNic Delete Result : [%s]", reqVnicID, result)
-				}
-			}
-		}
-	}
-}
-*/
-
 func testErr() error {
-	//return awserr.Error("")
-	//return errors.New("")
 	return awserr.New("504", "not found", nil)
 }
 
@@ -986,12 +577,8 @@ func handleVM() {
 	if err != nil {
 		panic(err)
 	}
-	//handler := ResourceHandler.(irs2.ImageHandler)
 	vmHandler := ResourceHandler.(irs.VMHandler)
 
-	//config := readConfigFile()
-	//VmID := irs.IID{NameId: config.Aws.BaseName, SystemId: config.Aws.VmID}
-	// VmID := irs.IID{SystemId: "i-0cea86282a9e2a569"}
 	VmID := irs.IID{SystemId: "i-02ac1c4ff1d40815c"}
 
 	for {
@@ -1026,45 +613,33 @@ func handleVM() {
 					cblogger.Info(" ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info(" ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
 			case 1:
 				vmReqInfo := irs.VMReqInfo{
-					IId:     irs.IID{NameId: "mcloud-barista-tag-test"},
-					TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}, {Key: "Name", Value: "mcloud-barista-tag-test123"}},
-					//TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}},
-					//ImageIID:          irs.IID{SystemId: "ami-001b6f8703b50e077"}, //centos-stable-7.2003.13-ebs-202005201235
-					ImageIID: irs.IID{SystemId: "ami-056a29f2eddc40520"}, //Ubuntu Server 22.04 LTS (HVM), SSD Volume Type
-					//ImageIID:          irs.IID{SystemId: "ami-09e67e426f25ce0d7"}, //Ubuntu Server 20.04 LTS (HVM) - 버지니아 북부 리전
-					//ImageIID:          irs.IID{SystemId: "ami-059b6d3840b03d6dd"}, //Ubuntu Server 20.04 LTS (HVM)
-					//ImageIID: irs.IID{SystemId: "ami-0fe22bffdec36361c"}, //Ubuntu Server 18.04 LTS (HVM) - Japan 리전
-					//ImageIID:          irs.IID{SystemId: "ami-093f427eb324bb754"}, //Microsoft Windows Server 2012 R2 RTM 64-bit Locale English AMI provided by Amazon - Japan 리전
+					IId:               irs.IID{NameId: "mcloud-barista-tag-test"},
+					TagList:           []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}, {Key: "Name", Value: "mcloud-barista-tag-test123"}},
+					ImageIID:          irs.IID{SystemId: "ami-056a29f2eddc40520"}, //Ubuntu Server 22.04 LTS (HVM), SSD Volume Type
 					SubnetIID:         irs.IID{SystemId: "subnet-02127b9d8c84f7440"},
-					SecurityGroupIIDs: []irs.IID{{SystemId: "sg-0209d9dc23ebd4cdd"}}, //3389 RDP 포트 Open
+					SecurityGroupIIDs: []irs.IID{{SystemId: "sg-0209d9dc23ebd4cdd"}}, // RDP port 3389 open
 					VMSpecName:        "t2.micro",
 					KeyPairIID:        irs.IID{SystemId: "CB-KeyPairTagTest"},
-					VMUserPasswd:      "1234qwer!@#$", //윈도우즈용 비밀번호
+					VMUserPasswd:      "1234qwer!@#$", // Windows password
 
 					RootDiskType: "standard", //gp2/standard/io1/io2/sc1/st1/gp3
-					//RootDiskType: "gp2", //gp2/standard/io1/io2/sc1/st1/gp3
-					//RootDiskType: "gp3", //gp2/standard/io1/io2/sc1/st1/gp3
-					//RootDiskSize: "60", //최소 8GB 이상이어야 함.
-					//RootDiskSize: "1", //최소 8GB 이상이어야 함.
+					//RootDiskSize: "60", // minimum 8GB
 					//RootDiskSize: "Default", //8GB
 				}
 
 				vmInfo, err := vmHandler.StartVM(vmReqInfo)
 				if err != nil {
-					//panic(err)
 					cblogger.Error(err)
 				} else {
 					cblogger.Info("VM Created!!", vmInfo)
 					spew.Dump(vmInfo)
 					VmID = vmInfo.IId
 				}
-				//cblogger.Info(vm)
 
 				cblogger.Info("Finish Create VM")
 
@@ -1174,14 +749,8 @@ func handleVMSpec() {
 
 	handler := ResourceHandler.(irs.VMSpecHandler)
 
-	//config := readConfigFile()
-	//reqVMSpec := config.Aws.VMSpec
-	//reqVMSpec := "t2.small"	// GPU가 없음
-	//reqVMSpec := "p3.2xlarge" // GPU 1개
-	reqVMSpec := "p3.8xlarge" // GPU 4개
+	reqVMSpec := "p3.8xlarge" // 4 GPUs
 
-	//reqRegion := config.Aws.Region
-	//reqRegion = "us-east-1"
 	cblogger.Info("reqVMSpec : ", reqVMSpec)
 
 	for {
@@ -1194,7 +763,6 @@ func handleVMSpec() {
 		fmt.Println("0. Exit")
 
 		var commandNum int
-		//var reqDelIP string
 
 		inputCnt, err := fmt.Scan(&commandNum)
 		if err != nil {
@@ -1210,7 +778,6 @@ func handleVMSpec() {
 					cblogger.Error("VMSpec List Lookup Failed : ", err)
 				} else {
 					cblogger.Debug("VMSpec List Lookup Result")
-					//spew.Dump(result)
 					cblogger.Debug(result)
 					cblogger.Infof("Total number of lists : [%d]", len(result))
 				}
@@ -1235,12 +802,7 @@ func handleVMSpec() {
 					cblogger.Error("VMSpec Org List Lookup Failed : ", err)
 				} else {
 					cblogger.Debug("VMSpec Org List Lookup Result")
-					//spew.Dump(result)
 					cblogger.Debug(result)
-					//spew.Dump(result)
-					//fmt.Println(result)
-					//fmt.Println("=========================")
-					//fmt.Println(result)
 					cblogger.Infof("Total number of lists : [%d]", len(result))
 				}
 
@@ -1253,9 +815,7 @@ func handleVMSpec() {
 					cblogger.Error(reqVMSpec, " VMSpec Org Info Lookup Failed : ", err)
 				} else {
 					cblogger.Debugf("VMSpec[%s] Org Info Lookup Result", reqVMSpec)
-					//spew.Dump(result)
 					cblogger.Debug(result)
-					//fmt.Println(result)
 				}
 				fmt.Println("Finish GetOrgVMSpec()")
 
@@ -1284,12 +844,10 @@ func handleNLB() {
 		Scope:  "REGION",
 
 		TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}, {Key: "Name", Value: "cb-nlb-test01123"}},
-		//TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}},
 
 		Listener: irs.ListenerInfo{
 			Protocol: "TCP", // AWS NLB : TCP, TLS, UDP, or TCP_UDP
-			//IP: "",
-			Port: "22",
+			Port:     "22",
 		},
 
 		VMGroup: irs.VMGroupInfo{
@@ -1301,8 +859,8 @@ func handleNLB() {
 		HealthChecker: irs.HealthCheckerInfo{
 			Protocol:  "TCP", // TCP|HTTP|HTTPS
 			Port:      "22",  // Listener Port or 1-65535
-			Interval:  30,    // TCP는 10이나 30만 가능 - secs, Interval time between health checks.
-			Timeout:   0,     // TCP는 타임 아웃 설정 불가 - secs, Waiting time to decide an unhealthy VM when no response.
+			Interval:  30,    // TCP allows only 10 or 30 - secs, Interval time between health checks.
+			Timeout:   0,     // not settable for TCP - secs, Waiting time to decide an unhealthy VM when no response.
 			Threshold: 10,    // num, The number of continuous health checks to change the VM status
 		},
 	} // nlbReqInfo
@@ -1343,7 +901,6 @@ func handleNLB() {
 					cblogger.Info(" ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info(" ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -1355,12 +912,11 @@ func handleNLB() {
 					cblogger.Info("NLB List Lookup Result")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 
-					//조회및 Delete Test를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// use the first item of the list as the request ID for the get/delete test
 					if result != nil {
-						nlbReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						nlbReqInfo.IId = result[0].IId // switch to the created ID for get/delete
 					}
 				}
 
@@ -1371,7 +927,7 @@ func handleNLB() {
 					cblogger.Infof(nlbReqInfo.IId.NameId, " NLB Create Failed : ", err)
 				} else {
 					cblogger.Infof("NLB Create Success : ", result)
-					nlbReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					nlbReqInfo.IId = result.IId // switch to the created ID for get/delete
 					if cblogger.Level.String() == "debug" {
 						spew.Dump(result)
 					}
@@ -1403,8 +959,7 @@ func handleNLB() {
 				cblogger.Infof("[%s] Change listener Test", nlbReqInfo.IId)
 				reqListenerInfo := irs.ListenerInfo{
 					Protocol: "TCP", // AWS NLB : TCP, TLS, UDP, or TCP_UDP
-					//IP: "",
-					Port: "80",
+					Port:     "80",
 				}
 				result, err := handler.ChangeListener(nlbReqInfo.IId, reqListenerInfo)
 				if err != nil {
@@ -1469,8 +1024,8 @@ func handleNLB() {
 				result, err := handler.ChangeHealthCheckerInfo(nlbReqInfo.IId, irs.HealthCheckerInfo{
 					Protocol: "TCP",
 					Port:     "22",
-					//Interval: 10, //미지원
-					//Timeout:   3,	//미지원
+					//Interval: 10, // not supported
+					//Timeout:   3,	// not supported
 					Threshold: 5,
 				})
 				if err != nil {
@@ -1501,21 +1056,16 @@ func handleCluster() {
 	}
 
 	subnets := []irs.IID{}
-	// subnets = append(subnets, irs.IID{SystemId: "subnet-02127b9d8c84f7440"}) //2a
-	// subnets = append(subnets, irs.IID{SystemId: "subnet-0c2b7e03a5f397e25"}) //2c
 
 	subnets = append(subnets, irs.IID{SystemId: "subnet-0d5357fe8ea45219c"}) //2a
 	subnets = append(subnets, irs.IID{SystemId: "subnet-05fb1d006711bc103"}) //2c
 
-	//vpc-0c4d36a3ac3924419
 	clusterReqInfo := irs.ClusterInfo{
-		//TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}, {Key: "Name", Value: securityName+"123"}},
 		TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}},
 		IId:     irs.IID{NameId: "cb-eks-cluster-tag-test", SystemId: "cb-eks-cluster-tag-test"},
 		Version: "1.23.3", //K8s version
 		Network: irs.NetworkInfo{
-			VpcIID: irs.IID{SystemId: "vpc-002cb8cb8b00b0769"},
-			//SubnetIID: [irs.IID{SystemId: "subnet-262d6d7a"},irs.IID{SystemId: "vpc-c0479cab"}],
+			VpcIID:     irs.IID{SystemId: "vpc-002cb8cb8b00b0769"},
 			SubnetIIDs: subnets,
 		},
 	} // nlbReqInfo
@@ -1530,9 +1080,7 @@ func handleCluster() {
 		VMSpecName:   "t3.medium",
 		RootDiskType: "SSD(gp2)", // "SSD(gp2)", "Premium SSD", ...
 		RootDiskSize: "20",       // "", "default", "50", "1000" (GB)
-		// KeyPairIID:   irs.IID{SystemId: "CB-KeyPairTagTest"},
-		KeyPairIID: irs.IID{SystemId: "aws-ap-northeast-2-ap-northeast-2a-keypair-be3-test-cvejdsqhucphg4rlj3gg"},
-		//Status NodeGroupStatus
+		KeyPairIID:   irs.IID{SystemId: "aws-ap-northeast-2-ap-northeast-2a-keypair-be3-test-cvejdsqhucphg4rlj3gg"},
 
 		// Scaling config.
 		OnAutoScaling:   true, // default: true
@@ -1572,7 +1120,6 @@ func handleCluster() {
 					cblogger.Info(" ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info(" ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -1591,9 +1138,9 @@ func handleCluster() {
 						spew.Dump(result)
 						cblogger.Info("========= DEBUG END ==========")
 					}
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// use the first item of the list as the request ID for the get/delete test
 					if len(result) > 0 {
-						clusterReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						clusterReqInfo.IId = result[0].IId // switch to the created ID for get/delete
 						cblogger.Info("---> Req IID Change : ", clusterReqInfo.IId)
 					}
 				}
@@ -1604,15 +1151,13 @@ func handleCluster() {
 					cblogger.Infof(clusterReqInfo.IId.NameId, " Cluster Create Fail : ", err)
 				} else {
 					cblogger.Info("Cluster Create Success : ", result)
-					clusterReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					clusterReqInfo.IId = result.IId // switch to the created ID for get/delete
 					if cblogger.Level.String() == "debug" {
 						cblogger.Info("========= DEBUG START ==========")
 						spew.Dump(result)
 						cblogger.Info("========= DEBUG END ==========")
 					}
 				}
-
-				//eks-cb-eks-node-test02a-aws-9cc2876a-d3cb-2c25-55a8-9a19c431e716
 
 			case 3:
 				cblogger.Infof("[%s] Cluster Get Test", clusterReqInfo.IId)
@@ -1637,28 +1182,6 @@ func handleCluster() {
 					cblogger.Info("Success")
 					cblogger.Infof("[%s] Cluster Delete Success : [%s]", clusterReqInfo.IId.NameId, result)
 				}
-
-			/*
-				case 5:
-					cblogger.Infof("[%s] ListNodeGroup Test", clusterReqInfo.IId)
-					result, err := handler.ListNodeGroup(clusterReqInfo.IId)
-					if err != nil {
-						cblogger.Infof("[%s] ListNodeGroup Fail : ", clusterReqInfo.IId.NameId, err)
-					} else {
-						cblogger.Infof("[%s] ListNodeGroup Success : [%s]", clusterReqInfo.IId.NameId, result)
-						if cblogger.Level.String() == "debug" {
-							spew.Dump(result)
-						}
-
-						cblogger.Info("Number of output results : ", len(result))
-
-						//조회및 삭제 Test를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
-						if len(result) > 0 {
-							reqNodeGroupInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
-							cblogger.Info("---> Req IID 변경 : ", reqNodeGroupInfo.IId)
-						}
-					}
-			*/
 
 			case 6:
 				cblogger.Infof("[%s] AddNodeGroup Test", clusterReqInfo.IId)
@@ -1702,7 +1225,7 @@ func handleCluster() {
 
 			case 9:
 				cblogger.Infof("[%s] ChangeNodeGroupScaling Test", clusterReqInfo.IId)
-				//원하는 크기 / 최소 크기 / 최대 크기
+				// desired / min / max size
 				result, err := handler.ChangeNodeGroupScaling(clusterReqInfo.IId, reqNodeGroupInfo.IId, 2, 2, 4)
 				if err != nil {
 					cblogger.Infof("[%s] ChangeNodeGroupScaling Fail : ", clusterReqInfo.IId.NameId, err)
@@ -1756,10 +1279,8 @@ func handleRegionZone() {
 					cblogger.Infof("ListRegionZone List Lookup Failed : %s", err)
 				} else {
 					cblogger.Info("ListRegionZone List Lookup Result")
-					// cblogger.Debugf("결과 %s", result[0])
 					spew.Dump(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 				}
 
@@ -1771,7 +1292,6 @@ func handleRegionZone() {
 					cblogger.Info("GetRegionZone Lookup Result")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					// spew.Dump(result)
 				}
 
 			case 3:
@@ -1782,7 +1302,6 @@ func handleRegionZone() {
 					cblogger.Info("ListOrgRegion List Lookup Result")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 				}
 			case 4:
@@ -1793,7 +1312,6 @@ func handleRegionZone() {
 					cblogger.Info("ListOrgZone List Lookup Result")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 				}
 			}
@@ -1835,30 +1353,19 @@ func handlePriceInfo() {
 					cblogger.Infof("ListProductFamily List Lookup Failed : %s", err)
 				} else {
 					cblogger.Info("ListProductFamily List Lookup Result")
-					// cblogger.Debugf("결과 %s", result[0])
 					spew.Dump(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 				}
 
 			case 2:
 				var filterList []irs.KeyValue
 				// Type : [TERM_CONTAIN, ANY_OF, TERM_MATCH, NONE_OF, CONTAINS, EQUALS]
-				// filterList = append(filterList, irs.KeyValue{Key: "filter", Value: "{\"Field\":\"instanceType\",\"Type\":\"TERM_MATCH\",\"Value\":\"t2.nano\"}"})
-				// filterList = append(filterList, irs.KeyValue{Key: "filter", Value: "{\"Field\":\"operatingSystem\",\"Type\":\"TERM_MATCH\",\"Value\":\"Linux\"}"})
-				//filterList = append(filterList, irs.KeyValue{Key: "productId", Value: "22JRCBWS3QQEPYKE.MZU6U2429S.2TG2D8R56U"})
 
-				// TEST seraach data
-				// instanceType = t2.nano
-				// operatingSystem = Linux
-
-				// cli 에서 아래 명령어를 통해 attribute를 검색할 수 있음.
+				// the attribute values can be searched with the CLI:
 				// aws pricing get-attribute-values --service-code AmazonEC2 --attribute-name instanceType
 
-				//result, err := handler.GetPriceInfo("AmazonEC2", "ap-northeast-2", filterList)
-
-				// AmazonEC2는 ServiceCode고정 -> ProductFamily : Compute Instance로 두고 테스트
+				// AmazonEC2 is a fixed ServiceCode; test with ProductFamily: Compute Instance
 				result, err := handler.GetPriceInfo("Compute Instance", "us-west-1", filterList, false)
 
 				if err != nil {
@@ -1884,7 +1391,6 @@ func handleTag() {
 	handler := ResourceHandler.(irs.TagHandler)
 
 	var reqType irs.RSType = irs.FILESYSTEM
-	//reqIID := irs.IID{SystemId: "i-02ac1c4ff1d40815c"}
 	reqIID := irs.IID{SystemId: "CB-KeyPairTest123123"}
 	reqIID = irs.IID{SystemId: "fs-0580954bd3ccd0119"}
 
@@ -1931,12 +1437,10 @@ func handleTag() {
 					cblogger.Info("Tag List Lookup Result")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// use the first item of the list as the request ID for the get/delete test
 					if result != nil {
-						//tagReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
 					}
 				}
 
@@ -2002,7 +1506,6 @@ func handleDisk() {
 		DiskType: "gp2",
 		DiskSize: "50",
 
-		//TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}, {Key: "Name", Value: securityName+"123"}},
 		TagList: []irs.KeyValue{{Key: "Name1", Value: "Tag Name Value1"}, {Key: "Name2", Value: "Tag Name Value2"}},
 	}
 
@@ -2031,7 +1534,6 @@ func handleDisk() {
 					cblogger.Info(" ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info(" ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -2044,7 +1546,6 @@ func handleDisk() {
 					cblogger.Info("Disk List Lookup Result")
 					cblogger.Debug(result)
 					cblogger.Infof("Log Level : [%s]", cblog.GetLevel())
-					//spew.Dump(result)
 					cblogger.Info("Number of output results : ", len(result))
 				}
 
@@ -2091,9 +1592,6 @@ func handleMyImage() {
 	}
 	handler := ResourceHandler.(irs.MyImageHandler)
 
-	//config := readConfigFile()
-	//VmID := config.Aws.VmID
-
 	myImageName := "CB-MyImage-Test"
 	myImageId := "ami-0d6a2bb960481ce68"
 
@@ -2123,7 +1621,6 @@ func handleMyImage() {
 					cblogger.Info(" ListIID Lookup Failed : ", err)
 				} else {
 					cblogger.Info(" ListIID Lookup Result")
-					//cblogger.Info(result)
 					spew.Dump(result)
 				}
 
@@ -2136,7 +1633,7 @@ func handleMyImage() {
 					cblogger.Info(result)
 
 					if result != nil {
-						myImageId = result[0].IId.SystemId // 조회 및 삭제를 위해 생성된 ID로 변경
+						myImageId = result[0].IId.SystemId // switch to the created ID for get/delete
 					}
 				}
 
@@ -2236,10 +1733,9 @@ func handleFileSystem() {
 					cblogger.Info("FileSystem List Lookup Failed : ", err)
 				} else {
 					cblogger.Info("FileSystem List Lookup Result")
-					// cblogger.Info(result)
 					spew.Dump(result)
 					if result != nil && len(result) > 0 {
-						fileSystemId = result[0].IId.SystemId // 조회 및 삭제를 위해 생성된 ID로 변경
+						fileSystemId = result[0].IId.SystemId // switch to the created ID for get/delete
 						cblogger.Infof("Total number of file systems: %d", len(result))
 					}
 				}
@@ -2247,7 +1743,7 @@ func handleFileSystem() {
 			case 3:
 				cblogger.Infof("[%s] FileSystem Create Test", fileSystemName)
 
-				// 기본 설정 모드 테스트
+				// default settings mode test
 				fileSystemReqInfo := irs.FileSystemInfo{
 					IId: irs.IID{NameId: fileSystemName},
 					VpcIID: irs.IID{
@@ -2255,7 +1751,7 @@ func handleFileSystem() {
 					},
 				}
 
-				// One Zone + MaxIO 에러 테스트 (주석 해제하여 테스트)
+				// One Zone + MaxIO error test (uncomment to run)
 				/*
 					fileSystemReqInfo := irs.FileSystemInfo{
 						IId: irs.IID{NameId: fileSystemName},
@@ -2266,13 +1762,13 @@ func handleFileSystem() {
 						Zone:           "ap-northeast-2a",
 						PerformanceInfo: map[string]string{
 							"ThroughputMode":  "Bursting",
-							"PerformanceMode": "MaxIO", // One Zone에서는 에러가 발생해야 함
+							"PerformanceMode": "MaxIO", // must fail on One Zone
 						},
 						Encryption: true,
 					}
 				*/
 
-				// Regional + MaxIO 테스트 (정상 동작 확인용)
+				// Regional + MaxIO test (normal path)
 				/*
 					fileSystemReqInfo := irs.FileSystemInfo{
 						IId: irs.IID{NameId: fileSystemName},
@@ -2359,11 +1855,9 @@ func handleFileSystem() {
 	}
 }
 
-// handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-// (예) ImageHandler.go -> "Image"
+// getResourceHandler returns the handler for handlerType: the part of resources/xxxHandler.go before "Handler"
+// (e.g. ImageHandler.go -> "Image")
 func getResourceHandler(handlerType string) (interface{}, error) {
-	//var cloudDriver idrv.CloudDriver
-	//cloudDriver = new(awsdrv.AwsDriver)
 	cloudDriver := new(awsdrv.AwsDriver)
 
 	config := readConfigFile()
@@ -2390,14 +1884,10 @@ func getResourceHandler(handlerType string) (interface{}, error) {
 	switch handlerType {
 	case "Image":
 		resourceHandler, err = cloudConnection.CreateImageHandler()
-	//case "Publicip":
-	//	resourceHandler, err = cloudConnection.CreatePublicIPHandler()
 	case "Security":
 		resourceHandler, err = cloudConnection.CreateSecurityHandler()
 	case "VNetwork":
 		resourceHandler, err = cloudConnection.CreateVPCHandler()
-		//case "VNic":
-		//	resourceHandler, err = cloudConnection.CreateVNicHandler()
 	case "VM":
 		resourceHandler, err = cloudConnection.CreateVMHandler()
 	case "VMSpec":
@@ -2484,16 +1974,15 @@ func setVPCHandler() (irs.VPCHandler, error) {
 	return handler, nil
 }
 
-// Region : 사용할 리전명 (ex) ap-northeast-2
-// ImageID : VM 생성에 사용할 AMI ID (ex) ami-047f7b46bd6dd5d84
-// BaseName : 다중 VM 생성 시 사용할 Prefix이름 ("BaseName" + "_" + "숫자" 형식으로 VM을 생성 함.) (ex) mcloud-barista
-// VmID : 라이프 사이트클을 테스트할 EC2 인스턴스ID
-// InstanceType : VM 생성시 사용할 인스턴스 타입 (ex) t2.micro
-// KeyName : VM 생성시 사용할 키페어 이름 (ex) mcloud-barista-keypair
-// MinCount :
-// MaxCount :
-// SubnetId : VM이 생성될 VPC의 SubnetId (ex) subnet-cf9ccf83
-// SecurityGroupID : 생성할 VM에 적용할 보안그룹 ID (ex) sg-0df1c209ea1915e4b
+// Config is the test configuration read from a YAML file.
+// Region: region to use (e.g. ap-northeast-2)
+// ImageID: AMI ID used to create VMs (e.g. ami-047f7b46bd6dd5d84)
+// BaseName: name prefix for creating multiple VMs as BaseName_N (e.g. mcloud-barista)
+// VmID: EC2 instance ID used for the lifecycle test
+// InstanceType: instance type used to create VMs (e.g. t2.micro)
+// KeyName: key pair name used to create VMs (e.g. mcloud-barista-keypair)
+// SubnetId: subnet of the VPC where the VM is created (e.g. subnet-cf9ccf83)
+// SecurityGroupID: security group applied to the VM (e.g. sg-0df1c209ea1915e4b)
 type Config struct {
 	Aws struct {
 		AwsAccessKeyID     string `yaml:"aws_access_key_id"`
@@ -2518,16 +2007,13 @@ type Config struct {
 	} `yaml:"aws"`
 }
 
-// 환경 설정 파일 읽기
-// 환경변수 CBSPIDER_TEST_CONF_PATH에 테스트에 사용할 파일 경로를 설정해야 함. (예: config/config.yaml)
+// readConfigFile reads the test config file.
+// Set the environment variable CBSPIDER_TEST_CONF_PATH to its path (e.g. config/config.yaml).
 func readConfigFile() Config {
 	// Set Environment Value of Project Root Path
 	confPath := os.Getenv("CBSPIDER_TEST_CONF_PATH")
 	cblogger.Info("Set the full path to the config files you want to use for testing, including your AWS credentials, in the OS environment variable [CBSPIDER_TEST_CONF_PATH].")
 	cblogger.Infof("OS environment variable [CBSPIDER_TEST_CONF_PATH] : [%s]", confPath)
-	//cblogger.Infof("최종 환경 설정파일 경로 : [%s]", rootPath+"/config/config.yaml")
-	//data, err := ioutil.ReadFile(rootPath + "/config/config.yaml")
-	//data, err = ioutil.ReadFile("/Users/mzc01-swy/projects/feature_aws_filter_swy_240130/cloud-control-manager/cloud-driver/drivers/aws/main/Sample/config/config.yaml")
 
 	data, err := ioutil.ReadFile(confPath)
 	if err != nil {
@@ -2552,7 +2038,6 @@ func main() {
 
 	// myimage
 	//handleTag()
-	// handlePublicIP() // PublicIP 생성 후 conf
 
 	//handleVPC()
 	//handleSecurity()
@@ -2563,7 +2048,6 @@ func main() {
 	//handleNLB()
 	//handleCluster()
 	// handleImage() //AMI
-	// handleVNic() //Lancard
 	//handleVMSpec()
 	handleRegionZone()
 	//handlePriceInfo()

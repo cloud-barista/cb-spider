@@ -82,7 +82,6 @@ func handleImage() {
 				} else {
 					fmt.Println("\n==================================================================================================================")
 					cblogger.Info("Image list lookup result")
-					//cblogger.Info(result)
 					cblogger.Info("Number of results : ", len(result))
 
 					fmt.Println("\n")
@@ -149,14 +148,13 @@ func main() {
 	handleImage()
 }
 
-//handlerType : resources폴더의 xxxHandler.go에서 Handler이전까지의 문자열
-//(예) ImageHandler.go -> "Image"
+// handlerType : the part of the file name before "Handler" in resources/xxxHandler.go
+// (e.g.) ImageHandler.go -> "Image"
 func getResourceHandler(handlerType string) (interface{}, error) {
 	var cloudDriver idrv.CloudDriver
 	cloudDriver = new(ktvpcdrv.KTCloudVpcDriver)
 
 	config := readConfigFile()
-	// spew.Dump(config)
 
 	connectionInfo := idrv.ConnectionInfo{
 		CredentialInfo: idrv.CredentialInfo{

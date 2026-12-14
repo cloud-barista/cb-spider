@@ -91,10 +91,9 @@ func testSecurityHandler() {
 					cblogger.Infof(" Security 목록 조회 실패 : ", err)
 				} else {
 					cblogger.Info("Security 목록 조회 결과")
-					//cblogger.Info(result)
 					spew.Dump(result)
 					if result != nil {
-						securityId = result[0].IId.SystemId // 조회 및 삭제를 위해 생성된 ID로 변경
+						securityId = result[0].IId.SystemId // Switch to the created ID for the get and delete tests
 					}
 					cblogger.Infof("전체 목록 수 : [%d]", len(result))
 				}
@@ -104,25 +103,8 @@ func testSecurityHandler() {
 				securityReqInfo := irs.SecurityReqInfo{
 					IId:    irs.IID{NameId: securityName},
 					VpcIID: irs.IID{SystemId: vpcId},
-					SecurityRules: &[]irs.SecurityRuleInfo{ //보안 정책 설정
-						//CIDR 테스트
-						//{
-						//	FromPort:   "30",
-						//	ToPort:     "",
-						//	IPProtocol: "tcp",
-						//	Direction:  "inbound",
-						//	CIDR:       "10.13.1.10/32",
-						//},
-						// {
-						// 	FromPort:   "40",
-						// 	ToPort:     "",
-						// 	IPProtocol: "tcp",
-						// 	Direction:  "outbound",
-						// 	CIDR:       "10.13.1.10/32,10.13.1.11/32",
-						// },
-
+					SecurityRules: &[]irs.SecurityRuleInfo{ // Security rules
 						{
-							//20-22 Prot로 등록
 							FromPort:   "-1",
 							ToPort:     "-1",
 							IPProtocol: "all",
@@ -130,76 +112,6 @@ func testSecurityHandler() {
 							CIDR:       "0.0.0.0/0",
 						},
 
-						/*
-							{
-								// All Port로 등록
-								FromPort:   "",
-								ToPort:     "",
-								IPProtocol: "icmp", //icmp는 포트 정보가 없음
-								Direction:  "inbound",
-							},
-							{
-								//20-22 Prot로 등록
-								FromPort:   "20",
-								ToPort:     "22",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{
-								// 80 Port로 등록
-								FromPort:   "80",
-								ToPort:     "80",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{
-								// 8080 Port로 등록
-								FromPort:   "8080",
-								ToPort:     "-1", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{ // 1323 Prot로 등록
-								FromPort:   "-1", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-								ToPort:     "1323",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{ // 1024 Prot로 등록
-								FromPort:   "",
-								ToPort:     "1024",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-							{ // 1234 Prot로 등록
-								FromPort:   "1234",
-								ToPort:     "",
-								IPProtocol: "tcp",
-								Direction:  "inbound",
-							},
-						*/
-						/*
-							{ // 모든 프로토콜 모든 포트로 등록
-								//FromPort:   "",
-								//ToPort:     "",
-								IPProtocol: "all", // 모두 허용 (포트 정보 없음)
-								Direction:  "inbound",
-							},
-						*/
-						/*
-							{
-								FromPort:   "443",
-								ToPort:     "443",
-								IPProtocol: "tcp",
-								Direction:  "outbound",
-							},
-							{
-								FromPort:   "8443",
-								ToPort:     "9999",
-								IPProtocol: "tcp",
-								Direction:  "outbound",
-							},
-						*/
 					},
 				}
 
@@ -234,89 +146,7 @@ func testSecurityHandler() {
 				cblogger.Infof("[%s] Rule 추가 테스트", securityId)
 				securityRules := &[]irs.SecurityRuleInfo{
 
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "20",
-						ToPort:     "21",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "20",
-						ToPort:     "21",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "icmp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// 8080 Port로 등록
-						FromPort:   "8080",
-						ToPort:     "", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{ // 1323 Prot로 등록
-						FromPort:   "", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						ToPort:     "1323",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// All Port로 등록
-						FromPort:   "",
-						ToPort:     "",
-						IPProtocol: "icmp", //icmp는 포트 정보가 없음
-						Direction:  "inbound",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "20",
-						ToPort:     "22",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-					},*/
-					/*{
-						// 80 Port로 등록
-						FromPort:   "80",
-						ToPort:     "80",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{ // 모든 프로토콜 모든 포트로 등록
-						//FromPort:   "",
-						//ToPort:     "",
-						IPProtocol: "all", // 모두 허용 (포트 정보 없음)
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "443",
-						ToPort:     "443",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						FromPort:   "8443",
-						ToPort:     "9999",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-					},*/
 					{
-						//20-22 Prot로 등록
 						FromPort:   "22",
 						ToPort:     "22",
 						IPProtocol: "tcp",
@@ -324,7 +154,6 @@ func testSecurityHandler() {
 						CIDR:       "0.0.0.0/0",
 					},
 					{
-						//20-22 Prot로 등록
 						FromPort:   "1000",
 						ToPort:     "1000",
 						IPProtocol: "tcp",
@@ -332,7 +161,6 @@ func testSecurityHandler() {
 						CIDR:       "0.0.0.0/0",
 					},
 					{
-						//20-22 Prot로 등록
 						FromPort:   "1",
 						ToPort:     "65535",
 						IPProtocol: "udp",
@@ -340,7 +168,6 @@ func testSecurityHandler() {
 						CIDR:       "0.0.0.0/0",
 					},
 					{
-						//20-22 Prot로 등록
 						FromPort:   "-1",
 						ToPort:     "-1",
 						IPProtocol: "icmp",
@@ -359,100 +186,13 @@ func testSecurityHandler() {
 			case 6:
 				cblogger.Infof("[%s] Rule 삭제 테스트", securityId)
 				securityRules := &[]irs.SecurityRuleInfo{
-					/*{
-							//20-22 Prot로 등록
-							FromPort:   "20",
-							ToPort:     "21",
-							IPProtocol: "tcp",
-							Direction:  "inbound",
-							CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "20",
-						ToPort:     "21",
-						IPProtocol: "udp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// 8080 Port로 등록
-						FromPort:   "8080",
-						ToPort:     "", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{ // 1323 Prot로 등록
-						FromPort:   "", //FromPort나 ToPort중 하나에 -1이 입력될 경우 -1이 입력된 경우 -1을 공백으로 처리
-						ToPort:     "1323",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// All Port로 등록
-						FromPort:   "",
-						ToPort:     "",
-						IPProtocol: "icmp", //icmp는 포트 정보가 없음
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{ // 모든 프로토콜 모든 포트로 등록
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "all", // 모두 허용 (포트 정보 없음)
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						// 80 Port로 등록
-						FromPort:   "80",
-						ToPort:     "80",
-						IPProtocol: "tcp",
-						Direction:  "inbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "22",
-						ToPort:     "22",
-						IPProtocol: "tcp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
 					{
-						//20-22 Prot로 등록
 						FromPort:   "1000",
 						ToPort:     "1000",
 						IPProtocol: "tcp",
 						Direction:  "outbound",
 						CIDR:       "0.0.0.0/0",
 					},
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "1",
-						ToPort:     "65535",
-						IPProtocol: "udp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},
-					{
-						//20-22 Prot로 등록
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "icmp",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
-					/*{
-						//20-22 Prot로 등록
-						FromPort:   "-1",
-						ToPort:     "-1",
-						IPProtocol: "all",
-						Direction:  "outbound",
-						CIDR:       "0.0.0.0/0",
-					},*/
 				}
 
 				result, err := handler.RemoveRules(irs.IID{SystemId: securityId}, securityRules)
@@ -489,14 +229,9 @@ func testImageHandler() {
 	}
 	handler := ResourceHandler.(irs.ImageHandler)
 
-	//imageReqInfo := irs2.ImageReqInfo{
 	imageReqInfo := irs.ImageReqInfo{
 		IId: irs.IID{
-			//NameId: "Test OS Image",
-			//SystemId: "vmsg02-asia-northeast1-b",
-			//SystemId: "https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-minimal-1804-bionic-v20200415",
 			SystemId: "https://www.googleapis.com/compute/v1/projects/gce-uefi-images/global/images/centos-7-v20190905",
-			//SystemId: "2076268724445164462", //centos-7-v20190204
 			//SystemId: "ubuntu-minimal-1804-bionic-v20200415",
 		},
 	}
@@ -528,23 +263,21 @@ func testImageHandler() {
 					cblogger.Info("Image 목록 조회 결과")
 					cblogger.Info(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
-					//spew.Dump(result)
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
+					// Update the request ID to the first item of the list so the get and delete tests work
 					if result != nil {
-						imageReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						imageReqInfo.IId = result[0].IId // Switch to the created ID for the get and delete tests
 					}
 				}
 
 			case 2:
 				cblogger.Infof("[%s] Image 생성 테스트", imageReqInfo.IId.NameId)
-				//vNetworkReqInfo := irs.VNetworkReqInfo{}
 				result, err := handler.CreateImage(imageReqInfo)
 				if err != nil {
 					cblogger.Infof(imageReqInfo.IId.NameId, " Image 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("Image 생성 결과 : ", result)
-					imageReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					imageReqInfo.IId = result.IId // Switch to the created ID for the get and delete tests
 					spew.Dump(result)
 				}
 
@@ -580,28 +313,6 @@ func testVPCHandler() {
 	}
 	cblogger.Debug("=============================")
 	handler := ResourceHandler.(irs.VPCHandler)
-
-	/*
-		vpcReqInfo := irs.VPCReqInfo{
-			IId: irs.IID{NameId: "cb-vpc"},
-			//IPv4_CIDR: "10.0.0.0/16",
-			SubnetInfoList: []irs.SubnetInfo{
-				{
-					IId:       irs.IID{NameId: "cb-sub1"},
-					IPv4_CIDR: "10.0.3.0/24",
-				},
-
-				{
-					IId:       irs.IID{NameId: "cb-sub2"},
-					IPv4_CIDR: "10.0.4.0/24",
-				},
-			},
-			//Id:   "subnet-044a2b57145e5afc5",
-			//Name: "CB-VNet-Subnet", // 웹 도구 등 외부에서 전달 받지 않고 드라이버 내부적으로 자동 구현때문에 사용하지 않음.
-			//CidrBlock: "10.0.0.0/16",
-			//CidrBlock: "192.168.0.0/16",
-		}
-	*/
 
 	subnetReqInfo := irs.SubnetInfo{
 		IId:       irs.IID{NameId: "addtest-subnet"},
@@ -642,8 +353,7 @@ func testVPCHandler() {
 		//CidrBlock: "192.168.0.0/16",
 	}
 
-	//reqVpcId := irs.IID{SystemId: "vpc-6we11xwqjc9tyma5i68z0"}
-	reqVpcId := irs.IID{SystemId: vpcReqInfo.IId.NameId} //GCP는 SystemId에 NameId사용
+	reqVpcId := irs.IID{SystemId: vpcReqInfo.IId.NameId} // GCP uses NameId as SystemId
 
 	for {
 		fmt.Println("Handler Management")
@@ -673,26 +383,24 @@ func testVPCHandler() {
 					cblogger.Infof(" VPC 목록 조회 실패 : ", err)
 				} else {
 					cblogger.Info("VPC 목록 조회 결과")
-					//cblogger.Info(result)
 					spew.Dump(result)
 
-					// 내부적으로 1개만 존재함.
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 서브넷 ID를 요청ID로 자동 갱신함.
+					// Only one exists internally
+					// Update the request ID to the first subnet of the list so the get and delete tests work
 					if result != nil {
-						reqVpcId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
+						reqVpcId = result[0].IId // Switch to the created ID for the get and delete tests
 					}
 					cblogger.Infof("전체 VPC 목록 수 : [%d]", len(result))
 				}
 
 			case 2:
 				cblogger.Infof("[%s] VPC 생성 테스트", vpcReqInfo.IId.NameId)
-				//vpcReqInfo := irs.VPCReqInfo{}
 				result, err := handler.CreateVPC(vpcReqInfo)
 				if err != nil {
 					cblogger.Infof(reqVpcId.NameId, " VPC 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("VPC 생성 결과 : ", result)
-					reqVpcId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					reqVpcId = result.IId // Switch to the created ID for the get and delete tests
 					spew.Dump(result)
 				}
 
@@ -723,7 +431,7 @@ func testVPCHandler() {
 					cblogger.Infof(reqSubnetId.NameId, " VNetwork 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("VNetwork 생성 결과 : ", result)
-					reqSubnetId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					reqSubnetId = result.IId // Switch to the created ID for the get and delete tests
 					spew.Dump(result)
 				}
 
@@ -789,10 +497,9 @@ func testKeyPairHandler() {
 					cblogger.Infof(" 키 페어 목록 조회 실패 : ", err)
 				} else {
 					cblogger.Info("키 페어 목록 조회 결과")
-					//cblogger.Info(result)
 					spew.Dump(result)
 					if result != nil {
-						keyPairName = result[0].IId.SystemId // 조회 및 삭제를 위해 생성된 ID로 변경
+						keyPairName = result[0].IId.SystemId // Switch to the created ID for the get and delete tests
 					}
 					cblogger.Infof("키 페어 목록 수 : [%d]", len(result))
 				}
@@ -853,12 +560,9 @@ func testVMSpecHandler() {
 	}
 
 	handler := ResourceHandler.(irs.VMSpecHandler)
-	//region := "asia-northeast1"
 
-	//zone := "asia-northeast1-b"
 	machinename := ""
 
-	//cblogger.Info("zone : ", zone)
 
 	for {
 		fmt.Println("")
@@ -946,8 +650,6 @@ func testVMHandler() {
 	}
 	vmHandler := ResourceHandler.(irs.VMHandler)
 
-	//config := readConfigFile()
-	//VmID := irs.IID{NameId: config.Aws.BaseName, SystemId: config.Aws.VmID}
 	VmID := irs.IID{SystemId: vmId}
 
 	for {
@@ -984,14 +686,6 @@ func testVMHandler() {
 						//SystemId: "ubuntu-minimal-1804-bionic-v20200415",
 						//SystemId: "https://www.googleapis.com/compute/v1/projects/gce-uefi-images/global/images/centos-7-v20190204",
 						SystemId: "https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-1804-bionic-v20200521",
-
-						//NameId:   "projects/ubuntu-os-cloud/global/images/ubuntu-minimal-1804-bionic-v20200415",
-						//SystemId: "projects/ubuntu-os-cloud/global/images/ubuntu-minimal-1804-bionic-v20191024",
-						//SystemId: "2076268724445164462",	//에러
-						//SystemId: "ubuntu-minimal-1804-bionic-v20191024",
-						//https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-1804-bionic-v20200521
-						//NameId:   "https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-minimal-1804-bionic-v20200415",
-						//SystemId: "https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-minimal-1804-bionic-v20200415",
 					},
 					//VpcIID:            irs.IID{SystemId: "cb-vpc"},
 					//SubnetIID:         irs.IID{SystemId: "cb-sub1"},
@@ -1004,12 +698,11 @@ func testVMHandler() {
 
 					//RootDiskType: "pd-ssd",      //pd-standard/pd-balanced/pd-ssd/pd-extreme
 					RootDiskType: "pd-balanced", //pd-standard/pd-balanced/pd-ssd/pd-extreme
-					//RootDiskSize: "12",     //최소 10GB 이상이어야 함.
 					RootDiskSize: "default", //10GB
 					DataDiskIIDs: []irs.IID{{SystemId: diskId}},
 
-					VMUserPasswd: "1234qwer!@#$", //윈도우즈용 비밀번호
-					WindowsType:  true,           //윈도우즈 테스트
+					VMUserPasswd: "1234qwer!@#$", // Windows password
+					WindowsType:  true,           // Windows test
 					TagList:      tagList,
 				}
 
@@ -1022,7 +715,6 @@ func testVMHandler() {
 					spew.Dump(vmInfo)
 					VmID = vmInfo.IId
 				}
-				//cblogger.Info(vm)
 
 				cblogger.Info("Finish Create VM")
 
@@ -1190,7 +882,7 @@ func testNLBHandler() {
 				nlbReqInfo.Listener.IP = "" //?
 				nlbReqInfo.Listener.Port = "80"
 
-				// 등록시 새로운 healthcker 추가. health checker = nlb name
+				// A new health checker is added on registration (health checker = nlb name)
 				healthCheckerInfo := irs.HealthCheckerInfo{}
 				healthCheckerInfo.Protocol = "HTTP"
 				healthCheckerInfo.Port = "80"
@@ -1198,11 +890,6 @@ func testNLBHandler() {
 				healthCheckerInfo.Timeout = 20
 				healthCheckerInfo.Threshold = 5
 				nlbReqInfo.HealthChecker = healthCheckerInfo
-
-				// instanceIIDs := []irs.IID{}
-				// instanceIIDs = append(instanceIIDs, irs.IID{NameId: "lb-tcptest-instance-01", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/zones/[regionID]-b/instances/lb-tcptest-instance-01"})
-				// instanceIIDs = append(instanceIIDs, irs.IID{NameId: "lb-tcptest-instance-02", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/zones/[regionID]-c/instances/lb-tcptest-instance-02"})
-				// nlbReqInfo.VMGroup.VMs = &instanceIIDs
 
 				result, err := nlbHandler.CreateNLB(nlbReqInfo)
 				if err != nil {
@@ -1222,7 +909,6 @@ func testNLBHandler() {
 
 			case 3: // lb info
 				nlbName = "lb-test-instances"
-				//nlbIID := irs.IID{NameId: "lb-test-seoul-03", SystemId: "lb-test-seoul-fe03"}
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				result, err := nlbHandler.GetNLB(nlbIID)
 				if err != nil {
@@ -1232,9 +918,6 @@ func testNLBHandler() {
 					cblogger.Infof("result ", result)
 				}
 			case 4: // delete
-				//nlbReqInfo := irs.NLBInfo{}
-				//nlbReqInfo.IId.NameId = "lb-tcptest-be-01"     // targetpool
-				//nlbReqInfo.Listener.CspID = "lb-tcptest-fe-01" // forwordingrule
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				result, err := nlbHandler.DeleteNLB(nlbIID)
 				if err != nil {
@@ -1245,9 +928,6 @@ func testNLBHandler() {
 				}
 			case 5: // change listener
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
-				// IP : 34.64.120.4 -> 34.64.52.190
-				// Port : 80 -> 90
-				//listener := irs.ListenerInfo{IP: "34.64.52.190", Port: "90"}
 				listener := irs.ListenerInfo{Port: "90"}
 				result, err := nlbHandler.ChangeListener(nlbIID, listener)
 				if err != nil {
@@ -1257,7 +937,7 @@ func testNLBHandler() {
 					cblogger.Infof("result ", result)
 				}
 			case 6: // ChangeVMGroupInfo
-				// protocol, port변경이나, GCP는 없음.
+				// GCP cannot change protocol or port
 
 			case 7: // AddVMs
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
@@ -1274,8 +954,6 @@ func testNLBHandler() {
 				}
 			//
 			case 8: // RemoveVMs
-				//nlbIID := irs.IID{NameId: "lb-tcptest-be-01", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/lb-tcptest-be-01"} //lb-tcptest-be-01
-				//vmIID := irs.IID{NameId: "lb-tcptest-instance-03", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/zones/[regionID]-b/instances/lb-tcptest-instance-03"}
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				addVmID := "lb-tcptest-instance-03"
 				vmIID := irs.IID{NameId: addVmID, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/zones/[regionID]-b/instances/" + addVmID}
@@ -1289,7 +967,6 @@ func testNLBHandler() {
 					cblogger.Infof("result ", result)
 				}
 			case 9: // GetVMGroupHealthInfo
-				//nlbIID := irs.IID{NameId: "lb-tcptest-be-01", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/lb-tcptest-be-01"} //lb-tcptest-be-01
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				result, err := nlbHandler.GetVMGroupHealthInfo(nlbIID)
 				if err != nil {
@@ -1299,7 +976,6 @@ func testNLBHandler() {
 					cblogger.Infof("result ", result)
 				}
 			case 10: // ChangeHealthCheckerInfo
-				//nlbIID := irs.IID{NameId: "lb-tcptest-be-01", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/lb-tcptest-be-01"} //lb-tcptest-be-01
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				healthCheckerInfo := irs.HealthCheckerInfo{}
 				//,"HealthChecker":{"Protocol":"HTTP","Port":"80","Interval":5,"Timeout":5,"Threshold":2
@@ -1318,7 +994,7 @@ func testNLBHandler() {
 					cblogger.Infof(" Loadbalancer health 변경 결과 : ")
 					cblogger.Infof("result ", result)
 				}
-				/////////// ------ 11 부터는 UDP Test ///////////////
+				/////////// UDP tests from 11 on
 			case 11: // udp lb create
 				nlbName = "lb-udptest-01"
 
@@ -1328,7 +1004,7 @@ func testNLBHandler() {
 				nlbReqInfo.Listener.IP = "" //?
 				nlbReqInfo.Listener.Port = "80"
 
-				// 등록시 새로운 healthcker 추가. health checker = nlb name
+				// A new health checker is added on registration (health checker = nlb name)
 				healthCheckerInfo := irs.HealthCheckerInfo{}
 				healthCheckerInfo.Protocol = "HTTP"
 				healthCheckerInfo.Port = "80"
@@ -1362,7 +1038,6 @@ func testNLBHandler() {
 
 			case 13: // lb info
 				nlbName = "lb-udptest-01"
-				//nlbIID := irs.IID{NameId: "lb-test-seoul-03", SystemId: "lb-test-seoul-fe03"}
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				result, err := nlbHandler.GetNLB(nlbIID)
 				if err != nil {
@@ -1373,9 +1048,6 @@ func testNLBHandler() {
 				}
 			case 14: // delete
 				nlbName = "lb-udptest-01"
-				//nlbReqInfo := irs.NLBInfo{}
-				//nlbReqInfo.IId.NameId = "lb-tcptest-be-01"     // targetpool
-				//nlbReqInfo.Listener.CspID = "lb-tcptest-fe-01" // forwordingrule
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				result, err := nlbHandler.DeleteNLB(nlbIID)
 				if err != nil {
@@ -1387,9 +1059,6 @@ func testNLBHandler() {
 			case 15: // change listener
 				nlbName = "lb-udptest-01"
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
-				// IP : 34.64.120.4 -> 34.64.52.190
-				// Port : 80 -> 90
-				//listener := irs.ListenerInfo{IP: "34.64.52.190", Port: "90"}
 				listener := irs.ListenerInfo{Port: "90"}
 				result, err := nlbHandler.ChangeListener(nlbIID, listener)
 				if err != nil {
@@ -1399,7 +1068,7 @@ func testNLBHandler() {
 					cblogger.Infof("result ", result)
 				}
 			case 16: // ChangeVMGroupInfo
-				// protocol, port변경이나, GCP는 없음.
+				// GCP cannot change protocol or port
 
 			case 17: // AddVMs
 				nlbName = "lb-udptest-01"
@@ -1418,8 +1087,6 @@ func testNLBHandler() {
 			//
 			case 18: // RemoveVMs
 				nlbName = "lb-udptest-01"
-				//nlbIID := irs.IID{NameId: "lb-tcptest-be-01", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/lb-tcptest-be-01"} //lb-tcptest-be-01
-				//vmIID := irs.IID{NameId: "lb-tcptest-instance-03", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/zones/[regionID]-b/instances/lb-tcptest-instance-03"}
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				addVmID := "lb-tcptest-instance-03"
 				vmIID := irs.IID{NameId: addVmID, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/zones/[regionID]-b/instances/" + addVmID}
@@ -1434,7 +1101,6 @@ func testNLBHandler() {
 				}
 			case 19: // GetVMGroupHealthInfo
 				nlbName = "lb-udptest-01"
-				//nlbIID := irs.IID{NameId: "lb-tcptest-be-01", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/lb-tcptest-be-01"} //lb-tcptest-be-01
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				result, err := nlbHandler.GetVMGroupHealthInfo(nlbIID)
 				if err != nil {
@@ -1445,7 +1111,6 @@ func testNLBHandler() {
 				}
 			case 20: // ChangeHealthCheckerInfo
 				nlbName = "lb-udptest-01"
-				//nlbIID := irs.IID{NameId: "lb-tcptest-be-01", SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/lb-tcptest-be-01"} //lb-tcptest-be-01
 				nlbIID := irs.IID{NameId: nlbName, SystemId: "https://www.googleapis.com/compute/v1/projects/[projectID]/regions/[regionID]/targetPools/" + nlbName}
 				healthCheckerInfo := irs.HealthCheckerInfo{}
 				//,"HealthChecker":{"Protocol":"HTTP","Port":"80","Interval":5,"Timeout":5,"Threshold":2
@@ -1492,7 +1157,6 @@ func testDiskHandler() {
 	}
 	handler := ResourceHandler.(irs.DiskHandler)
 
-	//imageReqInfo := irs2.ImageReqInfo{
 	diskReqInfo := irs.DiskInfo{
 		IId:      irs.IID{NameId: diskId, SystemId: diskId},
 		DiskType: "",
@@ -1532,23 +1196,17 @@ func testDiskHandler() {
 					cblogger.Info(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 					spew.Dump(result)
-					//spew.Dump(result)
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
-					// if result != nil {
-					// 	diskReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
-					// }
 				}
 
 			case 2:
 				cblogger.Infof("[%s] Disk 생성 테스트", diskReqInfo.IId.NameId)
-				//vNetworkReqInfo := irs.VNetworkReqInfo{}
 				result, err := handler.CreateDisk(diskReqInfo)
 				if err != nil {
 					cblogger.Infof(diskReqInfo.IId.NameId, " Disk 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("Disk 생성 결과 : ", result)
-					diskReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					diskReqInfo.IId = result.IId // Switch to the created ID for the get and delete tests
 					spew.Dump(result)
 				}
 
@@ -1623,7 +1281,6 @@ func testMyImageHandler() {
 	}
 	handler := ResourceHandler.(irs.MyImageHandler)
 
-	//imageReqInfo := irs2.ImageReqInfo{
 	myImageReqInfo := irs.MyImageInfo{
 		IId:      irs.IID{NameId: "cb-disk-03", SystemId: "cb-disk-03"},
 		SourceVM: irs.IID{},
@@ -1658,23 +1315,17 @@ func testMyImageHandler() {
 					cblogger.Info(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 					spew.Dump(result)
-					//spew.Dump(result)
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
-					// if result != nil {
-					// 	diskReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
-					// }
 				}
 
 			case 2:
 				cblogger.Infof("[%s] MyImage 생성 테스트", myImageReqInfo.IId.NameId)
-				//vNetworkReqInfo := irs.VNetworkReqInfo{}
 				result, err := handler.SnapshotVM(myImageReqInfo)
 				if err != nil {
 					cblogger.Infof(myImageReqInfo.IId.NameId, " MyImage 생성 실패 : ", err)
 				} else {
 					cblogger.Infof("MyImage 생성 결과 : ", result)
-					myImageReqInfo.IId = result.IId // 조회 및 삭제를 위해 생성된 ID로 변경
+					myImageReqInfo.IId = result.IId // Switch to the created ID for the get and delete tests
 					spew.Dump(result)
 				}
 
@@ -1750,12 +1401,7 @@ func testRegionZoneHandler() {
 					cblogger.Info(result)
 					cblogger.Info("출력 결과 수 : ", len(result))
 					spew.Dump(result)
-					//spew.Dump(result)
 
-					//조회및 삭제 테스트를 위해 리스트의 첫번째 정보의 ID를 요청ID로 자동 갱신함.
-					// if result != nil {
-					// 	diskReqInfo.IId = result[0].IId // 조회 및 삭제를 위해 생성된 ID로 변경
-					// }
 				}
 
 			case 2:

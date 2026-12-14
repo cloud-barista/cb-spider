@@ -49,7 +49,7 @@ func (v VMResource) CreateResource (conn string, errChan chan<-error) error{
 	connectionName := connection.Connections[conn].Name
 	canWrite := connection.Connections[conn].CanWrite
 
-	// ✅ VM을 생성할 VPC, Subnet, SecurityGroup, Keypair 매핑
+	// VPC, Subnet, SecurityGroup, Keypair mapping used to create VMs
 	vmDependencies := map[string]map[string]string{
 		"rw-conn": {
 			"VPC":            "VPC-02",
@@ -122,7 +122,7 @@ func (v VMResource) CreateResource (conn string, errChan chan<-error) error{
 		}
 
 		if statusCode == 200 && canWrite {
-			// ✅ Response 파싱
+			// parse response
 			var vmResponse struct {
 				PublicIP string `json:"PublicIP"`
 				IId      struct {
@@ -137,7 +137,7 @@ func (v VMResource) CreateResource (conn string, errChan chan<-error) error{
 				return
 			}
 
-			// ✅ 성공 메시지 출력
+			// print success message
 			fmt.Printf("[SUCCESS] %s created VM %s ✅\n", connectionName, vmResponse.IId.NameId)
 			fmt.Printf("🌐 Public IP: %s\n", vmResponse.PublicIP)
 		} else {
