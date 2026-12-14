@@ -1694,6 +1694,122 @@
                 }
             }
         },
+        "/cluster/{Name}/autoscaler": {
+            "get": {
+                "description": "Get the node autoscaler of a Cluster (BuiltIn, Addon or None) and its scale-down settings, read through the CSP API. \u003cbr\u003e Support tells, per setting, whether the CSP API can read and write it (ReadWrite, ReadOnly, WriteOnly, NotSupported). \u003cbr\u003e Returns 501 when the driver does not support this API.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "[Cluster Management]"
+                ],
+                "summary": "Get the Node Autoscaler of a Cluster",
+                "operationId": "get-cluster-autoscaler",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The name of the Cluster",
+                        "name": "Name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The name of the Connection to use",
+                        "name": "ConnectionName",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Node autoscaler of the Cluster",
+                        "schema": {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, possibly due to missing parameters",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "501": {
+                        "description": "Not Implemented for this CSP",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Change the scale-down settings of the node autoscaler of a Cluster through the CSP API. Only the settings given are changed. \u003cbr\u003e A setting that the CSP API cannot write (see Support in the GET result) is rejected with 501 before anything is changed. \u003cbr\u003e Ranges: minutes 1-1440, utilization threshold greater than 0 and at most 1. \u003cbr\u003e When Scope is NodeGroup (e.g., NHN), the change is applied to every node group of the Cluster.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "[Cluster Management]"
+                ],
+                "summary": "Change the Scale-down Settings of a Cluster",
+                "operationId": "set-cluster-autoscaler",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The name of the Cluster",
+                        "name": "Name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body for changing the scale-down settings",
+                        "name": "ClusterAutoscalerSetRequest",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerSetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Node autoscaler of the Cluster after the change",
+                        "schema": {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, possibly due to missing parameters",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error, including out-of-range values",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "501": {
+                        "description": "Not Implemented for this CSP or setting",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    }
+                }
+            }
+        },
         "/cluster/{Name}/nodegroup": {
             "post": {
                 "description": "Add a new Node Group to an existing Cluster.\nMalformed scaling values are rejected; omitted creation fields retain their zero values for driver validation.",
@@ -15908,6 +16024,172 @@
                 }
             }
         },
+        "spider.ClusterAutoscalerInfo": {
+            "description": "Node Autoscaler Information of a Kubernetes Cluster",
+            "type": "object",
+            "required": [
+                "Mechanism"
+            ],
+            "properties": {
+                "KeyValueList": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/spider.KeyValue"
+                    }
+                },
+                "Mechanism": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerMechanism"
+                        }
+                    ],
+                    "example": "BuiltIn"
+                },
+                "Scope": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerScope"
+                        }
+                    ],
+                    "example": "Cluster"
+                },
+                "Settings": {
+                    "$ref": "#/definitions/spider.ClusterAutoscalerSettings"
+                },
+                "Support": {
+                    "$ref": "#/definitions/spider.ClusterAutoscalerSettingsSupport"
+                }
+            }
+        },
+        "spider.ClusterAutoscalerMechanism": {
+            "type": "string",
+            "enum": [
+                "BuiltIn",
+                "Addon",
+                "None"
+            ],
+            "x-enum-comments": {
+                "ClusterAutoscalerAddon": "a CSP add-on installed in the Cluster (e.g., IKS cluster-autoscaler)",
+                "ClusterAutoscalerBuiltIn": "run by the CSP control plane (e.g., AKS, GKE, TKE)",
+                "ClusterAutoscalerNone": "the CSP runs no node autoscaler; the user installs one (e.g., EKS)"
+            },
+            "x-enum-descriptions": [
+                "run by the CSP control plane (e.g., AKS, GKE, TKE)",
+                "a CSP add-on installed in the Cluster (e.g., IKS cluster-autoscaler)",
+                "the CSP runs no node autoscaler; the user installs one (e.g., EKS)"
+            ],
+            "x-enum-varnames": [
+                "ClusterAutoscalerBuiltIn",
+                "ClusterAutoscalerAddon",
+                "ClusterAutoscalerNone"
+            ]
+        },
+        "spider.ClusterAutoscalerScope": {
+            "type": "string",
+            "enum": [
+                "Cluster",
+                "NodeGroup"
+            ],
+            "x-enum-comments": {
+                "ClusterAutoscalerScopeCluster": "one setting for every node group of the Cluster",
+                "ClusterAutoscalerScopeNodeGroup": "per node group; a Cluster-wide change is applied to each node group"
+            },
+            "x-enum-descriptions": [
+                "one setting for every node group of the Cluster",
+                "per node group; a Cluster-wide change is applied to each node group"
+            ],
+            "x-enum-varnames": [
+                "ClusterAutoscalerScopeCluster",
+                "ClusterAutoscalerScopeNodeGroup"
+            ]
+        },
+        "spider.ClusterAutoscalerSettingSupport": {
+            "type": "string",
+            "enum": [
+                "ReadWrite",
+                "ReadOnly",
+                "WriteOnly",
+                "NotSupported"
+            ],
+            "x-enum-comments": {
+                "ClusterAutoscalerReadOnly": "the CSP fixes or only reports the value",
+                "ClusterAutoscalerWriteOnly": "the CSP API can set the value but cannot return it"
+            },
+            "x-enum-descriptions": [
+                "",
+                "the CSP fixes or only reports the value",
+                "the CSP API can set the value but cannot return it",
+                ""
+            ],
+            "x-enum-varnames": [
+                "ClusterAutoscalerReadWrite",
+                "ClusterAutoscalerReadOnly",
+                "ClusterAutoscalerWriteOnly",
+                "ClusterAutoscalerNotSupported"
+            ]
+        },
+        "spider.ClusterAutoscalerSettings": {
+            "description": "Scale-down settings of the node autoscaler of a Kubernetes Cluster",
+            "type": "object",
+            "properties": {
+                "ScaleDownDelayAfterAddMinutes": {
+                    "description": "no scale-down evaluation for this long after a scale-up",
+                    "type": "integer",
+                    "example": 10
+                },
+                "ScaleDownEnabled": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "ScaleDownUnneededMinutes": {
+                    "description": "how long a node must be unneeded before it is removed",
+                    "type": "integer",
+                    "example": 10
+                },
+                "ScaleDownUtilizationThreshold": {
+                    "description": "0-1; a node below this requested share is a scale-down candidate",
+                    "type": "number",
+                    "example": 0.5
+                }
+            }
+        },
+        "spider.ClusterAutoscalerSettingsSupport": {
+            "type": "object",
+            "properties": {
+                "ScaleDownDelayAfterAddMinutes": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerSettingSupport"
+                        }
+                    ],
+                    "example": "ReadWrite"
+                },
+                "ScaleDownEnabled": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerSettingSupport"
+                        }
+                    ],
+                    "example": "ReadWrite"
+                },
+                "ScaleDownUnneededMinutes": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerSettingSupport"
+                        }
+                    ],
+                    "example": "ReadWrite"
+                },
+                "ScaleDownUtilizationThreshold": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.ClusterAutoscalerSettingSupport"
+                        }
+                    ],
+                    "example": "ReadWrite"
+                }
+            }
+        },
         "spider.ClusterInfo": {
             "description": "Kubernetes Cluster Information",
             "type": "object",
@@ -19083,6 +19365,22 @@
                 },
                 "ReqInfo": {
                     "$ref": "#/definitions/spider.ClusterNodeGroupRequest"
+                }
+            }
+        },
+        "spider.ClusterAutoscalerSetRequest": {
+            "type": "object",
+            "required": [
+                "ConnectionName",
+                "ReqInfo"
+            ],
+            "properties": {
+                "ConnectionName": {
+                    "type": "string",
+                    "example": "azure-connection"
+                },
+                "ReqInfo": {
+                    "$ref": "#/definitions/spider.ClusterAutoscalerSettings"
                 }
             }
         },
