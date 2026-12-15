@@ -173,14 +173,14 @@ func (ic *IbmClusterHandler) getStorageDriverContext(clusterIID irs.IID) (cluste
 	}
 	resourceGroupId, err = ic.getDefaultResourceGroupId()
 	if err != nil {
-		return "", "", "", nil, fmt.Errorf("Failed to get resource group: %w", err)
+		return "", "", "", nil, fmt.Errorf("failed to get resource group: %w", err)
 	}
 	addons, _, err = ic.ClusterService.GetClusterAddonsWithContext(ic.Ctx, &kubernetesserviceapiv1.GetClusterAddonsOptions{
 		IdOrName:           core.StringPtr(rawCluster.Id),
 		XAuthResourceGroup: core.StringPtr(resourceGroupId),
 	})
 	if err != nil {
-		return "", "", "", nil, fmt.Errorf("Failed to get cluster addons: %w", err)
+		return "", "", "", nil, fmt.Errorf("failed to get cluster addons: %w", err)
 	}
 	return rawCluster.Id, resourceGroupId, normalizeIbmKubeVersion(rawCluster.MasterKubeVersion), addons, nil
 }
@@ -190,12 +190,12 @@ func (ic *IbmClusterHandler) ListStorageDriver(clusterIID irs.IID) ([]irs.Storag
 	start := call.Start()
 
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return nil, errors.New("Failed to List Storage Driver. err = invalid IID")
+		return nil, errors.New("failed to List Storage Driver. err = invalid IID")
 	}
 
 	_, _, _, addons, err := ic.getStorageDriverContext(clusterIID)
 	if err != nil {
-		err = fmt.Errorf("Failed to List Storage Driver: %w", err)
+		err = fmt.Errorf("failed to List Storage Driver: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return nil, err
@@ -215,11 +215,11 @@ func (ic *IbmClusterHandler) EnableStorageDriver(clusterIID irs.IID, kind irs.St
 	start := call.Start()
 
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return irs.StorageDriverInfo{}, errors.New("Failed to Enable Storage Driver. err = invalid IID")
+		return irs.StorageDriverInfo{}, errors.New("failed to Enable Storage Driver. err = invalid IID")
 	}
 	spec, err := ibmStorageDriverSpecOf(kind)
 	if err != nil {
-		err = fmt.Errorf("Failed to Enable Storage Driver: %w", err)
+		err = fmt.Errorf("failed to Enable Storage Driver: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.StorageDriverInfo{}, err
@@ -228,7 +228,7 @@ func (ic *IbmClusterHandler) EnableStorageDriver(clusterIID irs.IID, kind irs.St
 
 	clusterId, resourceGroupId, kubeVersion, addons, err := ic.getStorageDriverContext(clusterIID)
 	if err != nil {
-		err = fmt.Errorf("Failed to Enable Storage Driver: %w", err)
+		err = fmt.Errorf("failed to Enable Storage Driver: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.StorageDriverInfo{}, err
@@ -270,7 +270,7 @@ func (ic *IbmClusterHandler) EnableStorageDriver(clusterIID irs.IID, kind irs.St
 
 	_, _, err = ic.ClusterService.ManageClusterAddonsWithContext(ic.Ctx, options)
 	if err != nil {
-		err = fmt.Errorf("Failed to Enable Storage Driver: failed to manage cluster addon %s: %w", spec.addonName, err)
+		err = fmt.Errorf("failed to Enable Storage Driver: failed to manage cluster addon %s: %w", spec.addonName, err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return irs.StorageDriverInfo{}, err
@@ -289,11 +289,11 @@ func (ic *IbmClusterHandler) DisableStorageDriver(clusterIID irs.IID, kind irs.S
 	start := call.Start()
 
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return false, errors.New("Failed to Disable Storage Driver. err = invalid IID")
+		return false, errors.New("failed to Disable Storage Driver. err = invalid IID")
 	}
 	spec, err := ibmStorageDriverSpecOf(kind)
 	if err != nil {
-		err = fmt.Errorf("Failed to Disable Storage Driver: %w", err)
+		err = fmt.Errorf("failed to Disable Storage Driver: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -301,7 +301,7 @@ func (ic *IbmClusterHandler) DisableStorageDriver(clusterIID irs.IID, kind irs.S
 
 	clusterId, resourceGroupId, _, addons, err := ic.getStorageDriverContext(clusterIID)
 	if err != nil {
-		err = fmt.Errorf("Failed to Disable Storage Driver: %w", err)
+		err = fmt.Errorf("failed to Disable Storage Driver: %w", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -321,7 +321,7 @@ func (ic *IbmClusterHandler) DisableStorageDriver(clusterIID irs.IID, kind irs.S
 		XAuthResourceGroup: core.StringPtr(resourceGroupId),
 	})
 	if err != nil {
-		err = fmt.Errorf("Failed to Disable Storage Driver: failed to manage cluster addon %s: %w", spec.addonName, err)
+		err = fmt.Errorf("failed to Disable Storage Driver: failed to manage cluster addon %s: %w", spec.addonName, err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err

@@ -87,7 +87,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	//
 	err := validateAtCreateCluster(clusterReqInfo)
 	if err != nil {
-		err = fmt.Errorf("Failed to Create Cluster: %v", err)
+		err = fmt.Errorf("failed to Create Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -101,15 +101,15 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	//
 	vswitches, err := aliDescribeVSwitches(ach.VpcClient, regionId, vpcId)
 	if err != nil {
-		err = fmt.Errorf("Failed to Create Cluster: %v", err)
+		err = fmt.Errorf("failed to Create Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
 	}
 
 	if len(vswitches) == 0 {
-		err = fmt.Errorf("No VSwitch in VPC(ID=%s)", vpcId)
-		err = fmt.Errorf("Failed to Create Cluster: %v", err)
+		err = fmt.Errorf("no VSwitch in VPC(ID=%s)", vpcId)
+		err = fmt.Errorf("failed to Create Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -124,7 +124,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	// Ensure internet NAT Gateway exists in VPC for worker node outbound connectivity.
 	hasNat, err := isExistInternetNatGatewayInVpc(ach.VpcClient, regionId, vpcId)
 	if err != nil {
-		err = fmt.Errorf("Failed to check NAT Gateway in VPC(%s): %v", vpcId, err)
+		err = fmt.Errorf("failed to check NAT Gateway in VPC(%s): %v", vpcId, err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -133,7 +133,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 		cblogger.Infof("No Internet NAT Gateway found in VPC(%s). Creating NAT Gateway with EIP.", vpcId)
 		err = createNatGatewayWithEip(ach.VpcClient, regionId, vpcId, vswitchIds[0])
 		if err != nil {
-			err = fmt.Errorf("Failed to create NAT Gateway for VPC(%s): %v", vpcId, err)
+			err = fmt.Errorf("failed to create NAT Gateway for VPC(%s): %v", vpcId, err)
 			cblogger.Error(err)
 			LoggingError(hiscallInfo, err)
 			return emptyClusterInfo, err
@@ -142,7 +142,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 
 	cidrList, err := ach.getAvailableCidrList()
 	if err != nil {
-		err = fmt.Errorf("Failed to Create Cluster: %v", err)
+		err = fmt.Errorf("failed to Create Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -150,7 +150,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 
 	if len(cidrList) < 2 {
 		err = fmt.Errorf("insufficient CIDRs")
-		err = fmt.Errorf("Failed to Create Cluster: %v", err)
+		err = fmt.Errorf("failed to Create Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -172,7 +172,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	epPublicAccess := true
 
 	var tagList *[]cs2015.Tag
-	if clusterReqInfo.TagList != nil && len(clusterReqInfo.TagList) > 0 {
+	if len(clusterReqInfo.TagList) > 0 {
 
 		clusterTags := []cs2015.Tag{}
 		for _, clusterTag := range clusterReqInfo.TagList {
@@ -188,7 +188,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 
 	runtimeName, runtimeVersion, err := getLatestRuntime(ach.CsClient, regionId, clusterType, k8sVersion)
 	if err != nil {
-		err := fmt.Errorf("Failed to Create Cluster: %v", err)
+		err := fmt.Errorf("failed to Create Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -199,7 +199,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 
 	clusterId, err := aliCreateCluster(ach.CsClient, clusterName, regionId, clusterType, clusterSpec, k8sVersion, runtimeName, runtimeVersion, vpcId, containerCidr, serviceCidr, secGroupId, snatEntry, epPublicAccess, vswitchIds, tagKeyCbSpiderPmksCluster, tagValueOwned, tagList, nodepools)
 	if err != nil {
-		err := fmt.Errorf("Failed to Create Cluster: %v", err)
+		err := fmt.Errorf("failed to Create Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -222,7 +222,7 @@ func (ach *AlibabaClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	//
 	clusterInfo, err := ach.getClusterInfo(regionId, tea.StringValue(clusterId))
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
@@ -246,7 +246,7 @@ func (ach *AlibabaClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	regionId := ach.RegionInfo.Region
 	clusters, err := aliDescribeClustersV1(ach.CsClient, regionId)
 	if err != nil {
-		err := fmt.Errorf("Failed to List Cluster: %v", err)
+		err := fmt.Errorf("failed to List Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return nil, err
@@ -262,7 +262,7 @@ func (ach *AlibabaClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 		}
 		clusterInfo, err := ach.getClusterInfo(regionId, tea.StringValue(cluster.ClusterId))
 		if err != nil {
-			err := fmt.Errorf("Failed to List Cluster: %v", err)
+			err := fmt.Errorf("failed to List Cluster: %v", err)
 			cblogger.Error(err)
 			LoggingError(hiscallInfo, err)
 			return nil, err
@@ -290,7 +290,7 @@ func (ach *AlibabaClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInf
 	regionId := ach.RegionInfo.Region
 	clusterInfo, err := ach.getClusterInfo(regionId, clusterIID.SystemId)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Cluster: %v", err)
+		err := fmt.Errorf("failed to Get Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -321,7 +321,7 @@ func (ach *AlibabaClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error
 	//
 	cluster, err := aliDescribeClusterDetail(ach.CsClient, clusterIID.SystemId)
 	if err != nil {
-		err := fmt.Errorf("Failed to Delete Cluster:  %v", err)
+		err := fmt.Errorf("failed to Delete Cluster:  %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -338,7 +338,7 @@ func (ach *AlibabaClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error
 	tagValue := clusterIID.SystemId
 	ngwsRetaining, err := getInternetNatGatewaysWithTagInVpc(ach.VpcClient, regionId, vpcId, tagKey, tagValue)
 	if err != nil {
-		err = fmt.Errorf("Failed to Delete Cluster: %v", err)
+		err = fmt.Errorf("failed to Delete Cluster: %v", err)
 		cblogger.Error(err)
 		hiscallInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(hiscallInfo))
@@ -358,7 +358,7 @@ func (ach *AlibabaClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error
 	//
 	_, err = aliDeleteCluster(ach.CsClient, tea.StringValue(cluster.ClusterId), retainResources)
 	if err != nil {
-		err := fmt.Errorf("Failed to Delete Cluster: %v", err)
+		err := fmt.Errorf("failed to Delete Cluster: %v", err)
 		cblogger.Error(err)
 		hiscallInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(hiscallInfo))
@@ -396,7 +396,7 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 	//
 	err := validateAtAddNodeGroup(clusterIID, nodeGroupReqInfo)
 	if err != nil {
-		err = fmt.Errorf("Failed to Add Node Group: %v", err)
+		err = fmt.Errorf("failed to Add Node Group: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -410,7 +410,7 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 
 	cluster, err := aliDescribeClusterDetail(ach.CsClient, clusterId)
 	if err != nil {
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -421,15 +421,15 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 	//
 	vswitches, err := aliDescribeVSwitches(ach.VpcClient, regionId, tea.StringValue(cluster.VpcId))
 	if err != nil {
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
 	}
 
 	if len(vswitches) == 0 {
-		err = fmt.Errorf("No VSwitch in VPC(ID=%s)", tea.StringValue(cluster.VpcId))
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("no VSwitch in VPC(ID=%s)", tea.StringValue(cluster.VpcId))
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -452,21 +452,21 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 	cblogger.Debugf("Zones of VSwitches in VPC(%s): %v (cluster zone_id=%s)", tea.StringValue(cluster.VpcId), vswitchZoneIds, tea.StringValue(cluster.ZoneId))
 	if len(vswitchZoneIds) == 0 {
 		err = fmt.Errorf("cannot determine the zones of VSwitches %v in VPC(ID=%s)", vswitchIds, tea.StringValue(cluster.VpcId))
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
 	}
 	instanceTypeZoneIds, err := ach.getAvailableZonesForInstanceType(regionId, vswitchZoneIds, instanceType)
 	if err != nil {
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
 	}
 	if len(instanceTypeZoneIds) == 0 {
 		err = fmt.Errorf("InstanceType(%s) is not available in the VSwitch zone(s) %v of region(%s)", instanceType, vswitchZoneIds, regionId)
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -484,7 +484,7 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 			ach.CredentialInfo.ClientSecret,
 		)
 		if err != nil {
-			err = fmt.Errorf("Failed to create ECS client for disk validation: %v", err)
+			err = fmt.Errorf("failed to create ECS client for disk validation: %v", err)
 			cblogger.Error(err)
 			LoggingError(hiscallInfo, err)
 			return emptyNodeGroupInfo, err
@@ -592,7 +592,7 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 	nodepoolId, err := aliCreateClusterNodePool(ach.CsClient, clusterId, name,
 		autoScalingEnable, maxInstances, minInstances, vswitchIds, instanceTypes, systemDiskCategory, systemDiskSize, keyPair, imageId, imageType, desiredSize, clusterSecurityGroupId)
 	if err != nil {
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -604,7 +604,7 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 	//
 	nodeGroupInfo, err := ach.getNodeGroupInfo(clusterId, tea.StringValue(nodepoolId))
 	if err != nil {
-		err = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -648,7 +648,7 @@ func (ach *AlibabaClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, no
 	ngId := nodeGroupIID.SystemId
 	_, err := aliModifyClusterNodePoolAutoScalingEnable(ach.CsClient, clusterId, ngId, on)
 	if err != nil {
-		err := fmt.Errorf("Failed to Set NodeGroup AutoScaling: %v", err)
+		err := fmt.Errorf("failed to Set NodeGroup AutoScaling: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -674,7 +674,7 @@ func (ach *AlibabaClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nod
 	//
 	err := validateAtChangeNodeGroupScaling(clusterIID, nodeGroupIID, minNodeSize, maxNodeSize)
 	if err != nil {
-		err = fmt.Errorf("Failed to Change Node Group Scaling: %v", err)
+		err = fmt.Errorf("failed to Change Node Group Scaling: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -690,19 +690,19 @@ func (ach *AlibabaClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nod
 	// ACK applies desiredNodeSize only while autoscaling is disabled.
 	nodepool, err := aliDescribeClusterNodePoolDetail(ach.CsClient, clusterId, ngId)
 	if err != nil {
-		err = fmt.Errorf("Failed to Change NodeGroup Scaling: %v", err)
+		err = fmt.Errorf("failed to Change NodeGroup Scaling: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
 	}
 	if nodepool == nil {
-		err = fmt.Errorf("Failed to Change NodeGroup Scaling: nodepool(%s) detail is empty", ngId)
+		err = fmt.Errorf("failed to Change NodeGroup Scaling: nodepool(%s) detail is empty", ngId)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
 	}
 	if nodepool.AutoScaling == nil {
-		err = fmt.Errorf("Failed to Change NodeGroup Scaling: nodepool(%s) has no autoscaling information", ngId)
+		err = fmt.Errorf("failed to Change NodeGroup Scaling: nodepool(%s) has no autoscaling information", ngId)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -711,7 +711,7 @@ func (ach *AlibabaClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nod
 
 	_, err = aliModifyClusterNodePoolScalingSize(ach.CsClient, clusterId, ngId, autoScalingEnable, int64(maxNodeSize), int64(minNodeSize), int64(desiredNodeSize))
 	if err != nil {
-		err = fmt.Errorf("Failed to Change NodeGroup Scaling: %v", err)
+		err = fmt.Errorf("failed to Change NodeGroup Scaling: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -722,7 +722,7 @@ func (ach *AlibabaClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nod
 	//
 	nodeGroupInfo, err := ach.getNodeGroupInfo(clusterId, ngId)
 	if err != nil {
-		err = fmt.Errorf("Failed to Change NodeGroup Scaling: %v", err)
+		err = fmt.Errorf("failed to Change NodeGroup Scaling: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyNodeGroupInfo, err
@@ -751,7 +751,7 @@ func (ach *AlibabaClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupI
 	_, err := aliDeleteClusterNodepool(ach.CsClient, clusterId, ngId, true)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Remove NodeGroup: %v", err)
+		err := fmt.Errorf("failed to Remove NodeGroup: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -780,7 +780,7 @@ func (ach *AlibabaClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion 
 
 	_, err := aliUpgradeCluster(ach.CsClient, clusterId, newVersion)
 	if err != nil {
-		err := fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+		err := fmt.Errorf("failed to Upgrade Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -791,7 +791,7 @@ func (ach *AlibabaClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion 
 	//
 	clusterInfo, err := ach.getClusterInfo(regionId, clusterId)
 	if err != nil {
-		err = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+		err = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return emptyClusterInfo, err
@@ -1416,7 +1416,7 @@ func getNodepoolsFromNodeGroupList(nodeGroupInfoList []irs.NodeGroupInfo, runtim
 		}
 
 		// CAUTION: if DesiredSize is set when AutoScaling is enabled, Alibaba reject the request
-		if autoScalingEnable == false {
+		if !autoScalingEnable {
 			nodepool.ScalingGroup.DesiredSize = tea.Int64(int64(ngInfo.DesiredNodeSize))
 		}
 
@@ -1552,7 +1552,7 @@ func extractRuntimeFromMetadata(metaData string) (string, string, error) {
 	// Extract Runtime and RuntimeVersion
 	runtime, ok := metadata["Runtime"].(string)
 	if !ok || runtime == "" {
-		return "", "", fmt.Errorf("Runtime not found in metadata")
+		return "", "", fmt.Errorf("runtime not found in metadata")
 	}
 
 	runtimeVersion, ok := metadata["RuntimeVersion"].(string)
@@ -1614,7 +1614,7 @@ func aliCreateClusterNodePool(csClient *cs2015.Client, clusterId, name string, a
 	}
 
 	// CAUTION: if DesiredSize is set when AutoScaling is enabled, Alibaba reject the request
-	if autoScalingEnable == false {
+	if !autoScalingEnable {
 		createClusterNodePoolRequest.ScalingGroup.DesiredSize = tea.Int64(desiredSize)
 	}
 
@@ -2009,20 +2009,20 @@ func cleanNatGatewayWithEip(vpcClient *vpc2016.Client, regionId, natGatewayId st
 
 func validateAtCreateCluster(clusterInfo irs.ClusterInfo) error {
 	if clusterInfo.IId.NameId == "" {
-		return fmt.Errorf("Cluster name is required")
+		return fmt.Errorf("cluster name is required")
 	}
 	if clusterInfo.Network.VpcIID.SystemId == "" && clusterInfo.Network.VpcIID.NameId == "" {
-		return fmt.Errorf("Cannot identify VPC(IID=%s)", clusterInfo.Network.VpcIID)
+		return fmt.Errorf("cannot identify VPC(IID=%s)", clusterInfo.Network.VpcIID)
 	}
 	if len(clusterInfo.Network.SubnetIIDs) < 1 {
-		return fmt.Errorf("At least one Subnet must be specified")
+		return fmt.Errorf("at least one Subnet must be specified")
 	}
 	if len(clusterInfo.Network.SecurityGroupIIDs) < 1 {
-		return fmt.Errorf("At least one Security Group must be specified")
+		return fmt.Errorf("at least one Security Group must be specified")
 	}
 	// CAUTION: Currently CB-Spider's Alibaba PMKS Drivers does not support to create a cluster with nodegroups
 	if len(clusterInfo.NodeGroupList) > 0 {
-		return fmt.Errorf("Node Group cannot be specified")
+		return fmt.Errorf("node Group cannot be specified")
 	}
 
 	return nil
@@ -2030,10 +2030,10 @@ func validateAtCreateCluster(clusterInfo irs.ClusterInfo) error {
 
 func validateAtAddNodeGroup(clusterIID irs.IID, nodeGroupInfo irs.NodeGroupInfo) error {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return fmt.Errorf("Invalid Cluster IID")
+		return fmt.Errorf("invalid Cluster IID")
 	}
 	if nodeGroupInfo.IId.NameId == "" {
-		return fmt.Errorf("Node Group's name is required")
+		return fmt.Errorf("node Group's name is required")
 	}
 
 	// Alibaba API behavior:
@@ -2070,10 +2070,10 @@ func validateAtAddNodeGroup(clusterIID irs.IID, nodeGroupInfo irs.NodeGroupInfo)
 
 func validateAtChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID, minNodeSize int, maxNodeSize int) error {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return fmt.Errorf("Invalid Cluster IID")
+		return fmt.Errorf("invalid Cluster IID")
 	}
 	if nodeGroupIID.SystemId == "" && nodeGroupIID.NameId == "" {
-		return fmt.Errorf("Invalid Node Group IID")
+		return fmt.Errorf("invalid Node Group IID")
 	}
 	if minNodeSize < 1 {
 		return fmt.Errorf("MaxNodeSize cannot be smaller than 1")
@@ -2303,9 +2303,10 @@ func aliDescribeEipAddressWithIdAndNat(vpcClient *vpc2016.Client, regionId, eipI
 		return nil, fmt.Errorf("no eip response for id %s", eipId)
 	}
 	eipCount := len(describeEipAddressesResponse.Body.EipAddresses.EipAddress)
-	if eipCount == 1 {
+	switch eipCount {
+	case 1:
 		return describeEipAddressesResponse.Body.EipAddresses.EipAddress[0], nil
-	} else if eipCount == 0 {
+	case 0:
 		return nil, fmt.Errorf("no eip address(ID=%s)", eipId)
 	}
 	return nil, fmt.Errorf("more than one eip address(ID=%s)", eipId)
@@ -2412,7 +2413,7 @@ func (alibabaClusterHandler *AlibabaClusterHandler) ListIID() ([]*irs.IID, error
 	regionId := alibabaClusterHandler.RegionInfo.Region
 	clusters, err := aliDescribeClustersV1(alibabaClusterHandler.CsClient, regionId)
 	if err != nil {
-		err := fmt.Errorf("Failed to List Cluster: %v", err)
+		err := fmt.Errorf("failed to List Cluster: %v", err)
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return iidList, err

@@ -144,7 +144,7 @@ func isEC2LaunchTemplateID(s string) bool {
 		return false
 	}
 	for _, c := range suffix {
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
@@ -1361,7 +1361,7 @@ func (ClusterHandler *AwsClusterHandler) InstallEBSCSIDriverAndPodIdentityAgentI
 
 	// Install the pod identity agent first: the EBS CSI controller gets its credentials through it.
 	var errPodIdentityAgent error
-	if podIdentityAgentExists == false {
+	if !podIdentityAgentExists {
 		errPodIdentityAgent = ClusterHandler.installPodIdentityAgent(clusterID)
 		if errPodIdentityAgent != nil {
 			cblogger.Errorf("Failed to install pod identity agent: %v", errPodIdentityAgent)
@@ -1369,7 +1369,7 @@ func (ClusterHandler *AwsClusterHandler) InstallEBSCSIDriverAndPodIdentityAgentI
 	}
 
 	var errCsiDriver error
-	if csiDriverExists == false {
+	if !csiDriverExists {
 		errCsiDriver = ClusterHandler.installEBSCSIDriver(clusterID)
 		if errCsiDriver != nil {
 			cblogger.Errorf("Failed to install EBS CSI driver: %v", errCsiDriver)

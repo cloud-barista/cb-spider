@@ -153,9 +153,9 @@ func (ic *IbmClusterHandler) ensureWorkerSGOutboundAnyTCP(clusterID string) erro
 	var sgInfo irs.SecurityInfo
 	var err error
 	var ruleCount int
-	var lastRuleCount int = -1
-	var stableCount int = 0
-	var sgFoundTime int = -1
+	var lastRuleCount = -1
+	var stableCount = 0
+	var sgFoundTime = -1
 
 	for i := 0; i < maxWaitTime; i++ {
 		isMadeKubeSG, err := existSecurityGroup(irs.IID{NameId: fmt.Sprintf("kube-%s", clusterID)}, ic.VpcService, ic.Ctx)
@@ -270,14 +270,14 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	if validationErr != nil {
 		cblogger.Error(validationErr)
 		LoggingError(hiscallInfo, validationErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", validationErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. err = %s", validationErr)
 	}
 
 	//checkedVersion
 	availableVersions, versionErr := ic.SupportedVersions(clusterReqInfo.Version)
 	if versionErr != nil {
 		LoggingError(hiscallInfo, versionErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. Available versions: %v. err = %s", availableVersions, versionErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. Available versions: %v. err = %s", availableVersions, versionErr)
 	}
 
 	// get resource group id
@@ -285,7 +285,7 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	if getResourceGroupErr != nil {
 		cblogger.Error(getResourceGroupErr)
 		LoggingError(hiscallInfo, getResourceGroupErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", getResourceGroupErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. err = %s", getResourceGroupErr)
 	}
 
 	// get vpc info
@@ -300,7 +300,7 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	if getVpcInfoErr != nil {
 		cblogger.Error(getVpcInfoErr)
 		LoggingError(hiscallInfo, getVpcInfoErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", getVpcInfoErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. err = %s", getVpcInfoErr)
 	}
 
 	// get subnet info
@@ -308,7 +308,7 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	if getSubnetInfoErr != nil {
 		cblogger.Error(getSubnetInfoErr)
 		LoggingError(hiscallInfo, getSubnetInfoErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", getSubnetInfoErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. err = %s", getSubnetInfoErr)
 	}
 
 	// ensure subnet has public gateway for worker node internet access
@@ -316,7 +316,7 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	if ensurePublicGatewayErr != nil {
 		cblogger.Error(ensurePublicGatewayErr)
 		LoggingError(hiscallInfo, ensurePublicGatewayErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", ensurePublicGatewayErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. err = %s", ensurePublicGatewayErr)
 	}
 
 	// check exists
@@ -357,7 +357,7 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	} else if getClusterErr != nil {
 		cblogger.Error(getClusterErr)
 		LoggingError(hiscallInfo, getClusterErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", getClusterErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. err = %s", getClusterErr)
 	}
 
 	// get created cluster info
@@ -370,14 +370,14 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 		cblogger.Error(getClustersErr)
 		LoggingError(hiscallInfo, getClustersErr)
 		_, _ = ic.DeleteCluster(clusterReqInfo.IId)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", getClustersErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Get Cluster. err = %s", getClustersErr)
 	}
 
 	if rawClusters == nil || len(*rawClusters) == 0 {
 		cblogger.Error("No cluster found")
 		LoggingError(hiscallInfo, errors.New("no cluster found"))
 		_, _ = ic.DeleteCluster(clusterReqInfo.IId)
-		return irs.ClusterInfo{}, errors.New("Failed to Get Cluster: cluster not found")
+		return irs.ClusterInfo{}, errors.New("failed to Get Cluster: cluster not found")
 	}
 
 	rawCluster := (*rawClusters)[0]
@@ -391,7 +391,7 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 		cblogger.Error(autoScalerErr)
 		LoggingError(hiscallInfo, autoScalerErr)
 		_, _ = ic.DeleteCluster(clusterReqInfo.IId)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", autoScalerErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Get Cluster. err = %s", autoScalerErr)
 	}
 
 	// Ensure worker security group has outbound any-TCP rule (after cluster is fully deployed)
@@ -405,11 +405,11 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	}()
 
 	// Attach Tag
-	if clusterReqInfo.TagList != nil && len(clusterReqInfo.TagList) > 0 {
+	if len(clusterReqInfo.TagList) > 0 {
 		for _, tag := range clusterReqInfo.TagList {
 			err := addTag(ic.TaggingService, tag, rawCluster.Crn)
 			if err != nil {
-				createErr := errors.New(fmt.Sprintf("Failed to Attach Tag to Cluster err = %s", err.Error()))
+				createErr := fmt.Errorf("failed to Attach Tag to Cluster err = %s", err.Error())
 				cblogger.Error(createErr.Error())
 				LoggingError(hiscallInfo, createErr)
 			}
@@ -420,7 +420,7 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	if getClusterErr != nil {
 		cblogger.Error(getClusterErr)
 		LoggingError(hiscallInfo, getClusterErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", getClusterErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Create Cluster. err = %s", getClusterErr)
 	}
 
 	LoggingInfo(hiscallInfo, start)
@@ -436,7 +436,7 @@ func (ic *IbmClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	if getResourceGroupIdErr != nil {
 		cblogger.Error(getResourceGroupIdErr)
 		LoggingError(hiscallInfo, getResourceGroupIdErr)
-		return []*irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to List Cluster. err = %s", getResourceGroupIdErr))
+		return []*irs.ClusterInfo{}, fmt.Errorf("failed to List Cluster. err = %s", getResourceGroupIdErr)
 	}
 
 	clusterList, _, getClusterListErr := ic.ClusterService.VpcGetClustersWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetClustersOptions{
@@ -446,7 +446,7 @@ func (ic *IbmClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	if getClusterListErr != nil {
 		cblogger.Error(getClusterListErr)
 		LoggingError(hiscallInfo, getClusterListErr)
-		return []*irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to List Cluster. err = %s", getClusterListErr))
+		return []*irs.ClusterInfo{}, fmt.Errorf("failed to List Cluster. err = %s", getClusterListErr)
 	}
 
 	var wait sync.WaitGroup
@@ -475,12 +475,12 @@ func (ic *IbmClusterHandler) getRawCluster(clusterIID irs.IID) (kubernetesservic
 	rawCluster := kubernetesserviceapiv1.GetClusterDetailResponse{}
 
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return rawCluster, errors.New("Failed to Get Cluster. err = invalid IID")
+		return rawCluster, errors.New("failed to Get Cluster. err = invalid IID")
 	}
 
 	resourceGroupId, getResourceGroupIdErr := ic.getDefaultResourceGroupId()
 	if getResourceGroupIdErr != nil {
-		return rawCluster, errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", getResourceGroupIdErr))
+		return rawCluster, fmt.Errorf("failed to Get Cluster. err = %s", getResourceGroupIdErr)
 	}
 
 	var cluster string
@@ -495,7 +495,7 @@ func (ic *IbmClusterHandler) getRawCluster(clusterIID irs.IID) (kubernetesservic
 		ShowResources:      core.StringPtr("true"),
 	})
 	if getClustersErr != nil {
-		return rawCluster, errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", getClustersErr))
+		return rawCluster, fmt.Errorf("failed to Get Cluster. err = %s", getClustersErr)
 	}
 
 	for _, rCluster := range *rawClusters {
@@ -504,7 +504,7 @@ func (ic *IbmClusterHandler) getRawCluster(clusterIID irs.IID) (kubernetesservic
 		}
 	}
 
-	return rawCluster, errors.New("Failed to Get Cluster. err = cluster not found")
+	return rawCluster, errors.New("failed to Get Cluster. err = cluster not found")
 }
 
 func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {
@@ -512,14 +512,14 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 	start := call.Start()
 
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return irs.ClusterInfo{}, errors.New("Failed to Get Cluster. err = invalid IID")
+		return irs.ClusterInfo{}, errors.New("failed to Get Cluster. err = invalid IID")
 	}
 
 	resourceGroupId, getResourceGroupIdErr := ic.getDefaultResourceGroupId()
 	if getResourceGroupIdErr != nil {
 		cblogger.Error(getResourceGroupIdErr)
 		LoggingError(hiscallInfo, getResourceGroupIdErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", getResourceGroupIdErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Get Cluster. err = %s", getResourceGroupIdErr)
 	}
 
 	var cluster string
@@ -536,7 +536,7 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 	if getClustersErr != nil {
 		cblogger.Error(getClustersErr)
 		LoggingError(hiscallInfo, getClustersErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", getClustersErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Get Cluster. err = %s", getClustersErr)
 	}
 
 	for _, rawCluster := range *rawClusters {
@@ -555,7 +555,7 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 			if getClusterInfoErr != nil {
 				cblogger.Error(getClusterInfoErr)
 				LoggingError(hiscallInfo, getClusterInfoErr)
-				return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", getClusterInfoErr))
+				return irs.ClusterInfo{}, fmt.Errorf("failed to Get Cluster. err = %s", getClusterInfoErr)
 			}
 			LoggingInfo(hiscallInfo, start)
 			return ret, nil
@@ -578,7 +578,7 @@ func (ic *IbmClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error) {
 	start := call.Start()
 
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return false, errors.New("Failed to Delete Cluster. err = invalid IID")
+		return false, errors.New("failed to Delete Cluster. err = invalid IID")
 	}
 
 	// get resource group id
@@ -586,7 +586,7 @@ func (ic *IbmClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error) {
 	if getResourceGroupErr != nil {
 		cblogger.Error(getResourceGroupErr)
 		LoggingError(hiscallInfo, getResourceGroupErr)
-		return false, errors.New(fmt.Sprintf("Failed to Delete Cluster. err = %s", getResourceGroupErr))
+		return false, fmt.Errorf("failed to Delete Cluster. err = %s", getResourceGroupErr)
 	}
 
 	// check exists
@@ -594,7 +594,7 @@ func (ic *IbmClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error) {
 	if getClusterIIDErr != nil {
 		cblogger.Error(getClusterIIDErr)
 		LoggingError(hiscallInfo, getClusterIIDErr)
-		return false, errors.New(fmt.Sprintf("Failed to Delete Cluster. err = %s", getClusterIIDErr))
+		return false, fmt.Errorf("failed to Delete Cluster. err = %s", getClusterIIDErr)
 	}
 
 	rawCluster, _, getClusterErr := ic.ClusterService.VpcGetClusterWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetClusterOptions{
@@ -605,13 +605,13 @@ func (ic *IbmClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error) {
 	if getClusterErr != nil {
 		cblogger.Error(getClusterErr)
 		LoggingError(hiscallInfo, getClusterErr)
-		return false, errors.New(fmt.Sprintf("Failed to Delete Cluster. err = %s", getClusterErr))
+		return false, fmt.Errorf("failed to Delete Cluster. err = %s", getClusterErr)
 	}
 
 	if rawCluster == nil || len(*rawCluster) == 0 {
 		cblogger.Error("No cluster found for deletion")
 		LoggingError(hiscallInfo, errors.New("no cluster found for deletion"))
-		return false, errors.New("Failed to Delete Cluster: cluster not found")
+		return false, errors.New("failed to Delete Cluster: cluster not found")
 	}
 
 	// delete cluster
@@ -623,7 +623,7 @@ func (ic *IbmClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error) {
 	if deleteClusterErr != nil {
 		cblogger.Error(deleteClusterErr)
 		LoggingError(hiscallInfo, deleteClusterErr)
-		return false, errors.New(fmt.Sprintf("Failed to Delete Cluster. err = %s", deleteClusterErr))
+		return false, fmt.Errorf("failed to Delete Cluster. err = %s", deleteClusterErr)
 	}
 
 	LoggingInfo(hiscallInfo, start)
@@ -644,7 +644,7 @@ func getEndpointGatewayNextHref(next *vpcv1.PageLink) (string, error) {
 		paramMap, _ := url.ParseQuery(u.RawQuery)
 		if paramMap != nil {
 			safe := paramMap["start"]
-			if safe != nil && len(safe) > 0 {
+			if len(safe) > 0 {
 				return safe[0], nil
 			}
 		}
@@ -692,7 +692,7 @@ func getPublicGatewayNextHref(next *vpcv1.PageLink) (string, error) {
 		paramMap, _ := url.ParseQuery(u.RawQuery)
 		if paramMap != nil {
 			safe := paramMap["start"]
-			if safe != nil && len(safe) > 0 {
+			if len(safe) > 0 {
 				return safe[0], nil
 			}
 		}
@@ -732,7 +732,7 @@ func (ic *IbmClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo i
 	// validation
 	validateErr := ic.validateAtAddNodeGroup(clusterIID, nodeGroupReqInfo)
 	if validateErr != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", validateErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Add Node Group. err = %s", validateErr)
 	}
 
 	// get resource group id
@@ -740,20 +740,20 @@ func (ic *IbmClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo i
 	if getResourceGroupErr != nil {
 		cblogger.Error(getResourceGroupErr)
 		LoggingError(hiscallInfo, getResourceGroupErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", getResourceGroupErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Add Node Group. err = %s", getResourceGroupErr)
 	}
 
 	irsCluster, getIrsClusterErr := ic.GetCluster(clusterIID)
 	if getIrsClusterErr != nil {
 		cblogger.Error(getIrsClusterErr)
 		LoggingError(hiscallInfo, getIrsClusterErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", getIrsClusterErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Add Node Group. err = %s", getIrsClusterErr)
 	}
 	if irsCluster.Status == irs.ClusterCreating || irsCluster.Status == irs.ClusterDeleting {
-		clusterStatusErr := errors.New(fmt.Sprintf("Cannot Add Node Group at %s status", irsCluster.Status))
+		clusterStatusErr := fmt.Errorf("cannot Add Node Group at %s status", irsCluster.Status)
 		cblogger.Error(clusterStatusErr)
 		LoggingError(hiscallInfo, clusterStatusErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", clusterStatusErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Add Node Group. err = %s", clusterStatusErr)
 	}
 
 	// Get Network.Subnet Info
@@ -794,11 +794,11 @@ func (ic *IbmClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo i
 		if getKubeConfigErr != nil {
 			cblogger.Error(getKubeConfigErr)
 			LoggingError(hiscallInfo, getKubeConfigErr)
-			return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", getKubeConfigErr))
+			return irs.NodeGroupInfo{}, fmt.Errorf("failed to Add Node Group. err = %s", getKubeConfigErr)
 		}
 		_, getConfigMapErr := ic.getAutoScalerConfigMap(kubeConfigStr)
 		if getConfigMapErr != nil {
-			configMapNotExistErr := errors.New(fmt.Sprintf("Failed to Add Node Group. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed (%s)", getConfigMapErr))
+			configMapNotExistErr := fmt.Errorf("failed to Add Node Group. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed (%s)", getConfigMapErr)
 			cblogger.Error(configMapNotExistErr)
 			LoggingError(hiscallInfo, configMapNotExistErr)
 			return irs.NodeGroupInfo{}, configMapNotExistErr
@@ -824,7 +824,7 @@ func (ic *IbmClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo i
 	if addNodeGroupErr != nil {
 		cblogger.Error(addNodeGroupErr)
 		LoggingError(hiscallInfo, addNodeGroupErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", addNodeGroupErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Add Node Group. err = %s", addNodeGroupErr)
 	}
 
 	// The worker pool now exists on IBM but not in CB-Spider, so remove it when a later step fails
@@ -836,9 +836,9 @@ func (ic *IbmClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo i
 		})
 		if removeErr != nil {
 			cblogger.Error(removeErr)
-			return errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s (failed to remove worker pool %s: %s)", cause, *addNodeGroupResponse.WorkerPoolID, removeErr))
+			return fmt.Errorf("failed to Add Node Group. err = %s (failed to remove worker pool %s: %s)", cause, *addNodeGroupResponse.WorkerPoolID, removeErr)
 		}
-		return errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", cause))
+		return fmt.Errorf("failed to Add Node Group. err = %s", cause)
 	}
 
 	newNodeGroup, _, getNewNodeGroupErr := ic.ClusterService.VpcGetWorkerPoolWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkerPoolOptions{
@@ -922,10 +922,10 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 
 	// validation
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return false, errors.New("Failed to Set Node Group Auto Scaling. err = Invalid Cluster IID")
+		return false, errors.New("failed to Set Node Group Auto Scaling. err = Invalid Cluster IID")
 	}
 	if nodeGroupIID.SystemId == "" && nodeGroupIID.NameId == "" {
-		return false, errors.New("Failed to Set Node Group Auto Scaling. err = Invalid Node Group IID")
+		return false, errors.New("failed to Set Node Group Auto Scaling. err = Invalid Node Group IID")
 	}
 
 	// get resource group id
@@ -933,20 +933,20 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 	if getResourceGroupErr != nil {
 		cblogger.Error(getResourceGroupErr)
 		LoggingError(hiscallInfo, getResourceGroupErr)
-		return false, errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = %s", getResourceGroupErr))
+		return false, fmt.Errorf("failed to Set Node Group Auto Scaling. err = %s", getResourceGroupErr)
 	}
 
 	irsCluster, getIrsClusterErr := ic.GetCluster(clusterIID)
 	if getIrsClusterErr != nil {
 		cblogger.Error(getIrsClusterErr)
 		LoggingError(hiscallInfo, getIrsClusterErr)
-		return false, errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = %s", getIrsClusterErr))
+		return false, fmt.Errorf("failed to Set Node Group Auto Scaling. err = %s", getIrsClusterErr)
 	}
 	if irsCluster.Status == irs.ClusterCreating || irsCluster.Status == irs.ClusterDeleting || irsCluster.Status == irs.ClusterUpdating {
-		clusterStatusErr := errors.New(fmt.Sprintf("Cannot Set Node Group AutoScaling at %s status", irsCluster.Status))
+		clusterStatusErr := fmt.Errorf("cannot Set Node Group AutoScaling at %s status", irsCluster.Status)
 		cblogger.Error(clusterStatusErr)
 		LoggingError(hiscallInfo, clusterStatusErr)
-		return false, errors.New(fmt.Sprintf("Failed to Set Node Group AutoScaling. err = %s", clusterStatusErr))
+		return false, fmt.Errorf("failed to Set Node Group AutoScaling. err = %s", clusterStatusErr)
 	}
 
 	nodeGroups, _, getNodeGroupsErr := ic.ClusterService.VpcGetWorkerPoolsWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkerPoolsOptions{
@@ -957,7 +957,7 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 	if getNodeGroupsErr != nil {
 		cblogger.Error(getNodeGroupsErr)
 		LoggingError(hiscallInfo, getNodeGroupsErr)
-		return false, errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = %s", getNodeGroupsErr))
+		return false, fmt.Errorf("failed to Set Node Group Auto Scaling. err = %s", getNodeGroupsErr)
 	}
 
 	var targetNodeGroup *kubernetesserviceapiv1.GetWorkerPoolsDetailResponse
@@ -968,7 +968,7 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 		}
 	}
 	if targetNodeGroup == nil {
-		nodeGroupNotExistErr := errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = cannot find node group: %s", nodeGroupIID))
+		nodeGroupNotExistErr := fmt.Errorf("failed to Set Node Group Auto Scaling. err = cannot find node group: %s", nodeGroupIID)
 		cblogger.Error(nodeGroupNotExistErr)
 		LoggingError(hiscallInfo, nodeGroupNotExistErr)
 		return false, nodeGroupNotExistErr
@@ -980,7 +980,7 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 	if getKubeConfigErr != nil {
 		cblogger.Error(getKubeConfigErr)
 		LoggingError(hiscallInfo, getKubeConfigErr)
-		return false, errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = %s", getKubeConfigErr))
+		return false, fmt.Errorf("failed to Set Node Group Auto Scaling. err = %s", getKubeConfigErr)
 	}
 
 	var newNodeGroupInfo []irs.NodeGroupInfo
@@ -988,17 +988,17 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 	if getConfigMapErr != nil {
 		cblogger.Error(getConfigMapErr)
 		LoggingError(hiscallInfo, getConfigMapErr)
-		return false, errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = %s", getConfigMapErr))
+		return false, fmt.Errorf("failed to Set Node Group Auto Scaling. err = %s", getConfigMapErr)
 	}
 	if configMap == nil {
-		configMapNotExistErr := errors.New("Failed to Set Node Group Auto Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
+		configMapNotExistErr := errors.New("failed to Set Node Group Auto Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
 		cblogger.Error(configMapNotExistErr)
 		LoggingError(hiscallInfo, configMapNotExistErr)
 		return false, configMapNotExistErr
 	} else {
 		jsonProperty, exists := configMap.Data[AutoscalerConfigMapOptionProperty]
 		if !exists {
-			propertyNotExistErr := errors.New("Failed to Set Node Group Auto Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
+			propertyNotExistErr := errors.New("failed to Set Node Group Auto Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
 			cblogger.Error(propertyNotExistErr)
 			LoggingError(hiscallInfo, propertyNotExistErr)
 			return false, propertyNotExistErr
@@ -1009,7 +1009,7 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 		if unmarshalErr != nil {
 			cblogger.Error(unmarshalErr)
 			LoggingError(hiscallInfo, unmarshalErr)
-			return false, errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = %s", unmarshalErr))
+			return false, fmt.Errorf("failed to Set Node Group Auto Scaling. err = %s", unmarshalErr)
 		}
 
 		isIncluded := false
@@ -1027,7 +1027,7 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 		}
 
 		if !isIncluded {
-			autoScalingSettingNotExistsErr := errors.New("Failed to Set Node Group Auto Scaling. err = Cannot find Node Group Auto Scaling Setting in Auto Scaler Config Map, Please try change Node Group scaling")
+			autoScalingSettingNotExistsErr := errors.New("failed to Set Node Group Auto Scaling. err = Cannot find Node Group Auto Scaling Setting in Auto Scaler Config Map, Please try change Node Group scaling")
 			cblogger.Error(autoScalingSettingNotExistsErr)
 			LoggingError(hiscallInfo, autoScalingSettingNotExistsErr)
 			return false, autoScalingSettingNotExistsErr
@@ -1038,7 +1038,7 @@ func (ic *IbmClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGro
 	if updateConfigMapErr != nil {
 		cblogger.Error(updateConfigMapErr)
 		LoggingError(hiscallInfo, updateConfigMapErr)
-		return false, errors.New(fmt.Sprintf("Failed to Set Node Group Auto Scaling. err = %s", updateConfigMapErr))
+		return false, fmt.Errorf("failed to Set Node Group Auto Scaling. err = %s", updateConfigMapErr)
 	}
 
 	LoggingInfo(hiscallInfo, start)
@@ -1053,7 +1053,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 	// validation
 	validateErr := ic.validateAtChangeNodeGroupScaling(clusterIID, nodeGroupIID, MinNodeSize, MaxNodeSize)
 	if validateErr != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", validateErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", validateErr)
 	}
 
 	// get resource group id
@@ -1061,20 +1061,20 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 	if getResourceGroupErr != nil {
 		cblogger.Error(getResourceGroupErr)
 		LoggingError(hiscallInfo, getResourceGroupErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", getResourceGroupErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", getResourceGroupErr)
 	}
 
 	irsCluster, getIrsClusterErr := ic.GetCluster(clusterIID)
 	if getIrsClusterErr != nil {
 		cblogger.Error(getIrsClusterErr)
 		LoggingError(hiscallInfo, getIrsClusterErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", getIrsClusterErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", getIrsClusterErr)
 	}
 	if irsCluster.Status == irs.ClusterCreating || irsCluster.Status == irs.ClusterDeleting || irsCluster.Status == irs.ClusterUpdating {
-		clusterStatusErr := errors.New(fmt.Sprintf("Cannot Change Node Group Scaling at %s status", irsCluster.Status))
+		clusterStatusErr := fmt.Errorf("cannot Change Node Group Scaling at %s status", irsCluster.Status)
 		cblogger.Error(clusterStatusErr)
 		LoggingError(hiscallInfo, clusterStatusErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", clusterStatusErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", clusterStatusErr)
 	}
 
 	nodeGroups, _, getNodeGroupsErr := ic.ClusterService.VpcGetWorkerPoolsWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkerPoolsOptions{
@@ -1085,7 +1085,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 	if getNodeGroupsErr != nil {
 		cblogger.Error(getNodeGroupsErr)
 		LoggingError(hiscallInfo, getNodeGroupsErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", getNodeGroupsErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", getNodeGroupsErr)
 	}
 
 	var targetNodeGroup *kubernetesserviceapiv1.GetWorkerPoolsDetailResponse
@@ -1096,7 +1096,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 		}
 	}
 	if targetNodeGroup == nil {
-		nodeGroupNotExistErr := errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = cannot find node group: %s", nodeGroupIID))
+		nodeGroupNotExistErr := fmt.Errorf("failed to Change Node Group Scaling. err = cannot find node group: %s", nodeGroupIID)
 		cblogger.Error(nodeGroupNotExistErr)
 		LoggingError(hiscallInfo, nodeGroupNotExistErr)
 		return irs.NodeGroupInfo{}, nodeGroupNotExistErr
@@ -1114,7 +1114,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 	if getKubeConfigErr != nil {
 		cblogger.Error(getKubeConfigErr)
 		LoggingError(hiscallInfo, getKubeConfigErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", getKubeConfigErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", getKubeConfigErr)
 	}
 
 	var newNodeGroupInfo []irs.NodeGroupInfo
@@ -1123,17 +1123,17 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 	if getConfigMapErr != nil {
 		cblogger.Error(getConfigMapErr)
 		LoggingError(hiscallInfo, getConfigMapErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", getConfigMapErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", getConfigMapErr)
 	}
 	if configMap == nil {
-		configMapNotExistErr := errors.New("Failed to Change Node Group Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
+		configMapNotExistErr := errors.New("failed to Change Node Group Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
 		cblogger.Error(configMapNotExistErr)
 		LoggingError(hiscallInfo, configMapNotExistErr)
 		return irs.NodeGroupInfo{}, configMapNotExistErr
 	} else {
 		jsonProperty, exists := configMap.Data[AutoscalerConfigMapOptionProperty]
 		if !exists {
-			propertyNotExistErr := errors.New("Failed to Change Node Group Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
+			propertyNotExistErr := errors.New("failed to Change Node Group Scaling. err = Cannot find Auto Scaler Config Map, Please try after autoscaler addon is deployed")
 			cblogger.Error(propertyNotExistErr)
 			LoggingError(hiscallInfo, propertyNotExistErr)
 			return irs.NodeGroupInfo{}, propertyNotExistErr
@@ -1144,7 +1144,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 		if unmarshalErr != nil {
 			cblogger.Error(unmarshalErr)
 			LoggingError(hiscallInfo, unmarshalErr)
-			return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", unmarshalErr))
+			return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", unmarshalErr)
 		}
 
 		isIncluded := false
@@ -1178,7 +1178,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 	if updateConfigMapErr != nil {
 		cblogger.Error(updateConfigMapErr)
 		LoggingError(hiscallInfo, updateConfigMapErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Change Node Group Scaling. err = %s", updateConfigMapErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", updateConfigMapErr)
 	}
 
 	// Get Workers in pool
@@ -1191,7 +1191,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 	if getWorkersErr != nil {
 		cblogger.Error(getWorkersErr)
 		LoggingError(hiscallInfo, getWorkersErr)
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("Failed to Add Node Group. err = %s", getWorkersErr))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Add Node Group. err = %s", getWorkersErr)
 	}
 
 	var nodesIID []irs.IID
@@ -1247,20 +1247,20 @@ func (ic *IbmClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID ir
 	if getResourceGroupErr != nil {
 		cblogger.Error(getResourceGroupErr)
 		LoggingError(hiscallInfo, getResourceGroupErr)
-		return false, errors.New(fmt.Sprintf("Failed to Remove Node Group. err = %s", getResourceGroupErr))
+		return false, fmt.Errorf("failed to Remove Node Group. err = %s", getResourceGroupErr)
 	}
 
 	irsCluster, getIrsClusterErr := ic.GetCluster(clusterIID)
 	if getIrsClusterErr != nil {
 		cblogger.Error(getIrsClusterErr)
 		LoggingError(hiscallInfo, getIrsClusterErr)
-		return false, errors.New(fmt.Sprintf("Failed to Remove Node Group. err = %s", getIrsClusterErr))
+		return false, fmt.Errorf("failed to Remove Node Group. err = %s", getIrsClusterErr)
 	}
 	if irsCluster.Status == irs.ClusterCreating || irsCluster.Status == irs.ClusterDeleting {
-		clusterStatusErr := errors.New(fmt.Sprintf("Cannot Remove Node Group at %s status", irsCluster.Status))
+		clusterStatusErr := fmt.Errorf("cannot Remove Node Group at %s status", irsCluster.Status)
 		cblogger.Error(clusterStatusErr)
 		LoggingError(hiscallInfo, clusterStatusErr)
-		return false, errors.New(fmt.Sprintf("Failed to Remove Node Group. err = %s", clusterStatusErr))
+		return false, fmt.Errorf("failed to Remove Node Group. err = %s", clusterStatusErr)
 	}
 
 	nodeGroups, _, getNodeGroupsErr := ic.ClusterService.VpcGetWorkerPoolsWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkerPoolsOptions{
@@ -1271,7 +1271,7 @@ func (ic *IbmClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID ir
 	if getNodeGroupsErr != nil {
 		cblogger.Error(getNodeGroupsErr)
 		LoggingError(hiscallInfo, getNodeGroupsErr)
-		return false, errors.New(fmt.Sprintf("Failed to Remove Node Group. err = %s", getNodeGroupsErr))
+		return false, fmt.Errorf("failed to Remove Node Group. err = %s", getNodeGroupsErr)
 	}
 
 	targetNodeGroup := findIbmWorkerPool(nodeGroups, nodeGroupIID)
@@ -1290,7 +1290,7 @@ func (ic *IbmClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID ir
 	if removeErr != nil {
 		cblogger.Error(removeErr)
 		LoggingError(hiscallInfo, removeErr)
-		return false, errors.New(fmt.Sprintf("Failed to Remove Node Group. err = %s", removeErr))
+		return false, fmt.Errorf("failed to Remove Node Group. err = %s", removeErr)
 	}
 
 	LoggingInfo(hiscallInfo, start)
@@ -1330,10 +1330,10 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 
 	// validation
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return irs.ClusterInfo{}, errors.New("Failed to Set Node Group Auto Scaling. err = Invalid Cluster IID")
+		return irs.ClusterInfo{}, errors.New("failed to Set Node Group Auto Scaling. err = Invalid Cluster IID")
 	}
 	if newVersion == "" {
-		return irs.ClusterInfo{}, errors.New("Failed to Set Node Group Auto Scaling. err = New Version is required")
+		return irs.ClusterInfo{}, errors.New("failed to Set Node Group Auto Scaling. err = New Version is required")
 	}
 
 	// get resource group id
@@ -1341,24 +1341,24 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 	if getResourceGroupErr != nil {
 		cblogger.Error(getResourceGroupErr)
 		LoggingError(hiscallInfo, getResourceGroupErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", getResourceGroupErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", getResourceGroupErr)
 	}
 
 	fullClusterIID, getClusterIIDErr := ic.getClusterIID(clusterIID)
 	if getClusterIIDErr != nil {
 		cblogger.Error(getClusterIIDErr)
 		LoggingError(hiscallInfo, getClusterIIDErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", getClusterIIDErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", getClusterIIDErr)
 	}
 
 	prevIrsClsuter, getIrsClusterErr := ic.GetCluster(fullClusterIID)
 	if getIrsClusterErr != nil {
 		cblogger.Error(getIrsClusterErr)
 		LoggingError(hiscallInfo, getIrsClusterErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", getIrsClusterErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", getIrsClusterErr)
 	}
 	if prevIrsClsuter.Status != irs.ClusterActive {
-		clusterStatusErr := errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = Cannot upgrade cluster in %s status", prevIrsClsuter.Status))
+		clusterStatusErr := fmt.Errorf("failed to Upgrade Cluster. err = Cannot upgrade cluster in %s status", prevIrsClsuter.Status)
 		cblogger.Error(clusterStatusErr)
 		LoggingError(hiscallInfo, clusterStatusErr)
 		return irs.ClusterInfo{}, clusterStatusErr
@@ -1372,13 +1372,13 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 	if getClusterErr != nil {
 		cblogger.Error(getClusterErr)
 		LoggingError(hiscallInfo, getClusterErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", getClusterErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", getClusterErr)
 	}
 
 	if rawCluster == nil || len(*rawCluster) == 0 {
 		cblogger.Error("No cluster found for upgrade")
 		LoggingError(hiscallInfo, errors.New("no cluster found for upgrade"))
-		return irs.ClusterInfo{}, errors.New("Failed to Upgrade Cluster: cluster not found")
+		return irs.ClusterInfo{}, errors.New("failed to Upgrade Cluster: cluster not found")
 	}
 
 	targetCluster := (*rawCluster)[0]
@@ -1388,7 +1388,7 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 	if uninstallErr != nil {
 		cblogger.Error(uninstallErr)
 		LoggingError(hiscallInfo, uninstallErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", uninstallErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", uninstallErr)
 	}
 
 	// upgrade master
@@ -1401,7 +1401,7 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 	if updateErr != nil {
 		cblogger.Error(updateErr)
 		LoggingError(hiscallInfo, updateErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", updateErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", updateErr)
 	}
 	ic.manageStatusTag(targetCluster.Crn, MasterUpgradeStatus, WAITING)
 
@@ -1490,7 +1490,7 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 	if autoScalerErr != nil {
 		cblogger.Error(autoScalerErr)
 		LoggingError(hiscallInfo, autoScalerErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", autoScalerErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", autoScalerErr)
 	}
 
 	// get cluster info
@@ -1498,7 +1498,7 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 	if getIrsClusterErr != nil {
 		cblogger.Error(getIrsClusterErr)
 		LoggingError(hiscallInfo, getIrsClusterErr)
-		return irs.ClusterInfo{}, errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", getIrsClusterErr))
+		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", getIrsClusterErr)
 	}
 
 	LoggingInfo(hiscallInfo, start)
@@ -1664,12 +1664,12 @@ func (ic *IbmClusterHandler) getClusterFinalStatus(clusterStatus irs.ClusterStat
 
 func (ic *IbmClusterHandler) getClusterIID(clusterIID irs.IID) (irs.IID, error) {
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return irs.IID{}, errors.New("Failed to Get Cluster IID")
+		return irs.IID{}, errors.New("failed to Get Cluster IID")
 	}
 
 	resourceGroupId, getResourceGroupIdErr := ic.getDefaultResourceGroupId()
 	if getResourceGroupIdErr != nil {
-		return irs.IID{}, errors.New(fmt.Sprintf("Failed to Get Cluster IID. err = %s", getResourceGroupIdErr))
+		return irs.IID{}, fmt.Errorf("failed to Get Cluster IID. err = %s", getResourceGroupIdErr)
 	}
 
 	var cluster string
@@ -1684,11 +1684,11 @@ func (ic *IbmClusterHandler) getClusterIID(clusterIID irs.IID) (irs.IID, error) 
 		ShowResources:      core.StringPtr("false"),
 	})
 	if getClustersErr != nil {
-		return irs.IID{}, errors.New(fmt.Sprintf("Failed to Get Cluster IID. err = %s", getClustersErr))
+		return irs.IID{}, fmt.Errorf("failed to Get Cluster IID. err = %s", getClustersErr)
 	}
 
 	if rawClusters == nil || len(*rawClusters) == 0 {
-		return irs.IID{}, errors.New("Failed to Get Cluster IID: cluster not found")
+		return irs.IID{}, errors.New("failed to Get Cluster IID: cluster not found")
 	}
 
 	return irs.IID{
@@ -1804,7 +1804,7 @@ func (ic *IbmClusterHandler) getKubeConfig(clusterId string, resourceGroupId str
 	} else {
 		resultStr, ok := kubeConfig.Result.([]byte)
 		if !ok {
-			return "", errors.New("Failed to Get Kube Config String")
+			return "", errors.New("failed to Get Kube Config String")
 		} else {
 			return string(resultStr), nil
 		}
@@ -1854,7 +1854,7 @@ func (ic *IbmClusterHandler) installAutoScalerAddon(clusterReqInfo irs.ClusterIn
 	// start install addon
 	availableAddons, _, getAvailAddonsErr := ic.ClusterService.GetAddonsWithContext(ic.Ctx, &kubernetesserviceapiv1.GetAddonsOptions{})
 	if getAvailAddonsErr != nil {
-		return errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", getAvailAddonsErr))
+		return fmt.Errorf("failed to Create Cluster. err = %s", getAvailAddonsErr)
 	}
 	var availableAutoScalerAddons []kubernetesserviceapiv1.AddonCommon
 	for _, availableAddon := range availableAddons {
@@ -1864,7 +1864,7 @@ func (ic *IbmClusterHandler) installAutoScalerAddon(clusterReqInfo irs.ClusterIn
 		}
 	}
 	if len(availableAutoScalerAddons) < 1 {
-		return errors.New(fmt.Sprintf("Failed to install autoscaler addon. err = No available autoscaler addon for this Kubernetes version: %s", clusterReqInfo.Version))
+		return fmt.Errorf("failed to install autoscaler addon. err = No available autoscaler addon for this Kubernetes version: %s", clusterReqInfo.Version)
 	}
 
 	addons := []kubernetesserviceapiv1.ClusterAddon{{
@@ -2342,21 +2342,21 @@ func (ic *IbmClusterHandler) validateAndGetSubnetInfo(networkInfo irs.NetworkInf
 			return subnetInfo, nil
 		}
 	}
-	return irs.SubnetInfo{}, errors.New(fmt.Sprintf("Cannot use given subnet: %v from VPC: %v", networkInfo.SubnetIIDs[0], vpcInfo.IId))
+	return irs.SubnetInfo{}, fmt.Errorf("cannot use given subnet: %v from VPC: %v", networkInfo.SubnetIIDs[0], vpcInfo.IId)
 }
 
 func (ic *IbmClusterHandler) validateAtCreateCluster(clusterInfo irs.ClusterInfo) error {
 	if clusterInfo.IId.NameId == "" {
-		return errors.New("Cluster name is required")
+		return errors.New("cluster name is required")
 	}
 	if clusterInfo.Network.VpcIID.SystemId == "" && clusterInfo.Network.VpcIID.NameId == "" {
-		return errors.New(fmt.Sprintf("Cannot identify VPC. IID: %s", clusterInfo.Network.VpcIID))
+		return fmt.Errorf("cannot identify VPC. IID: %s", clusterInfo.Network.VpcIID)
 	}
 	if len(clusterInfo.Network.SubnetIIDs) < 1 {
-		return errors.New("At least one Subnet must be specified")
+		return errors.New("at least one Subnet must be specified")
 	}
 	if len(clusterInfo.NodeGroupList) < 1 {
-		return errors.New("At least one Node Group must be specified")
+		return errors.New("at least one Node Group must be specified")
 	}
 	// Cancel the default version setting because the setup version will become invalid in the future.
 	// if clusterInfo.Version == "" || clusterInfo.Version == "default" {
@@ -2364,13 +2364,13 @@ func (ic *IbmClusterHandler) validateAtCreateCluster(clusterInfo irs.ClusterInfo
 	// }
 	for i, nodeGroup := range clusterInfo.NodeGroupList {
 		if i != 0 && nodeGroup.IId.NameId == "" {
-			return errors.New(fmt.Sprintf("Node Group name is required for Node Group #%d ", i))
+			return fmt.Errorf("node Group name is required for Node Group #%d ", i)
 		}
 		if err := validateIBMNodeGroupScaling(nodeGroup); err != nil {
 			return err
 		}
 		if nodeGroup.DesiredNodeSize < 1 {
-			return errors.New(fmt.Sprintf("DesiredNodeSize of Node Group: %s cannot be smaller than 1", nodeGroup.IId))
+			return fmt.Errorf("DesiredNodeSize of Node Group: %s cannot be smaller than 1", nodeGroup.IId)
 		}
 		if nodeGroup.VMSpecName == "" {
 			return errors.New("VM Spec Name is required")
@@ -2382,10 +2382,10 @@ func (ic *IbmClusterHandler) validateAtCreateCluster(clusterInfo irs.ClusterInfo
 
 func (ic *IbmClusterHandler) validateAtAddNodeGroup(clusterIID irs.IID, nodeGroupInfo irs.NodeGroupInfo) interface{} {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return errors.New("Invalid Cluster IID")
+		return errors.New("invalid Cluster IID")
 	}
 	if nodeGroupInfo.IId.NameId == "" {
-		return errors.New("Node Group name is required")
+		return errors.New("node Group name is required")
 	}
 	if err := validateIBMNodeGroupScaling(nodeGroupInfo); err != nil {
 		return err
@@ -2402,11 +2402,11 @@ func (ic *IbmClusterHandler) validateAtAddNodeGroup(clusterIID irs.IID, nodeGrou
 
 func validateIBMNodeGroupScaling(nodeGroup irs.NodeGroupInfo) error {
 	if nodeGroup.MinNodeSize < 0 || nodeGroup.MaxNodeSize < 0 {
-		return fmt.Errorf("Node group scaling limits cannot be negative")
+		return fmt.Errorf("node group scaling limits cannot be negative")
 	}
 	if nodeGroup.OnAutoScaling {
 		if nodeGroup.MinNodeSize < 1 || nodeGroup.MaxNodeSize < nodeGroup.MinNodeSize {
-			return fmt.Errorf("Autoscaling requires 1 <= MinNodeSize <= MaxNodeSize")
+			return fmt.Errorf("autoscaling requires 1 <= MinNodeSize <= MaxNodeSize")
 		}
 		if nodeGroup.DesiredNodeSize < nodeGroup.MinNodeSize || nodeGroup.DesiredNodeSize > nodeGroup.MaxNodeSize {
 			return fmt.Errorf("DesiredNodeSize must be between MinNodeSize and MaxNodeSize")
@@ -2417,10 +2417,10 @@ func validateIBMNodeGroupScaling(nodeGroup irs.NodeGroupInfo) error {
 
 func (ic *IbmClusterHandler) validateAtChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID, minNodeSize int, maxNodeSize int) error {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return errors.New("Invalid Cluster IID")
+		return errors.New("invalid Cluster IID")
 	}
 	if nodeGroupIID.SystemId == "" && nodeGroupIID.NameId == "" {
-		return errors.New("Invalid Node Group IID")
+		return errors.New("invalid Node Group IID")
 	}
 	if minNodeSize < 1 {
 		return errors.New("MaxNodeSize cannot be smaller than 1")
@@ -2461,7 +2461,7 @@ func (ic *IbmClusterHandler) ListIID() ([]*irs.IID, error) {
 	if getResourceGroupIdErr != nil {
 		cblogger.Error(getResourceGroupIdErr)
 		LoggingError(hiscallInfo, getResourceGroupIdErr)
-		return make([]*irs.IID, 0), errors.New(fmt.Sprintf("Failed to List Cluster. err = %s", getResourceGroupIdErr))
+		return make([]*irs.IID, 0), fmt.Errorf("failed to List Cluster. err = %s", getResourceGroupIdErr)
 	}
 
 	clusterList, _, err := ic.ClusterService.VpcGetClustersWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetClustersOptions{
@@ -2471,7 +2471,7 @@ func (ic *IbmClusterHandler) ListIID() ([]*irs.IID, error) {
 	if err != nil {
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
-		return make([]*irs.IID, 0), errors.New(fmt.Sprintf("Failed to List Cluster. err = %s", err))
+		return make([]*irs.IID, 0), fmt.Errorf("failed to List Cluster. err = %s", err)
 	}
 
 	for _, cluster := range clusterList {
@@ -2597,17 +2597,17 @@ func applyIBMNodeGroupScalingInfo(nodeGroups []irs.NodeGroupInfo, data string) e
 		MaxSize *int   `json:"maxSize"`
 	}
 	if err := json.Unmarshal([]byte(data), &configs); err != nil {
-		return fmt.Errorf("Cannot decode autoscaling configuration: %w", err)
+		return fmt.Errorf("cannot decode autoscaling configuration: %w", err)
 	}
 	seen := make(map[string]bool)
 	for _, config := range configs {
 		if config.Name == "" || seen[config.Name] || config.Enabled == nil || config.MinSize == nil || config.MaxSize == nil {
-			return fmt.Errorf("Incomplete or duplicate autoscaling configuration for worker pool %s", config.Name)
+			return fmt.Errorf("incomplete or duplicate autoscaling configuration for worker pool %s", config.Name)
 		}
 		seen[config.Name] = true
 		if *config.MinSize < 0 || *config.MaxSize < *config.MinSize ||
 			(*config.Enabled && *config.MinSize < 1) {
-			return fmt.Errorf("Invalid autoscaling limits for worker pool %s", config.Name)
+			return fmt.Errorf("invalid autoscaling limits for worker pool %s", config.Name)
 		}
 	}
 	for i := range nodeGroups {

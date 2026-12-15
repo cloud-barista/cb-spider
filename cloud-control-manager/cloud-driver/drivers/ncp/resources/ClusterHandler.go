@@ -163,13 +163,13 @@ func (nvch *NcpVpcClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	//
 	supportedK8sVersions, err := nvch.getSupportedK8sVersions()
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
 	err = validateAtCreateCluster(clusterReqInfo, supportedK8sVersions)
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
@@ -178,7 +178,7 @@ func (nvch *NcpVpcClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	//
 	clusterId, err = nvch.createCluster(&clusterReqInfo)
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 	cblogger.Debug("To Create a Cluster is In Progress.")
@@ -190,7 +190,7 @@ func (nvch *NcpVpcClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 	// Get ClusterInfo (queried by the UUID of the created cluster)
 	clusterInfo, err := nvch.GetCluster(irs.IID{SystemId: clusterId})
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Get Created Cluster Info: %v", err)
+		createErr = fmt.Errorf("failed to Get Created Cluster Info: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
@@ -208,7 +208,7 @@ func (nvch *NcpVpcClusterHandler) getSupportedK8sVersions() ([]string, error) {
 	supportedK8sVersions := make([]string, 0)
 	for _, version := range versions {
 		value := ncloud.StringValue(version.Value)
-		if strings.EqualFold(value, "") == false {
+		if !strings.EqualFold(value, "") {
 			supportedK8sVersions = append(supportedK8sVersions, value)
 		}
 	}
@@ -354,13 +354,14 @@ func (nvch *NcpVpcClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo)
 	var subnetNoList []int32
 	var lbPrivateSubnetNo, lbPublicSubnetNo int32
 	for _, subnet := range vpc.SubnetInfoList {
-		if subnet.IId.NameId == privateLbSubnetName {
+		switch subnet.IId.NameId {
+		case privateLbSubnetName:
 			no, _ := strconv.ParseInt(subnet.IId.SystemId, 10, 32)
 			lbPrivateSubnetNo = int32(no)
-		} else if subnet.IId.NameId == publicLbSubnetName {
+		case publicLbSubnetName:
 			no, _ := strconv.ParseInt(subnet.IId.SystemId, 10, 32)
 			lbPublicSubnetNo = int32(no)
-		} else {
+		default:
 			// Skip any LOADB-type subnets (e.g. created by the NLB handler) from the
 			// worker-node subnet list — NCP rejects LOADB subnets in SubnetNoList.
 			isLoadb := false
@@ -1239,7 +1240,7 @@ func (nvch *NcpVpcClusterHandler) GetNodeGroup(clusterIID irs.IID, nodeGroupIID 
 		return irs.NodeGroupInfo{}, getErr
 	}
 
-	if nodePoolRes.NodePool == nil || len(nodePoolRes.NodePool) == 0 {
+	if len(nodePoolRes.NodePool) == 0 {
 		getErr := fmt.Errorf("no node pools found for cluster %s", clusterIID.SystemId)
 		cblogger.Error(getErr)
 		LoggingError(hiscallInfo, getErr)
@@ -1417,11 +1418,11 @@ func (nvch *NcpVpcClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nod
 
 func (nvch *NcpVpcClusterHandler) getScalingNodePool(clusterIID, nodeGroupIID irs.IID) (*vnks.NodePool, error) {
 	if clusterIID.SystemId == "" || nodeGroupIID.SystemId == "" {
-		return nil, fmt.Errorf("Cluster and node group SystemId are required")
+		return nil, fmt.Errorf("cluster and node group SystemId are required")
 	}
 	response, err := nvch.ClusterClient.V2Api.ClustersUuidNodePoolGet(nvch.Ctx, ncloud.String(clusterIID.SystemId))
 	if err != nil {
-		return nil, fmt.Errorf("Cannot retrieve node pool scaling settings: %w", err)
+		return nil, fmt.Errorf("cannot retrieve node pool scaling settings: %w", err)
 	}
 	if response != nil {
 		for _, nodePool := range response.NodePool {
@@ -1438,12 +1439,12 @@ func (nvch *NcpVpcClusterHandler) getScalingNodePool(clusterIID, nodeGroupIID ir
 			}
 		}
 	}
-	return nil, fmt.Errorf("Node pool %s not found", nodeGroupIID.SystemId)
+	return nil, fmt.Errorf("node pool %s not found", nodeGroupIID.SystemId)
 }
 
 func ncpNodePoolScalingUpdate(nodePool *vnks.NodePool, on bool, desired int, min, max int32) (*vnks.NodePoolUpdateBody, error) {
 	if nodePool == nil || nodePool.NodeCount == nil {
-		return nil, fmt.Errorf("Current node count is unavailable")
+		return nil, fmt.Errorf("current node count is unavailable")
 	}
 	currentNodeCount := ncloud.Int32Value(nodePool.NodeCount)
 	body := &vnks.NodePoolUpdateBody{
@@ -1784,7 +1785,7 @@ func (nvch *NcpVpcClusterHandler) ListIID() (_ []*irs.IID, retErr error) {
 
 	clusterList, err := ncpClustersGet(nvch.ClusterClient, nvch.Ctx)
 	if err != nil {
-		listErr = fmt.Errorf("Failed to List Cluster: %v", err)
+		listErr = fmt.Errorf("failed to List Cluster: %v", err)
 		return nil, listErr
 	}
 
@@ -2018,39 +2019,39 @@ func isValidKeyOrValue(keyOrValue string) bool {
 
 func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 	if len(nodeGroupInfoList) == 0 {
-		return fmt.Errorf("Node Group must be specified")
+		return fmt.Errorf("node Group must be specified")
 	}
 
 	// In NCP VPC the KeyPair belongs to the cluster, not to the node group
 	var firstKeypairId *irs.IID
 	for i, nodeGroupInfo := range nodeGroupInfoList {
 		if nodeGroupInfo.IId.NameId == "" {
-			return fmt.Errorf("Node Group's name is required")
+			return fmt.Errorf("node Group's name is required")
 		}
 		if nodeGroupInfo.VMSpecName == "" {
-			return fmt.Errorf("Node Group's vm spec name is required")
+			return fmt.Errorf("node Group's vm spec name is required")
 		}
 		if i == 0 {
 			if nodeGroupInfo.KeyPairIID.NameId == "" && nodeGroupInfo.KeyPairIID.SystemId == "" {
-				return fmt.Errorf("Node Group's keypair is required")
+				return fmt.Errorf("node Group's keypair is required")
 			}
 			firstKeypairId = &nodeGroupInfo.KeyPairIID
 		} else {
 			// both NameId and SystemId are set
 			if nodeGroupInfo.KeyPairIID.NameId != "" && nodeGroupInfo.KeyPairIID.SystemId != "" {
 				if nodeGroupInfo.KeyPairIID.NameId != firstKeypairId.NameId || nodeGroupInfo.KeyPairIID.SystemId != firstKeypairId.SystemId {
-					return fmt.Errorf("Node Group's keypair must all be the same")
+					return fmt.Errorf("node Group's keypair must all be the same")
 				}
 			} else if nodeGroupInfo.KeyPairIID.NameId != "" {
 				if nodeGroupInfo.KeyPairIID.NameId != firstKeypairId.NameId {
-					return fmt.Errorf("Node Group's keypair must all be the same")
+					return fmt.Errorf("node Group's keypair must all be the same")
 				}
 			} else if nodeGroupInfo.KeyPairIID.SystemId != "" {
 				if nodeGroupInfo.KeyPairIID.SystemId != firstKeypairId.SystemId {
-					return fmt.Errorf("Node Group's keypair must all be the same")
+					return fmt.Errorf("node Group's keypair must all be the same")
 				}
 			} else {
-				return fmt.Errorf("Node Group's keypair must all be the same")
+				return fmt.Errorf("node Group's keypair must all be the same")
 			}
 		}
 
@@ -2058,16 +2059,16 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 		// MaxNodeSize
 		// DesiredNodeSize
 		if nodeGroupInfo.OnAutoScaling && nodeGroupInfo.MinNodeSize < 1 {
-			return fmt.Errorf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled.")
+			return fmt.Errorf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled")
 		}
 		if nodeGroupInfo.MinNodeSize > 0 && !nodeGroupInfo.OnAutoScaling {
-			return fmt.Errorf("If MinNodeSize is specified, OnAutoScaling must be enabled.")
+			return fmt.Errorf("if MinNodeSize is specified, OnAutoScaling must be enabled")
 		}
 		if nodeGroupInfo.MinNodeSize > 0 && (nodeGroupInfo.MinNodeSize > nodeGroupInfo.MaxNodeSize) {
-			return fmt.Errorf("MaxNodeSize must be greater than MinNodeSize.")
+			return fmt.Errorf("MaxNodeSize must be greater than MinNodeSize")
 		}
 		if nodeGroupInfo.MinNodeSize > 0 && (nodeGroupInfo.DesiredNodeSize < nodeGroupInfo.MinNodeSize) {
-			return fmt.Errorf("DesiredNodeSize must be greater than or equal to MinNodeSize.")
+			return fmt.Errorf("DesiredNodeSize must be greater than or equal to MinNodeSize")
 		}
 	}
 
@@ -2077,15 +2078,15 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 func validateAtCreateCluster(clusterInfo irs.ClusterInfo, supportedK8sVersions []string) error {
 	// Check clusterInfo.IId.NameId
 	if clusterInfo.IId.NameId == "" {
-		return fmt.Errorf("Cluster name is required")
+		return fmt.Errorf("cluster name is required")
 	}
 
 	// Check clusterInfo.Network
 	if len(clusterInfo.Network.SubnetIIDs) < 1 {
-		return fmt.Errorf("At least one Subnet must be specified")
+		return fmt.Errorf("at least one Subnet must be specified")
 	}
 	if len(clusterInfo.Network.SecurityGroupIIDs) < 1 {
-		return fmt.Errorf("At least one Security Group must be specified")
+		return fmt.Errorf("at least one Security Group must be specified")
 	}
 
 	// Check clusterInfo.Version
@@ -2096,7 +2097,7 @@ func validateAtCreateCluster(clusterInfo irs.ClusterInfo, supportedK8sVersions [
 			break
 		}
 	}
-	if supported == false {
+	if !supported {
 		return fmt.Errorf("%s", "Unsupported K8s version. (Available version: "+strings.Join(supportedK8sVersions[:], ", ")+")")
 	}
 

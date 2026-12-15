@@ -109,7 +109,7 @@ func (ac *AzureClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (in
 
 	err := createCluster(clusterReqInfo, ac)
 	if err != nil {
-		createErr = errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", err))
+		createErr = fmt.Errorf("failed to Create Cluster. err = %s", err)
 		cblogger.Error(createErr.Error())
 		LoggingError(hiscallInfo, createErr)
 		return irs.ClusterInfo{}, createErr
@@ -123,7 +123,7 @@ func (ac *AzureClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (in
 	}()
 	baseSecurityGroup, err := waitingClusterBaseSecurityGroup(irs.IID{NameId: clusterReqInfo.IId.NameId}, ac.ManagedClustersClient, ac.SecurityGroupsClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		createErr = errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", err))
+		createErr = fmt.Errorf("failed to Create Cluster. err = %s", err)
 		cblogger.Error(createErr.Error())
 		LoggingError(hiscallInfo, createErr)
 		return irs.ClusterInfo{}, createErr
@@ -131,7 +131,7 @@ func (ac *AzureClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (in
 	for _, sg := range clusterReqInfo.Network.SecurityGroupIIDs {
 		err = applySecurityGroup(irs.IID{NameId: clusterReqInfo.IId.NameId}, irs.IID{NameId: sg.NameId}, baseSecurityGroup, ac.ManagedClustersClient, ac.SecurityGroupsClient, ac.SecurityRulesClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 		if err != nil {
-			createErr = errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", err))
+			createErr = fmt.Errorf("failed to Create Cluster. err = %s", err)
 			cblogger.Error(createErr.Error())
 			LoggingError(hiscallInfo, createErr)
 			return irs.ClusterInfo{}, createErr
@@ -139,14 +139,14 @@ func (ac *AzureClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (in
 	}
 	cluster, err := getRawCluster(clusterReqInfo.IId, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		createErr = errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", err))
+		createErr = fmt.Errorf("failed to Create Cluster. err = %s", err)
 		cblogger.Error(createErr.Error())
 		LoggingError(hiscallInfo, createErr)
 		return irs.ClusterInfo{}, createErr
 	}
 	info, err = setterClusterInfo(&cluster, ac.ManagedClustersClient, ac.SecurityGroupsClient, ac.VirtualNetworksClient, ac.AgentPoolsClient, ac.VirtualMachineScaleSetsClient, ac.VirtualMachineScaleSetVMsClient, ac.CredentialInfo, ac.Region, ac.Ctx)
 	if err != nil {
-		createErr = errors.New(fmt.Sprintf("Failed to Create Cluster. err = %s", err))
+		createErr = fmt.Errorf("failed to Create Cluster. err = %s", err)
 		cblogger.Error(createErr.Error())
 		LoggingError(hiscallInfo, createErr)
 		return irs.ClusterInfo{}, createErr
@@ -225,20 +225,18 @@ func (ac *AzureClusterHandler) ListCluster() (listInfo []*irs.ClusterInfo, getEr
 	for pager.More() {
 		page, err := pager.NextPage(ac.Ctx)
 		if err != nil {
-			getErr = errors.New(fmt.Sprintf("Failed to List Cluster. err = %s", err))
+			getErr = fmt.Errorf("failed to List Cluster. err = %s", err)
 			cblogger.Error(getErr.Error())
 			LoggingError(hiscallInfo, getErr)
 			return make([]*irs.ClusterInfo, 0), getErr
 		}
 
-		for _, cluster := range page.Value {
-			clusterList = append(clusterList, cluster)
-		}
+		clusterList = append(clusterList, page.Value...)
 	}
 
 	listInfo, err := setterClusterInfoList(clusterList, ac.ManagedClustersClient, ac.SecurityGroupsClient, ac.VirtualNetworksClient, ac.AgentPoolsClient, ac.VirtualMachineScaleSetsClient, ac.VirtualMachineScaleSetVMsClient, ac.CredentialInfo, ac.Region, ac.Ctx)
 	if err != nil {
-		getErr = errors.New(fmt.Sprintf("Failed to List Cluster. err = %s", err))
+		getErr = fmt.Errorf("failed to List Cluster. err = %s", err)
 		cblogger.Error(getErr.Error())
 		LoggingError(hiscallInfo, getErr)
 		return make([]*irs.ClusterInfo, 0), getErr
@@ -253,14 +251,14 @@ func (ac *AzureClusterHandler) GetCluster(clusterIID irs.IID) (info irs.ClusterI
 
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		getErr = errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", err))
+		getErr = fmt.Errorf("failed to Get Cluster. err = %s", err)
 		cblogger.Error(getErr.Error())
 		LoggingError(hiscallInfo, getErr)
 		return irs.ClusterInfo{}, getErr
 	}
 	info, err = setterClusterInfo(&cluster, ac.ManagedClustersClient, ac.SecurityGroupsClient, ac.VirtualNetworksClient, ac.AgentPoolsClient, ac.VirtualMachineScaleSetsClient, ac.VirtualMachineScaleSetVMsClient, ac.CredentialInfo, ac.Region, ac.Ctx)
 	if err != nil {
-		getErr = errors.New(fmt.Sprintf("Failed to Get Cluster. err = %s", err))
+		getErr = fmt.Errorf("failed to Get Cluster. err = %s", err)
 		cblogger.Error(getErr.Error())
 		LoggingError(hiscallInfo, getErr)
 		return irs.ClusterInfo{}, getErr
@@ -287,7 +285,7 @@ func (ac *AzureClusterHandler) DeleteCluster(clusterIID irs.IID) (deleteResult b
 		return false, delErr
 	}
 	if err := ac.CleanCluster(clusterName); err != nil {
-		delErr := fmt.Errorf("Failed to Delete Cluster. err = %w", err)
+		delErr := fmt.Errorf("failed to Delete Cluster. err = %w", err)
 		cblogger.Error(delErr.Error())
 		LoggingError(hiscallInfo, delErr)
 		return false, delErr
@@ -302,14 +300,14 @@ func (ac *AzureClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo
 	start := call.Start()
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		addNodeErr = errors.New(fmt.Sprintf("Failed to Add NodeGroup. err = %s", err))
+		addNodeErr = fmt.Errorf("failed to Add NodeGroup. err = %s", err)
 		cblogger.Error(addNodeErr.Error())
 		LoggingError(hiscallInfo, addNodeErr)
 		return irs.NodeGroupInfo{}, addNodeErr
 	}
 	nodeGroupInfo, err := addNodeGroupPool(&cluster, nodeGroupReqInfo, ac)
 	if err != nil {
-		addNodeErr = errors.New(fmt.Sprintf("Failed to Add NodeGroup. err = %s", err))
+		addNodeErr = fmt.Errorf("failed to Add NodeGroup. err = %s", err)
 		cblogger.Error(addNodeErr.Error())
 		LoggingError(hiscallInfo, addNodeErr)
 		return irs.NodeGroupInfo{}, addNodeErr
@@ -324,7 +322,7 @@ func (ac *AzureClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeG
 
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		setErr = errors.New(fmt.Sprintf("Failed to Set NodeGroupAutoScaling. err = %s", err))
+		setErr = fmt.Errorf("failed to Set NodeGroupAutoScaling. err = %s", err)
 		cblogger.Error(setErr.Error())
 		LoggingError(hiscallInfo, setErr)
 		return false, setErr
@@ -332,7 +330,7 @@ func (ac *AzureClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeG
 
 	err = autoScalingChange(cluster, nodeGroupIID, on, ac.AgentPoolsClient, ac.Region, ac.Ctx)
 	if err != nil {
-		setErr = errors.New(fmt.Sprintf("Failed to Set NodeGroupAutoScaling. err = %s", err))
+		setErr = fmt.Errorf("failed to Set NodeGroupAutoScaling. err = %s", err)
 		cblogger.Error(setErr.Error())
 		LoggingError(hiscallInfo, setErr)
 		return false, setErr
@@ -345,14 +343,14 @@ func (ac *AzureClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGr
 	start := call.Start()
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		changeErr = errors.New(fmt.Sprintf("Failed to Change NodeGroupScaling. err = %s", err))
+		changeErr = fmt.Errorf("failed to Change NodeGroupScaling. err = %s", err)
 		cblogger.Error(changeErr.Error())
 		LoggingError(hiscallInfo, changeErr)
 		return irs.NodeGroupInfo{}, changeErr
 	}
 	info, err := changeNodeGroupScaling(cluster, nodeGroupIID, DesiredNodeSize, MinNodeSize, MaxNodeSize, ac.ManagedClustersClient, ac.AgentPoolsClient, ac.VirtualMachineScaleSetsClient, ac.VirtualMachineScaleSetVMsClient, ac.CredentialInfo, ac.Region, ac.Ctx)
 	if err != nil {
-		changeErr = errors.New(fmt.Sprintf("Failed to Change NodeGroupScaling. err = %s", err))
+		changeErr = fmt.Errorf("failed to Change NodeGroupScaling. err = %s", err)
 		cblogger.Error(changeErr.Error())
 		LoggingError(hiscallInfo, changeErr)
 		return irs.NodeGroupInfo{}, changeErr
@@ -365,14 +363,14 @@ func (ac *AzureClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID 
 	start := call.Start()
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		delErr = errors.New(fmt.Sprintf("Failed to Remove NodeGroup. err = %s", err))
+		delErr = fmt.Errorf("failed to Remove NodeGroup. err = %s", err)
 		cblogger.Error(delErr.Error())
 		LoggingError(hiscallInfo, delErr)
 		return false, delErr
 	}
 	err = deleteNodeGroup(cluster, nodeGroupIID, ac.AgentPoolsClient, ac.Region, ac.Ctx)
 	if err != nil {
-		delErr = errors.New(fmt.Sprintf("Failed to Remove NodeGroup. err = %s", err))
+		delErr = fmt.Errorf("failed to Remove NodeGroup. err = %s", err)
 		cblogger.Error(delErr.Error())
 		LoggingError(hiscallInfo, delErr)
 		return false, delErr
@@ -387,28 +385,28 @@ func (ac *AzureClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion str
 	start := call.Start()
 	cluster, err := getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		upgradeErr = errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", err))
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster. err = %s", err)
 		cblogger.Error(upgradeErr.Error())
 		LoggingError(hiscallInfo, upgradeErr)
 		return irs.ClusterInfo{}, upgradeErr
 	}
 	err = upgradeCluter(&cluster, newVersion, ac.ManagedClustersClient, ac.AgentPoolsClient, ac.VirtualMachineScaleSetsClient, ac.Ctx, ac.Region)
 	if err != nil {
-		upgradeErr = errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", err))
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster. err = %s", err)
 		cblogger.Error(upgradeErr.Error())
 		LoggingError(hiscallInfo, upgradeErr)
 		return irs.ClusterInfo{}, upgradeErr
 	}
 	cluster, err = getRawCluster(clusterIID, ac.ManagedClustersClient, ac.Ctx, ac.CredentialInfo, ac.Region)
 	if err != nil {
-		upgradeErr = errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", err))
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster. err = %s", err)
 		cblogger.Error(upgradeErr.Error())
 		LoggingError(hiscallInfo, upgradeErr)
 		return irs.ClusterInfo{}, upgradeErr
 	}
 	info, err = setterClusterInfo(&cluster, ac.ManagedClustersClient, ac.SecurityGroupsClient, ac.VirtualNetworksClient, ac.AgentPoolsClient, ac.VirtualMachineScaleSetsClient, ac.VirtualMachineScaleSetVMsClient, ac.CredentialInfo, ac.Region, ac.Ctx)
 	if err != nil {
-		upgradeErr = errors.New(fmt.Sprintf("Failed to Upgrade Cluster. err = %s", err))
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster. err = %s", err)
 		cblogger.Error(upgradeErr.Error())
 		LoggingError(hiscallInfo, upgradeErr)
 		return irs.ClusterInfo{}, upgradeErr
@@ -424,7 +422,7 @@ func checkUpgradeCluster(cluster *armcontainerservice.ManagedCluster, agentPools
 	}
 	nodePoolPairList, err := getRawNodePoolPairList(cluster, agentPoolsClient, virtualMachineScaleSetsClient, ctx)
 	if err != nil {
-		return errors.New(fmt.Sprintf("failed Upgrade Cluster err = failed to get information for agentPool and virtualMachineScaleSetts while checking for upgradeability err = %s", err))
+		return fmt.Errorf("failed Upgrade Cluster err = failed to get information for agentPool and virtualMachineScaleSetts while checking for upgradeability err = %s", err)
 	}
 	check := true
 	for _, nodePoolPair := range nodePoolPairList {
@@ -470,9 +468,7 @@ func upgradeCluter(cluster *armcontainerservice.ManagedCluster, newVersion strin
 			return err
 		}
 
-		for _, agentPool := range page.Value {
-			agentPoolList = append(agentPoolList, agentPool)
-		}
+		agentPoolList = append(agentPoolList, page.Value...)
 	}
 
 	var errs []error
@@ -496,7 +492,7 @@ func upgradeCluter(cluster *armcontainerservice.ManagedCluster, newVersion strin
 
 func convertedClusterIID(clusterIID irs.IID, credentialInfo idrv.CredentialInfo, regionInfo idrv.RegionInfo) (irs.IID, error) {
 	if clusterIID.NameId == "" && clusterIID.SystemId == "" {
-		return clusterIID, errors.New(fmt.Sprintf("invalid IID"))
+		return clusterIID, fmt.Errorf("invalid IID")
 	}
 	if clusterIID.SystemId == "" {
 		clusterId := GetClusterIdByName(credentialInfo, regionInfo, clusterIID.NameId)
@@ -719,8 +715,9 @@ func getNetworkInfo(cluster *armcontainerservice.ManagedCluster, securityGroupsC
 			err = errors.New("invalid cluster Network")
 		}
 	}()
-	if *cluster.Properties.NetworkProfile.NetworkPlugin == armcontainerservice.NetworkPluginAzure {
-		if cluster.Properties.AgentPoolProfiles != nil && len(cluster.Properties.AgentPoolProfiles) > 0 {
+	switch *cluster.Properties.NetworkProfile.NetworkPlugin {
+	case armcontainerservice.NetworkPluginAzure:
+		if len(cluster.Properties.AgentPoolProfiles) > 0 {
 			subnetId, err := getSubnetIdByAgentPoolProfiles(cluster.Properties.AgentPoolProfiles)
 			if subnetId == "" {
 				return irs.NetworkInfo{}, errors.New("invalid cluster Network")
@@ -756,7 +753,7 @@ func getNetworkInfo(cluster *armcontainerservice.ManagedCluster, securityGroupsC
 
 			return info, nil
 		}
-	} else if *cluster.Properties.NetworkProfile.NetworkPlugin == armcontainerservice.NetworkPluginKubenet {
+	case armcontainerservice.NetworkPluginKubenet:
 		// NetworkInfo - Network Configuration Kubenet
 		if cluster.Properties.NodeResourceGroup != nil {
 			var networkList []*armnetwork.VirtualNetwork
@@ -769,9 +766,7 @@ func getNetworkInfo(cluster *armcontainerservice.ManagedCluster, securityGroupsC
 					return irs.NetworkInfo{}, err
 				}
 
-				for _, vpcNetwork := range page.Value {
-					networkList = append(networkList, vpcNetwork)
-				}
+				networkList = append(networkList, page.Value...)
 			}
 
 			vpcNetwork := networkList[0]
@@ -798,7 +793,7 @@ type NodePoolPair struct {
 func getRawNodePoolPairList(cluster *armcontainerservice.ManagedCluster, agentPoolsClient *armcontainerservice.AgentPoolsClient, virtualMachineScaleSetsClient *armcompute.VirtualMachineScaleSetsClient, ctx context.Context) ([]NodePoolPair, error) {
 	clusterResourceGroup, err := getResourceGroupById(*cluster.ID)
 	if err != nil {
-		return make([]NodePoolPair, 0), errors.New(fmt.Sprintf("failed get clusterResourceGroup err = %s", err.Error()))
+		return make([]NodePoolPair, 0), fmt.Errorf("failed get clusterResourceGroup err = %s", err.Error())
 	}
 	if cluster.Properties.NodeResourceGroup == nil {
 		return make([]NodePoolPair, 0), errors.New("invalid cluster Resource")
@@ -815,9 +810,7 @@ func getRawNodePoolPairList(cluster *armcontainerservice.ManagedCluster, agentPo
 			return make([]NodePoolPair, 0), err
 		}
 
-		for _, agentPool := range page.Value {
-			agentPoolList = append(agentPoolList, agentPool)
-		}
+		agentPoolList = append(agentPoolList, page.Value...)
 	}
 
 	var scaleSetList []*armcompute.VirtualMachineScaleSet
@@ -830,9 +823,7 @@ func getRawNodePoolPairList(cluster *armcontainerservice.ManagedCluster, agentPo
 			return nil, err
 		}
 
-		for _, scaleSet := range page.Value {
-			scaleSetList = append(scaleSetList, scaleSet)
-		}
+		scaleSetList = append(scaleSetList, page.Value...)
 	}
 
 	var filteredNodePoolPairList []NodePoolPair
@@ -869,7 +860,7 @@ func convertNodePoolPairSpecifiedNodePool(cluster *armcontainerservice.ManagedCl
 	var nodeInfo *irs.NodeGroupInfo
 	clusterNodeSShkey, err := getClusterSSHKey(cluster)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed get convertNodeGroupInfo err = %s", err))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed get convertNodeGroupInfo err = %s", err)
 	}
 
 	for _, nodePoolPair := range nodePoolPairList {
@@ -882,7 +873,7 @@ func convertNodePoolPairSpecifiedNodePool(cluster *armcontainerservice.ManagedCl
 		continue
 	}
 	if nodeInfo == nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("not found nodePool %s", nodePoolName))
+		return irs.NodeGroupInfo{}, fmt.Errorf("not found nodePool %s", nodePoolName)
 	}
 	return *nodeInfo, nil
 }
@@ -903,7 +894,7 @@ func convertNodePoolPair(cluster *armcontainerservice.ManagedCluster,
 
 	clusterNodeSShkey, err := getClusterSSHKey(cluster)
 	if err != nil {
-		return make([]irs.NodeGroupInfo, 0), errors.New(fmt.Sprintf("failed get convertNodeGroupInfo err = %s", err))
+		return make([]irs.NodeGroupInfo, 0), fmt.Errorf("failed get convertNodeGroupInfo err = %s", err)
 	}
 	for i, nodePoolPair := range nodePoolPairList {
 		nodeInfoGroupList[i] = convertNodePairToNodeInfo(nodePoolPair, clusterNodeSShkey, virtualMachineScaleSetVMsClient, resourceGroupManagedK8s, ctx)
@@ -975,12 +966,10 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return errors.New(fmt.Sprintf("Failed get VMSPEC List"))
+			return fmt.Errorf("failed get VMSPEC List")
 		}
 
-		for _, vmSpec := range page.Value {
-			vmSpecList = append(vmSpecList, vmSpec)
-		}
+		vmSpecList = append(vmSpecList, page.Value...)
 	}
 
 	// Azure's SSH key belongs to the cluster, not the NodeGroup
@@ -992,7 +981,7 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 		}
 		// image cannot be specified (Azure maps it by default)
 		if nodeGroup.ImageIID.NameId != "" || nodeGroup.ImageIID.SystemId != "" {
-			return errors.New("The Cluster in Azure does not provide Image Designation. Please remove the name of the image and try")
+			return errors.New("the Cluster in Azure does not provide Image Designation. Please remove the name of the image and try")
 		}
 		// vmSpec requires 2 or more CPUs
 		if nodeGroup.VMSpecName == "" {
@@ -1021,7 +1010,7 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 				}
 			} else {
 				// nodeGroup.KeyPairIID.NameId == "" && nodeGroup.KeyPairIID.SystemId == ""
-				return errors.New("The SSHkey in the Azure Cluster NodeGroup must all be the same")
+				return errors.New("the SSHkey in the Azure Cluster NodeGroup must all be the same")
 			}
 		}
 		checkVMSpecCore := false
@@ -1036,17 +1025,17 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 			}
 		}
 		if !checkVMSpecExist {
-			return errors.New(fmt.Sprintf("notfound nodeGroup VMSpecName"))
+			return fmt.Errorf("notfound nodeGroup VMSpecName")
 		}
 		if !checkVMSpecCore {
-			return errors.New(fmt.Sprintf("VMSpec for nodeGroup must have at least 2 cores."))
+			return fmt.Errorf("VMSpec for nodeGroup must have at least 2 cores")
 		}
 		// RootDiskType is not provided; PremiumSSD
-		if !(nodeGroup.RootDiskType == "" || strings.ToLower(nodeGroup.RootDiskType) == "default" || strings.ToLower(nodeGroup.RootDiskType) == "PremiumSSD") {
-			return errors.New(fmt.Sprintf("The RootDiskType of the Azure Cluster NodeGroup provides Premium SSDs only. Set the RootDiskType of NodeGroup to default or Premium SSD."))
+		if nodeGroup.RootDiskType != "" && strings.ToLower(nodeGroup.RootDiskType) != "default" && strings.ToLower(nodeGroup.RootDiskType) != "PremiumSSD" {
+			return fmt.Errorf("the RootDiskType of the Azure Cluster NodeGroup provides Premium SSDs only. Set the RootDiskType of NodeGroup to default or Premium SSD")
 		}
 		// RootDiskSize
-		if !(nodeGroup.RootDiskSize == "" || nodeGroup.RootDiskSize == "default") {
+		if nodeGroup.RootDiskSize != "" && nodeGroup.RootDiskSize != "default" {
 			_, err := strconv.Atoi(nodeGroup.RootDiskSize)
 			if err != nil {
 				return errors.New("invalid NodeGroup RootDiskSize")
@@ -1066,19 +1055,19 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 // It is shared by CreateCluster and AddNodeGroup so both paths accept the same request shapes.
 func checkNodeGroupScaleValid(nodeGroup irs.NodeGroupInfo) error {
 	if nodeGroup.OnAutoScaling && nodeGroup.MinNodeSize < 1 {
-		return errors.New(fmt.Sprintf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled."))
+		return fmt.Errorf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled")
 	}
 	if nodeGroup.MinNodeSize > 0 && !nodeGroup.OnAutoScaling {
-		return errors.New(fmt.Sprintf("If MinNodeSize is specified, OnAutoScaling must be enabled."))
+		return fmt.Errorf("if MinNodeSize is specified, OnAutoScaling must be enabled")
 	}
 	if nodeGroup.MinNodeSize > 0 && (nodeGroup.MinNodeSize > nodeGroup.MaxNodeSize) {
-		return errors.New(fmt.Sprintf("MaxNodeSize must be greater than MinNodeSize."))
+		return fmt.Errorf("MaxNodeSize must be greater than MinNodeSize")
 	}
 	if nodeGroup.MinNodeSize > 0 && (nodeGroup.DesiredNodeSize < nodeGroup.MinNodeSize) {
-		return errors.New(fmt.Sprintf("DesiredNodeSize must be greater than or equal to MinNodeSize."))
+		return fmt.Errorf("DesiredNodeSize must be greater than or equal to MinNodeSize")
 	}
 	if nodeGroup.MaxNodeSize > 1000 {
-		return errors.New(fmt.Sprintf("MaxNodeSize must be 1000 or less."))
+		return fmt.Errorf("MaxNodeSize must be 1000 or less")
 	}
 	return nil
 }
@@ -1101,10 +1090,10 @@ func (ac *AzureClusterHandler) generateDnsZone(clusterName string) (string, erro
 		return "", fmt.Errorf("failed to create/update DNS zone %q: %w", zoneName, err)
 	}
 
-	if resp.Zone.ID == nil {
+	if resp.ID == nil {
 		return "", fmt.Errorf("DNS zone %q created but returned ID is nil", zoneName)
 	}
-	return *resp.Zone.ID, nil
+	return *resp.ID, nil
 }
 
 // deleteDnsZone best-effort deletes the <clusterName>.com DNS zone created by
@@ -1127,7 +1116,7 @@ func checkValidationCreateCluster(clusterReqInfo irs.ClusterInfo, virtualMachine
 	err := checkValidationNodeGroups(clusterReqInfo.NodeGroupList, virtualMachineSizesClient, regionInfo, ctx)
 	// network
 	if err != nil {
-		return errors.New(fmt.Sprintf("Failed Validation Check NodeGroup. err = %s", err.Error()))
+		return fmt.Errorf("failed Validation Check NodeGroup. err = %s", err.Error())
 	}
 	return nil
 }
@@ -1284,14 +1273,14 @@ func checkSubnetRequireIPRange(subnet armnetwork.Subnet, NodeGroupInfos []irs.No
 		requireIPCount += float64((maxPodCount + 1) * (NodeGroupInfo.MaxNodeSize))
 	}
 	if subnetAvailableCount < requireIPCount {
-		return errors.New(fmt.Sprintf("The subnet id not large enough to support all node pools. Current available IP address space: %.0f addressed. Required %.0f addresses.", subnetAvailableCount, requireIPCount))
+		return fmt.Errorf("the subnet id not large enough to support all node pools. Current available IP address space: %.0f addressed. Required %.0f addresses", subnetAvailableCount, requireIPCount)
 	}
 	return nil
 }
 
 func getRawClusterTargetSubnet(networkInfo irs.NetworkInfo, virtualNetworksClient *armnetwork.VirtualNetworksClient, ctx context.Context, resourceGroup string) (armnetwork.Subnet, error) {
 	if len(networkInfo.SubnetIIDs) != 1 {
-		return armnetwork.Subnet{}, errors.New("The Azure Cluster uses only one subnet in the VPC.")
+		return armnetwork.Subnet{}, errors.New("the Azure Cluster uses only one subnet in the VPC")
 	}
 	if networkInfo.SubnetIIDs[0].NameId == "" && networkInfo.SubnetIIDs[0].SystemId == "" {
 		return armnetwork.Subnet{}, errors.New("subnet IID within networkInfo is empty")
@@ -1319,7 +1308,7 @@ func getRawClusterTargetSubnet(networkInfo irs.NetworkInfo, virtualNetworksClien
 		}
 	}
 	if targetSubnet == nil {
-		return armnetwork.Subnet{}, errors.New(fmt.Sprintf("subnet within that vpc does not exist."))
+		return armnetwork.Subnet{}, fmt.Errorf("subnet within that vpc does not exist")
 	}
 	return *targetSubnet, nil
 }
@@ -1395,12 +1384,12 @@ func generatorServiceCidrDNSServiceIP(subnetCidr string) (ServiceCidr string, DN
 func generatorNetworkProfile(ClusterInfo irs.ClusterInfo, targetSubnet armnetwork.Subnet) (armcontainerservice.NetworkProfile, error) {
 	err := checkSubnetRequireIPRange(targetSubnet, ClusterInfo.NodeGroupList)
 	if err != nil {
-		return armcontainerservice.NetworkProfile{}, errors.New(fmt.Sprintf("failed get vpc err = %s", err.Error()))
+		return armcontainerservice.NetworkProfile{}, fmt.Errorf("failed get vpc err = %s", err.Error())
 	}
 
 	serviceCidr, DNSServiceIP, err := generatorServiceCidrDNSServiceIP(*targetSubnet.Properties.AddressPrefix)
 	if err != nil {
-		return armcontainerservice.NetworkProfile{}, errors.New(fmt.Sprintf("failed calculate ServiceCidr, DNSServiceIP err = %s", err.Error()))
+		return armcontainerservice.NetworkProfile{}, fmt.Errorf("failed calculate ServiceCidr, DNSServiceIP err = %s", err.Error())
 	}
 
 	return armcontainerservice.NetworkProfile{
@@ -1452,7 +1441,7 @@ func generateManagedClusterLinuxProfileSSH(clusterReqInfo irs.ClusterInfo, sshPu
 	}
 	key, err := GetRawKey(sshkeyId, resourceGroup, sshPublicKeysClient, ctx)
 	if err != nil {
-		return armcontainerservice.LinuxProfile{}, armcompute.SSHPublicKeyResource{}, errors.New(fmt.Sprintf("failed get ssh Key, err = %s", err.Error()))
+		return armcontainerservice.LinuxProfile{}, armcompute.SSHPublicKeyResource{}, fmt.Errorf("failed get ssh Key, err = %s", err.Error())
 	}
 	linuxProfile := armcontainerservice.LinuxProfile{
 		AdminUsername: toStrPtr(CBVMUser),
@@ -1567,7 +1556,7 @@ func generateAgentPoolProfile(nodeGroupInfo irs.NodeGroupInfo, subnet armnetwork
 func getSecurityGroupIdForVirtualMachineScaleSet(virtualMachineScaleSet armcompute.VirtualMachineScaleSet) (securityGroupId string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = errors.New(fmt.Sprintf("failed get securityGroup in VirtualMachineScaleSet err = %s", err.Error()))
+			err = fmt.Errorf("failed get securityGroup in VirtualMachineScaleSet err = %s", err.Error())
 			securityGroupId = ""
 		}
 	}()
@@ -1581,11 +1570,11 @@ func getSecurityGroupIdForVirtualMachineScaleSet(virtualMachineScaleSet armcompu
 			}
 		}
 		if targetSecurityGroupId == nil {
-			return "", errors.New(fmt.Sprintf("failed get securityGroup in VirtualMachineScaleSet err = %s", err.Error()))
+			return "", fmt.Errorf("failed get securityGroup in VirtualMachineScaleSet err = %s", err.Error())
 		}
 		return *targetSecurityGroupId, nil
 	}
-	return "", errors.New(fmt.Sprintf("failed get securityGroup in VirtualMachineScaleSet err = %s", err.Error()))
+	return "", fmt.Errorf("failed get securityGroup in VirtualMachineScaleSet err = %s", err.Error())
 }
 
 func getNextSecurityGroupRulePriority(sourceSecurity armnetwork.SecurityGroup) (inboundPriority int, outboundPriority int, err error) {
@@ -1608,11 +1597,12 @@ func sliceSecurityGroupRuleINAndOUT(copySourceSGRules []*armnetwork.SecurityRule
 	inboundRules = make([]*armnetwork.SecurityRule, 0)
 	outboundRules = make([]*armnetwork.SecurityRule, 0)
 	for _, sourcesgrule := range copySourceSGRules {
-		if *sourcesgrule.Properties.Direction == armnetwork.SecurityRuleDirectionInbound {
+		switch *sourcesgrule.Properties.Direction {
+		case armnetwork.SecurityRuleDirectionInbound:
 			inboundRules = append(inboundRules, sourcesgrule)
-		} else if *sourcesgrule.Properties.Direction == armnetwork.SecurityRuleDirectionOutbound {
+		case armnetwork.SecurityRuleDirectionOutbound:
 			outboundRules = append(outboundRules, sourcesgrule)
-		} else {
+		default:
 			return make([]*armnetwork.SecurityRule, 0), make([]*armnetwork.SecurityRule, 0), errors.New("invalid SecurityRules")
 		}
 	}
@@ -1704,13 +1694,13 @@ func applySecurityGroupList(sourceSecurity armnetwork.SecurityGroup, targetSecur
 func getClusterAgentPoolSecurityGroupId(cluster *armcontainerservice.ManagedCluster, agentPoolsClient *armcontainerservice.AgentPoolsClient, virtualMachineScaleSetsClient *armcompute.VirtualMachineScaleSetsClient, ctx context.Context) ([]string, error) {
 	filteredNodePoolPairList, err := getRawNodePoolPairList(cluster, agentPoolsClient, virtualMachineScaleSetsClient, ctx)
 	if err != nil {
-		return make([]string, 0), errors.New(fmt.Sprintf("failed apply securityGroup err = %s", err.Error()))
+		return make([]string, 0), fmt.Errorf("failed apply securityGroup err = %s", err.Error())
 	}
 	sgmap := make(map[string]string)
 	for _, poolPair := range filteredNodePoolPairList {
 		sgid, err := getSecurityGroupIdForVirtualMachineScaleSet(poolPair.virtualMachineScaleSet)
 		if err != nil {
-			return make([]string, 0), errors.New(fmt.Sprintf("failed apply securityGroup err = %s", err.Error()))
+			return make([]string, 0), fmt.Errorf("failed apply securityGroup err = %s", err.Error())
 		}
 		sgName, _ := getNameById(sgid, AzureSecurityGroups)
 		_, exist := sgmap[sgName]
@@ -1728,14 +1718,14 @@ func getClusterAgentPoolSecurityGroupId(cluster *armcontainerservice.ManagedClus
 func getClusterAgentPoolSecurityGroup(cluster *armcontainerservice.ManagedCluster, agentPoolsClient *armcontainerservice.AgentPoolsClient, securityGroupsClient *armnetwork.SecurityGroupsClient, virtualMachineScaleSetsClient *armcompute.VirtualMachineScaleSetsClient, ctx context.Context) ([]armnetwork.SecurityGroup, error) {
 	filteredNodePoolPairList, err := getRawNodePoolPairList(cluster, agentPoolsClient, virtualMachineScaleSetsClient, ctx)
 	if err != nil {
-		return make([]armnetwork.SecurityGroup, 0), errors.New(fmt.Sprintf("failed apply securityGroup err = %s", err.Error()))
+		return make([]armnetwork.SecurityGroup, 0), fmt.Errorf("failed apply securityGroup err = %s", err.Error())
 	}
 
 	sgmap := make(map[string]armnetwork.SecurityGroup)
 	for _, poolPair := range filteredNodePoolPairList {
 		sgid, err := getSecurityGroupIdForVirtualMachineScaleSet(poolPair.virtualMachineScaleSet)
 		if err != nil {
-			return make([]armnetwork.SecurityGroup, 0), errors.New(fmt.Sprintf("failed apply securityGroup err = %s", err.Error()))
+			return make([]armnetwork.SecurityGroup, 0), fmt.Errorf("failed apply securityGroup err = %s", err.Error())
 		}
 		sgName, _ := getNameById(sgid, AzureSecurityGroups)
 		sgresourceGroup, _ := getResourceGroupById(sgid)
@@ -1743,7 +1733,7 @@ func getClusterAgentPoolSecurityGroup(cluster *armcontainerservice.ManagedCluste
 		if !exist {
 			sg, err := getRawSecurityGroup(irs.IID{NameId: sgName}, securityGroupsClient, ctx, sgresourceGroup)
 			if err != nil {
-				return make([]armnetwork.SecurityGroup, 0), errors.New(fmt.Sprintf("failed apply securityGroup err = %s", err.Error()))
+				return make([]armnetwork.SecurityGroup, 0), fmt.Errorf("failed apply securityGroup err = %s", err.Error())
 			}
 			sgmap[sgName] = *sg
 		}
@@ -1762,7 +1752,7 @@ func applySecurityGroup(clusterIID irs.IID, sourceSecurityGroupIID irs.IID, clus
 	//}
 	sourceSecurityGroup, err := getRawSecurityGroup(sourceSecurityGroupIID, securityGroupsClient, ctx, regionInfo.Region)
 	if err != nil {
-		return errors.New(fmt.Sprintf("failed apply securityGroup err = %s", err.Error()))
+		return fmt.Errorf("failed apply securityGroup err = %s", err.Error())
 	}
 	//baseSecurityGroup, err := waitingClusterBaseSecurityGroup(clusterIID, managedClustersClient, securityGroupsClient, ctx, credentialInfo, regionInfo)
 	//targetSecurityGroupList, err := getClusterAgentPoolSecurityGroup(cluster, agentPoolsClient, securityGroupsClient, virtualMachineScaleSetsClient, ctx)
@@ -1776,22 +1766,22 @@ func applySecurityGroup(clusterIID irs.IID, sourceSecurityGroupIID irs.IID, clus
 
 func checkAutoScaleModeNodeGroupScaleValid(desiredNodeSize int, minNodeSize int, maxNodeSize int) error {
 	if minNodeSize < 1 {
-		return errors.New("The MinNodeSize of the node group must be at least 1 autoScaling.")
+		return errors.New("the MinNodeSize of the node group must be at least 1 autoScaling")
 	}
 	if minNodeSize > desiredNodeSize {
-		return errors.New("The MinNodeSize for a node group cannot be greater than the DesiredNodeSize.")
+		return errors.New("the MinNodeSize for a node group cannot be greater than the DesiredNodeSize")
 	}
 	if minNodeSize > maxNodeSize {
-		return errors.New("The MinNodeSize for a node group cannot be greater than the MaxNodeSize.")
+		return errors.New("the MinNodeSize for a node group cannot be greater than the MaxNodeSize")
 	}
 	if desiredNodeSize > maxNodeSize {
-		return errors.New("The DesiredNodeSize for a node group cannot be greater than the DesiredNodeSize.")
+		return errors.New("the DesiredNodeSize for a node group cannot be greater than the DesiredNodeSize")
 	}
 	return nil
 }
 func checkmanualScaleModeNodeGroupScaleValid(minNodeSize int, maxNodeSize int) error {
 	if minNodeSize != 0 || maxNodeSize != 0 {
-		return errors.New("If it is not autoScaleMode, you cannot specify minNodeSize and maxNodeSize.")
+		return errors.New("if it is not autoScaleMode, you cannot specify minNodeSize and maxNodeSize")
 	}
 	return nil
 }
@@ -1799,7 +1789,7 @@ func checkmanualScaleModeNodeGroupScaleValid(minNodeSize int, maxNodeSize int) e
 func menualScaleModechangeNodeGroupScaling(cluster armcontainerservice.ManagedCluster, agentPool armcontainerservice.AgentPool, desiredNodeSize int, minNodeSize int, maxNodeSize int, managedClustersClient *armcontainerservice.ManagedClustersClient, agentPoolsClient *armcontainerservice.AgentPoolsClient, virtualMachineScaleSetsClient *armcompute.VirtualMachineScaleSetsClient, virtualMachineScaleSetVMsClient *armcompute.VirtualMachineScaleSetVMsClient, credentialInfo idrv.CredentialInfo, region idrv.RegionInfo, ctx context.Context) (irs.NodeGroupInfo, error) {
 	err := checkmanualScaleModeNodeGroupScaleValid(minNodeSize, maxNodeSize)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed scalingChange agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed scalingChange agentPool err = %s", err.Error())
 	}
 	updateAgentPool := agentPool
 	desiredNodeSizeInt32 := int32(desiredNodeSize)
@@ -1809,15 +1799,15 @@ func menualScaleModechangeNodeGroupScaling(cluster armcontainerservice.ManagedCl
 	updateAgentPool.Properties.MaxCount = nil
 	_, err = agentPoolsClient.BeginCreateOrUpdate(ctx, region.Region, *cluster.Name, *agentPool.Name, updateAgentPool, nil)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed scalingChange agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed scalingChange agentPool err = %s", err.Error())
 	}
 	newCluster, err := getRawCluster(irs.IID{NameId: *cluster.Name}, managedClustersClient, ctx, credentialInfo, region)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed get agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed get agentPool err = %s", err.Error())
 	}
 	nodeGroupInfo, err := getNodeGroupInfoSpecifiedNodePool(&newCluster, *agentPool.Name, agentPoolsClient, virtualMachineScaleSetsClient, virtualMachineScaleSetVMsClient, ctx)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed get agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed get agentPool err = %s", err.Error())
 	}
 	nodeGroupInfo.Status = irs.NodeGroupUpdating
 	return nodeGroupInfo, nil
@@ -1826,7 +1816,7 @@ func menualScaleModechangeNodeGroupScaling(cluster armcontainerservice.ManagedCl
 func autoScaleModechangeNodeGroupScaling(cluster armcontainerservice.ManagedCluster, agentPool armcontainerservice.AgentPool, desiredNodeSize int, minNodeSize int, maxNodeSize int, managedClustersClient *armcontainerservice.ManagedClustersClient, agentPoolsClient *armcontainerservice.AgentPoolsClient, virtualMachineScaleSetsClient *armcompute.VirtualMachineScaleSetsClient, virtualMachineScaleSetVMsClient *armcompute.VirtualMachineScaleSetVMsClient, credentialInfo idrv.CredentialInfo, region idrv.RegionInfo, ctx context.Context) (irs.NodeGroupInfo, error) {
 	err := checkAutoScaleModeNodeGroupScaleValid(desiredNodeSize, minNodeSize, maxNodeSize)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed scalingChange agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed scalingChange agentPool err = %s", err.Error())
 	}
 	updateAgentPool := agentPool
 	minNodeSizeInt32 := int32(minNodeSize)
@@ -1837,16 +1827,16 @@ func autoScaleModechangeNodeGroupScaling(cluster armcontainerservice.ManagedClus
 	updateAgentPool.Properties.Count = &desiredNodeSizeInt32
 	_, err = agentPoolsClient.BeginCreateOrUpdate(ctx, region.Region, *cluster.Name, *agentPool.Name, updateAgentPool, nil)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed scalingChange agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed scalingChange agentPool err = %s", err.Error())
 	}
 
 	newCluster, err := getRawCluster(irs.IID{NameId: *cluster.Name}, managedClustersClient, ctx, credentialInfo, region)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed get agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed get agentPool err = %s", err.Error())
 	}
 	nodeGroupInfo, err := getNodeGroupInfoSpecifiedNodePool(&newCluster, *agentPool.Name, agentPoolsClient, virtualMachineScaleSetsClient, virtualMachineScaleSetVMsClient, ctx)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed get agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed get agentPool err = %s", err.Error())
 	}
 	nodeGroupInfo.Status = irs.NodeGroupUpdating
 	return nodeGroupInfo, nil
@@ -1864,12 +1854,10 @@ func changeNodeGroupScaling(cluster armcontainerservice.ManagedCluster, nodeGrou
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed scalingChange agentPool err = %s", err.Error()))
+			return irs.NodeGroupInfo{}, fmt.Errorf("failed scalingChange agentPool err = %s", err.Error())
 		}
 
-		for _, agentPool := range page.Value {
-			agentPoolList = append(agentPoolList, agentPool)
-		}
+		agentPoolList = append(agentPoolList, page.Value...)
 	}
 
 	var targetAgentPool *armcontainerservice.AgentPool
@@ -1911,12 +1899,10 @@ func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID 
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return errors.New(fmt.Sprintf("failed autoScalingChange agentPool err = %s", err.Error()))
+			return fmt.Errorf("failed autoScalingChange agentPool err = %s", err.Error())
 		}
 
-		for _, agentPool := range page.Value {
-			agentPoolList = append(agentPoolList, agentPool)
-		}
+		agentPoolList = append(agentPoolList, page.Value...)
 	}
 
 	var targetAgentPool *armcontainerservice.AgentPool
@@ -1942,7 +1928,7 @@ func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID 
 	}
 	updateAgentPool := *targetAgentPool
 	if *updateAgentPool.Properties.ProvisioningState != "Succeeded" {
-		return errors.New(fmt.Sprintf("failed autoScalingChange agentPool err = The status of the Agent Pool is currently %s. You cannot change the Agent Pool at this time.", *updateAgentPool.Properties.ProvisioningState))
+		return fmt.Errorf("failed autoScalingChange agentPool err = The status of the Agent Pool is currently %s. You cannot change the Agent Pool at this time", *updateAgentPool.Properties.ProvisioningState)
 	}
 	if !autoScalingSet {
 		// False
@@ -1957,7 +1943,7 @@ func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID 
 	updateAgentPool.Properties.EnableAutoScaling = &autoScalingSet
 	_, err := agentPoolsClient.BeginCreateOrUpdate(ctx, region.Region, *cluster.Name, *targetAgentPool.Name, updateAgentPool, nil)
 	if err != nil {
-		return errors.New(fmt.Sprintf("failed autoScalingChange agentPool err = %s", err.Error()))
+		return fmt.Errorf("failed autoScalingChange agentPool err = %s", err.Error())
 	}
 	return nil
 }
@@ -1975,12 +1961,10 @@ func deleteNodeGroup(cluster armcontainerservice.ManagedCluster, nodeGroupIID ir
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return errors.New(fmt.Sprintf("failed autoScalingChange agentPool err = %s", err.Error()))
+			return fmt.Errorf("failed autoScalingChange agentPool err = %s", err.Error())
 		}
 
-		for _, agentPool := range page.Value {
-			agentPoolList = append(agentPoolList, agentPool)
-		}
+		agentPoolList = append(agentPoolList, page.Value...)
 	}
 
 	existNodeGroup := false
@@ -2002,7 +1986,7 @@ func deleteNodeGroup(cluster armcontainerservice.ManagedCluster, nodeGroupIID ir
 	}
 	_, err := agentPoolsClient.BeginDelete(ctx, region.Region, *cluster.Name, nodeGroupIID.NameId, nil)
 	if err != nil {
-		return errors.New(fmt.Sprintf("failed remove agentPool err = %s", err.Error()))
+		return fmt.Errorf("failed remove agentPool err = %s", err.Error())
 	}
 	return nil
 }
@@ -2013,21 +1997,21 @@ func addNodeGroupPool(cluster *armcontainerservice.ManagedCluster, nodeGroup irs
 	}
 	// SSh same Check
 	if nodeGroup.KeyPairIID.NameId == "" && nodeGroup.KeyPairIID.SystemId == "" {
-		return irs.NodeGroupInfo{}, errors.New("failed add agentPool err = sshkey in the Azure Cluster NodeGroup is empty.")
+		return irs.NodeGroupInfo{}, errors.New("failed add agentPool err = sshkey in the Azure Cluster NodeGroup is empty")
 	}
 	clusterNodeSSHkey, err := getClusterSSHKey(cluster)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New("failed add agentPool err = sshkey in the Azure Cluster is empty.")
+		return irs.NodeGroupInfo{}, errors.New("failed add agentPool err = sshkey in the Azure Cluster is empty")
 	}
 
 	if nodeGroup.KeyPairIID.NameId != "" {
 		if nodeGroup.KeyPairIID.NameId != clusterNodeSSHkey.NameId {
-			return irs.NodeGroupInfo{}, errors.New("The SSHkey in the Azure Cluster NodeGroup must all be the same")
+			return irs.NodeGroupInfo{}, errors.New("the SSHkey in the Azure Cluster NodeGroup must all be the same")
 		}
 	} else {
 		clusterSShKeyId := GetSshKeyIdByName(ac.CredentialInfo, ac.Region, clusterNodeSSHkey.NameId)
 		if nodeGroup.KeyPairIID.SystemId != clusterSShKeyId {
-			return irs.NodeGroupInfo{}, errors.New("The SSHkey in the Azure Cluster NodeGroup must all be the same")
+			return irs.NodeGroupInfo{}, errors.New("the SSHkey in the Azure Cluster NodeGroup must all be the same")
 		}
 	}
 
@@ -2038,12 +2022,10 @@ func addNodeGroupPool(cluster *armcontainerservice.ManagedCluster, nodeGroup irs
 	for pager.More() {
 		page, err := pager.NextPage(ac.Ctx)
 		if err != nil {
-			return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+			return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 		}
 
-		for _, agentPool := range page.Value {
-			agentPoolList = append(agentPoolList, agentPool)
-		}
+		agentPoolList = append(agentPoolList, page.Value...)
 	}
 
 	existNodeGroup := false
@@ -2065,40 +2047,40 @@ func addNodeGroupPool(cluster *armcontainerservice.ManagedCluster, nodeGroup irs
 	}
 	// Validate scaling fields with the same rules as CreateCluster
 	if err := checkNodeGroupScaleValid(nodeGroup); err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	subnetId, err := getSubnetIdByAgentPoolProfiles(cluster.Properties.AgentPoolProfiles)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	subnetName, err := getNameById(subnetId, AzureSubnet)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	vpcName, err := getNameById(subnetId, AzureVirtualNetworks)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	resp, err := ac.SubnetClient.Get(ac.Ctx, ac.Region.Region, vpcName, subnetName, nil)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed addNodeGroupPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed addNodeGroupPool err = %s", err.Error())
 	}
 	// Add AgentPoolProfiles
 	agentPoolProfileProperties, err := generateAgentPoolProfileProperties(nodeGroup, resp.Subnet, ac)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	_, err = ac.AgentPoolsClient.BeginCreateOrUpdate(ac.Ctx, ac.Region.Region, *cluster.Name, nodeGroup.IId.NameId, armcontainerservice.AgentPool{Properties: &agentPoolProfileProperties}, nil)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	nodePoolPair, err := waitingSpecifiedNodePoolPair(cluster, nodeGroup.IId.NameId, ac.AgentPoolsClient, ac.VirtualMachineScaleSetsClient, ac.Ctx)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	clusterSSHKey, err := getClusterSSHKey(cluster)
 	if err != nil {
-		return irs.NodeGroupInfo{}, errors.New(fmt.Sprintf("failed add agentPool err = %s", err.Error()))
+		return irs.NodeGroupInfo{}, fmt.Errorf("failed add agentPool err = %s", err.Error())
 	}
 	info := convertNodePairToNodeInfo(nodePoolPair, clusterSSHKey, ac.VirtualMachineScaleSetVMsClient, *cluster.Properties.NodeResourceGroup, ac.Ctx)
 	//err = result.WaitForCompletionRef(ctx, agentPoolsClient.Client)
@@ -2131,9 +2113,7 @@ func getClusterSecurityGroup(cluster *armcontainerservice.ManagedCluster, securi
 			return securityGroupList, err
 		}
 
-		for _, sg := range page.Value {
-			securityGroupList = append(securityGroupList, sg)
-		}
+		securityGroupList = append(securityGroupList, page.Value...)
 	}
 
 	return securityGroupList, nil
@@ -2179,9 +2159,7 @@ func waitingClusterBaseSecurityGroup(createdClusterIID irs.IID, managedClustersC
 				return armnetwork.SecurityGroup{}, errors.New("failed get Cluster Managed ResourceGroup err = " + err.Error())
 			}
 
-			for _, securityGroup := range page.Value {
-				securityGroupList = append(securityGroupList, securityGroup)
-			}
+			securityGroupList = append(securityGroupList, page.Value...)
 		}
 
 		var isSGExist bool
@@ -2216,8 +2194,8 @@ func waitingClusterBaseSecurityGroup(createdClusterIID irs.IID, managedClustersC
 		var isTcp443Exist bool
 		var defaultRulesExist bool
 		resp, err := securityGroupsClient.Get(ctx, clusterManagedResourceGroup, *baseSecurityGroup.Name, nil)
-		if err == nil && resp.SecurityGroup.Properties != nil {
-			for _, rule := range resp.SecurityGroup.Properties.SecurityRules {
+		if err == nil && resp.Properties != nil {
+			for _, rule := range resp.Properties.SecurityRules {
 				if rule.Properties.Direction == nil || rule.Properties.Protocol == nil {
 					cblogger.Warn("Failed to get security group info of the cluster!")
 					continue
@@ -2229,9 +2207,10 @@ func waitingClusterBaseSecurityGroup(createdClusterIID irs.IID, managedClustersC
 							continue
 						}
 
-						if *portRange == "80" {
+						switch *portRange {
+						case "80":
 							isTcp80Exist = true
-						} else if *portRange == "443" {
+						case "443":
 							isTcp443Exist = true
 						}
 					}
@@ -2242,9 +2221,10 @@ func waitingClusterBaseSecurityGroup(createdClusterIID irs.IID, managedClustersC
 					}
 
 					if rule.Properties.DestinationPortRange != nil {
-						if *rule.Properties.DestinationPortRange == "80" {
+						switch *rule.Properties.DestinationPortRange {
+						case "80":
 							isTcp80Exist = true
-						} else if *rule.Properties.DestinationPortRange == "443" {
+						case "443":
 							isTcp443Exist = true
 						}
 
@@ -2341,9 +2321,7 @@ func convertNodePairToNodeInfo(nodePoolPair NodePoolPair, clusterCommonSSHKey ir
 			break
 		}
 
-		for _, scSet := range page.Value {
-			scaleSetList = append(scaleSetList, scSet)
-		}
+		scaleSetList = append(scaleSetList, page.Value...)
 	}
 
 	for _, vm := range scaleSetList {
@@ -2378,10 +2356,10 @@ func getClusterSSHKey(cluster *armcontainerservice.ManagedCluster) (irs.IID, err
 func waitingSpecifiedNodePoolPair(cluster *armcontainerservice.ManagedCluster, agentPoolName string, agentPoolsClient *armcontainerservice.AgentPoolsClient, virtualMachineScaleSetsClient *armcompute.VirtualMachineScaleSetsClient, ctx context.Context) (NodePoolPair, error) {
 	clusterResourceGroup, err := getResourceGroupById(*cluster.ID)
 	if err != nil {
-		return NodePoolPair{}, errors.New(fmt.Sprintf("failed get clusterResourceGroup err = %s", err.Error()))
+		return NodePoolPair{}, fmt.Errorf("failed get clusterResourceGroup err = %s", err.Error())
 	}
 	if cluster.Properties.NodeResourceGroup == nil {
-		return NodePoolPair{}, errors.New(fmt.Sprintf("failed get Cluster Managed ResourceGroup err = Invalid value of NodeResourceGroup for cluster"))
+		return NodePoolPair{}, fmt.Errorf("failed get Cluster Managed ResourceGroup err = Invalid value of NodeResourceGroup for cluster")
 	}
 	clusterManagedResourceGroup := ""
 	clusterManagedResourceGroup = *cluster.Properties.NodeResourceGroup
@@ -2421,9 +2399,7 @@ func waitingSpecifiedNodePoolPair(cluster *armcontainerservice.ManagedCluster, a
 				break
 			}
 
-			for _, scaleSet := range page.Value {
-				scaleSetList = append(scaleSetList, scaleSet)
-			}
+			scaleSetList = append(scaleSetList, page.Value...)
 		}
 
 		if err == nil {
@@ -2483,24 +2459,24 @@ type ServerKubeConfig struct {
 func getClusterAccessInfo(cluster *armcontainerservice.ManagedCluster, managedClustersClient *armcontainerservice.ManagedClustersClient, ctx context.Context) (accessInfo irs.AccessInfo, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = errors.New(fmt.Sprintf("faild get AccessInfo"))
+			err = fmt.Errorf("faild get AccessInfo")
 			accessInfo = irs.AccessInfo{}
 		}
 	}()
 	clusterResourceGroup, err := getResourceGroupById(*cluster.ID)
 	if err != nil {
-		return irs.AccessInfo{}, errors.New(fmt.Sprintf("faild get AccessInfo err = %s", err.Error()))
+		return irs.AccessInfo{}, fmt.Errorf("faild get AccessInfo err = %s", err.Error())
 	}
 	profile, err := managedClustersClient.GetAccessProfile(ctx, clusterResourceGroup, *cluster.Name, ClusterAdminKey, nil)
 	if err != nil {
-		return irs.AccessInfo{}, errors.New(fmt.Sprintf("faild get AccessInfo err = %s", err.Error()))
+		return irs.AccessInfo{}, fmt.Errorf("faild get AccessInfo err = %s", err.Error())
 	}
 	accessInfo.Kubeconfig = string(profile.Properties.KubeConfig)
 
 	kubeConfig := ServerKubeConfig{}
 	err = yaml.Unmarshal(profile.Properties.KubeConfig, &kubeConfig)
 	if err != nil {
-		return irs.AccessInfo{}, errors.New(fmt.Sprintf("faild get AccessInfo err = %s", err.Error()))
+		return irs.AccessInfo{}, fmt.Errorf("faild get AccessInfo err = %s", err.Error())
 	}
 	for _, clusterConfig := range kubeConfig.Clusters {
 		if clusterConfig.Name == *cluster.Name {
@@ -2522,7 +2498,7 @@ func (ac *AzureClusterHandler) ListIID() ([]*irs.IID, error) {
 	for pager.More() {
 		page, err := pager.NextPage(ac.Ctx)
 		if err != nil {
-			err = errors.New(fmt.Sprintf("Failed to List Cluster. err = %s", err))
+			err = fmt.Errorf("failed to List Cluster. err = %s", err)
 			cblogger.Error(err.Error())
 			LoggingError(hiscallInfo, err)
 			return make([]*irs.IID, 0), err
