@@ -76,6 +76,7 @@ func (cloudConn *IbmCloudConnection) CreateVPCHandler() (irs.VPCHandler, error) 
 		Ctx:            cloudConn.Ctx,
 		TaggingService: cloudConn.TaggingService,
 		SearchService:  cloudConn.SearchService,
+		ClusterService: cloudConn.ClusterService,
 	}
 	return &vpcHandler, nil
 }

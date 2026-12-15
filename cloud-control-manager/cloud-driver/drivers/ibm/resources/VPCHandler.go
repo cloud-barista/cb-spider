@@ -14,6 +14,7 @@ import (
 	"github.com/IBM/platform-services-go-sdk/globaltaggingv1"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
+	"github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/ibm/utils/kubernetesserviceapiv1"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 )
@@ -31,6 +32,8 @@ type IbmVPCHandler struct {
 	Ctx            context.Context
 	TaggingService *globaltaggingv1.GlobalTaggingV1
 	SearchService  *globalsearchv2.GlobalSearchV2
+	// ClusterService is used by DeleteVPC to find the IKS leftovers it may delete; nil skips that cleanup.
+	ClusterService *kubernetesserviceapiv1.KubernetesServiceApiV1
 }
 
 func checkValidVpcReqInfo(vpcReqInfo irs.VPCReqInfo) error {
@@ -323,6 +326,21 @@ func (vpcHandler *IbmVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		LoggingError(hiscallInfo, delErr)
 		return false, delErr
 	}
+	// IKS may leave load balancers, endpoint gateways and security groups behind after a cluster is
+	// deleted; they keep the subnets and the VPC from being deleted.
+	subnetIDs := map[string]bool{}
+	for _, subnet := range rawSubnets {
+		if subnet.ID != nil {
+			subnetIDs[*subnet.ID] = true
+		}
+	}
+	if err := vpcHandler.cleanupIKSLeftovers(*vpc.ID, subnetIDs); err != nil {
+		delErr := fmt.Errorf("failed to delete VPC: %w", err)
+		cblogger.Error(delErr.Error())
+		LoggingError(hiscallInfo, delErr)
+		return false, delErr
+	}
+
 	if rawSubnets != nil {
 		for _, subnet := range rawSubnets {
 			// Clean up public gateway before deleting subnet
