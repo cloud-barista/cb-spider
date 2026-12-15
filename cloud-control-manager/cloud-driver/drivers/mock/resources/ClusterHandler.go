@@ -72,7 +72,7 @@ func (clusterHandler *MockClusterHandler) CreateCluster(clusterReqInfo irs.Clust
 	// (2) insert ClusterInfo into global Map
 	clusterMapLock.Lock()
 	defer clusterMapLock.Unlock()
-	infoList, _ := clusterInfoMap[mockName]
+	infoList := clusterInfoMap[mockName]
 	infoList = append(infoList, &clusterReqInfo)
 	clusterInfoMap[mockName] = infoList
 
@@ -195,7 +195,7 @@ func (clusterHandler *MockClusterHandler) GetCluster(iid irs.IID) (irs.ClusterIn
 	mockName := clusterHandler.MockName
 	infoList, ok := clusterInfoMap[mockName]
 	if !ok {
-		return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist!!", iid.NameId)
+		return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist", iid.NameId)
 	}
 
 	for _, info := range infoList {
@@ -204,7 +204,7 @@ func (clusterHandler *MockClusterHandler) GetCluster(iid irs.IID) (irs.ClusterIn
 		}
 	}
 
-	return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist!!", iid.NameId)
+	return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist", iid.NameId)
 }
 
 // GenerateClusterToken generates a token for cluster authentication
@@ -230,7 +230,7 @@ func (clusterHandler *MockClusterHandler) DeleteCluster(iid irs.IID) (bool, erro
 	mockName := clusterHandler.MockName
 	infoList, ok := clusterInfoMap[mockName]
 	if !ok {
-		return false, fmt.Errorf("%s Cluster does not exist!!", iid.NameId)
+		return false, fmt.Errorf("%s Cluster does not exist", iid.NameId)
 	}
 
 	for idx, info := range infoList {
@@ -253,7 +253,7 @@ func (clusterHandler *MockClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeG
 	mockName := clusterHandler.MockName
 	infoList, ok := clusterInfoMap[mockName]
 	if !ok {
-		return irs.NodeGroupInfo{}, fmt.Errorf("%s Cluster does not exist!!", clusterIID.NameId)
+		return irs.NodeGroupInfo{}, fmt.Errorf("%s Cluster does not exist", clusterIID.NameId)
 	}
 
 	nodeGroupReqInfo.IId.SystemId = nodeGroupReqInfo.IId.NameId
@@ -266,7 +266,7 @@ func (clusterHandler *MockClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeG
 		}
 	}
 
-	return irs.NodeGroupInfo{}, fmt.Errorf("%s Cluster does not exist!!", clusterIID.NameId)
+	return irs.NodeGroupInfo{}, fmt.Errorf("%s Cluster does not exist", clusterIID.NameId)
 }
 
 func (clusterHandler *MockClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGroupIID irs.IID, on bool) (bool, error) {
@@ -279,7 +279,7 @@ func (clusterHandler *MockClusterHandler) SetNodeGroupAutoScaling(clusterIID irs
 	mockName := clusterHandler.MockName
 	infoList, ok := clusterInfoMap[mockName]
 	if !ok {
-		return false, fmt.Errorf("%s Cluster does not exist!!", clusterIID.NameId)
+		return false, fmt.Errorf("%s Cluster does not exist", clusterIID.NameId)
 	}
 
 	for _, info := range infoList {
@@ -293,7 +293,7 @@ func (clusterHandler *MockClusterHandler) SetNodeGroupAutoScaling(clusterIID irs
 		}
 	}
 
-	return false, fmt.Errorf("%s NodeGroup does not exist!!", nodeGroupIID.NameId)
+	return false, fmt.Errorf("%s NodeGroup does not exist", nodeGroupIID.NameId)
 }
 
 func (clusterHandler *MockClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID, DesiredNodeSize int, MinNodeSize int, MaxNodeSize int) (irs.NodeGroupInfo, error) {
@@ -306,7 +306,7 @@ func (clusterHandler *MockClusterHandler) ChangeNodeGroupScaling(clusterIID irs.
 	mockName := clusterHandler.MockName
 	infoList, ok := clusterInfoMap[mockName]
 	if !ok {
-		return irs.NodeGroupInfo{}, fmt.Errorf("%s Cluster does not exist!!", clusterIID.NameId)
+		return irs.NodeGroupInfo{}, fmt.Errorf("%s Cluster does not exist", clusterIID.NameId)
 	}
 
 	for _, info := range infoList {
@@ -322,7 +322,7 @@ func (clusterHandler *MockClusterHandler) ChangeNodeGroupScaling(clusterIID irs.
 		}
 	}
 
-	return irs.NodeGroupInfo{}, fmt.Errorf("%s NodeGroup does not exist!!", nodeGroupIID.NameId)
+	return irs.NodeGroupInfo{}, fmt.Errorf("%s NodeGroup does not exist", nodeGroupIID.NameId)
 }
 
 func (clusterHandler *MockClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID irs.IID) (bool, error) {
@@ -335,7 +335,7 @@ func (clusterHandler *MockClusterHandler) RemoveNodeGroup(clusterIID irs.IID, no
 	mockName := clusterHandler.MockName
 	infoList, ok := clusterInfoMap[mockName]
 	if !ok {
-		return false, fmt.Errorf("%s Cluster does not exist!!", clusterIID.NameId)
+		return false, fmt.Errorf("%s Cluster does not exist", clusterIID.NameId)
 	}
 
 	for _, info := range infoList {
@@ -349,7 +349,7 @@ func (clusterHandler *MockClusterHandler) RemoveNodeGroup(clusterIID irs.IID, no
 		}
 	}
 
-	return false, fmt.Errorf("%s NodeGroup does not exist!!", nodeGroupIID.NameId)
+	return false, fmt.Errorf("%s NodeGroup does not exist", nodeGroupIID.NameId)
 }
 
 func (clusterHandler *MockClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion string) (irs.ClusterInfo, error) {
@@ -362,7 +362,7 @@ func (clusterHandler *MockClusterHandler) UpgradeCluster(clusterIID irs.IID, new
 	mockName := clusterHandler.MockName
 	infoList, ok := clusterInfoMap[mockName]
 	if !ok {
-		return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist!!", clusterIID.NameId)
+		return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist", clusterIID.NameId)
 	}
 
 	for _, info := range infoList {
@@ -375,7 +375,7 @@ func (clusterHandler *MockClusterHandler) UpgradeCluster(clusterIID irs.IID, new
 		}
 	}
 
-	return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist!!", clusterIID.NameId)
+	return irs.ClusterInfo{}, fmt.Errorf("%s Cluster does not exist", clusterIID.NameId)
 }
 
 func (ClusterHandler *MockClusterHandler) ListIID() ([]*irs.IID, error) {

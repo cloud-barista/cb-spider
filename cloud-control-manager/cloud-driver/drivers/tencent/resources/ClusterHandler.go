@@ -67,7 +67,7 @@ func (clusterHandler *TencentClusterHandler) CreateCluster(clusterReqInfo irs.Cl
 	//
 	err := validateAtCreateCluster(clusterReqInfo)
 	if err != nil {
-		err = fmt.Errorf("Failed to Create Cluster :  %v", err)
+		err = fmt.Errorf("failed to Create Cluster :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -76,7 +76,7 @@ func (clusterHandler *TencentClusterHandler) CreateCluster(clusterReqInfo irs.Cl
 
 	err = validateClusterVersion(clusterHandler, clusterReqInfo.Version)
 	if err != nil {
-		err = fmt.Errorf("Failed to Create Cluster :  %v", err)
+		err = fmt.Errorf("failed to Create Cluster :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -86,14 +86,14 @@ func (clusterHandler *TencentClusterHandler) CreateCluster(clusterReqInfo irs.Cl
 	// Convert cluster creation request
 	request, err := getCreateClusterRequest(clusterHandler, clusterReqInfo)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Create Cluster Request :  %v", err)
+		err := fmt.Errorf("failed to Get Create Cluster Request :  %v", err)
 		cblogger.Error(err)
 		return irs.ClusterInfo{}, err
 	}
 	res, err := tencent.CreateCluster(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, request)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Create Cluster :  %v", err)
+		err := fmt.Errorf("failed to Create Cluster :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -110,7 +110,7 @@ func (clusterHandler *TencentClusterHandler) CreateCluster(clusterReqInfo irs.Cl
 
 	cluster_info, err := getClusterInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, *res.Response.ClusterId)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get ClusterInfo :  %v", err)
+		err := fmt.Errorf("failed to Get ClusterInfo :  %v", err)
 		cblogger.Error(err)
 		return irs.ClusterInfo{}, err
 	}
@@ -126,7 +126,7 @@ func (clusterHandler *TencentClusterHandler) ListCluster() ([]*irs.ClusterInfo, 
 	res, err := tencent.GetClusters(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Clusters :  %v", err)
+		err := fmt.Errorf("failed to Get Clusters :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -138,7 +138,7 @@ func (clusterHandler *TencentClusterHandler) ListCluster() ([]*irs.ClusterInfo, 
 	for _, cluster := range res.Response.Clusters {
 		clusterInfo, err := getClusterInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, *cluster.ClusterId)
 		if err != nil {
-			err := fmt.Errorf("Failed to Get ClusterInfo :  %v", err)
+			err := fmt.Errorf("failed to Get ClusterInfo :  %v", err)
 			cblogger.Error(err)
 			return nil, err
 		}
@@ -156,7 +156,7 @@ func (clusterHandler *TencentClusterHandler) GetCluster(clusterIID irs.IID) (irs
 	cluster_info, err := getClusterInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get ClusterInfo :  %v", err)
+		err := fmt.Errorf("failed to Get ClusterInfo :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -189,7 +189,7 @@ func (clusterHandler *TencentClusterHandler) DeleteCluster(clusterIID irs.IID) (
 	res, err := tencent.DeleteCluster(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Delete Cluster :  %v", err)
+		err := fmt.Errorf("failed to Delete Cluster :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -261,7 +261,7 @@ func (clusterHandler *TencentClusterHandler) AddNodeGroup(clusterIID irs.IID, no
 	//
 	err := validateAtAddNodeGroup(clusterIID, nodeGroupReqInfo)
 	if err != nil {
-		err := fmt.Errorf("Failed to Add Node Group :  %v", err)
+		err := fmt.Errorf("failed to Add Node Group :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -272,14 +272,14 @@ func (clusterHandler *TencentClusterHandler) AddNodeGroup(clusterIID irs.IID, no
 	// get cluster info. to get security_group_id
 	request, err := getNodeGroupRequest(clusterHandler, clusterIID.SystemId, nodeGroupReqInfo)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Node Group Request :  %v", err)
+		err := fmt.Errorf("failed to Get Node Group Request :  %v", err)
 		cblogger.Error(err)
 		return irs.NodeGroupInfo{}, err
 	}
 	response, err := tencent.CreateNodeGroup(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, request)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Add Node Group :  %v", err)
+		err := fmt.Errorf("failed to Add Node Group :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -289,7 +289,7 @@ func (clusterHandler *TencentClusterHandler) AddNodeGroup(clusterIID irs.IID, no
 
 	node_group_info, err := getNodeGroupInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, *response.Response.NodePoolId)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Node Group Info :  %v", err)
+		err := fmt.Errorf("failed to Get Node Group Info :  %v", err)
 		cblogger.Error(err)
 		return irs.NodeGroupInfo{}, err
 	}
@@ -305,7 +305,7 @@ func (clusterHandler *TencentClusterHandler) SetNodeGroupAutoScaling(clusterIID 
 	temp, err := tencent.SetNodeGroupAutoScaling(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, nodeGroupIID.SystemId, on)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Set Node Group AutoScaling:  %v", err)
+		err := fmt.Errorf("failed to Set Node Group AutoScaling:  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -328,7 +328,7 @@ func (clusterHandler *TencentClusterHandler) ChangeNodeGroupScaling(clusterIID i
 	//
 	err := validateAtChangeNodeGroupScaling(clusterIID, nodeGroupIID, minNodeSize, maxNodeSize)
 	if err != nil {
-		err := fmt.Errorf("Failed to Change Node Group Scaling:  %v", err)
+		err := fmt.Errorf("failed to Change Node Group Scaling:  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -337,14 +337,14 @@ func (clusterHandler *TencentClusterHandler) ChangeNodeGroupScaling(clusterIID i
 
 	nodegroup, err := tencent.GetNodeGroup(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, nodeGroupIID.SystemId)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Node Group:  %v", err)
+		err := fmt.Errorf("failed to Get Node Group:  %v", err)
 		cblogger.Error(err)
 		return irs.NodeGroupInfo{}, err
 	}
 	temp, err := tencent.ChangeNodeGroupScaling(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, *nodegroup.Response.NodePool.AutoscalingGroupId, uint64(desiredNodeSize), uint64(minNodeSize), uint64(maxNodeSize))
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Change Node Group Scaling:  %v", err)
+		err := fmt.Errorf("failed to Change Node Group Scaling:  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -355,7 +355,7 @@ func (clusterHandler *TencentClusterHandler) ChangeNodeGroupScaling(clusterIID i
 
 	node_group_info, err := getNodeGroupInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, nodeGroupIID.SystemId)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get NodeGroupInfo:  %v", err)
+		err := fmt.Errorf("failed to Get NodeGroupInfo:  %v", err)
 		cblogger.Error(err)
 		return irs.NodeGroupInfo{}, err
 	}
@@ -371,7 +371,7 @@ func (clusterHandler *TencentClusterHandler) RemoveNodeGroup(clusterIID irs.IID,
 	res, err := tencent.DeleteNodeGroup(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, nodeGroupIID.SystemId)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Delete NodeGroup:  %v", err)
+		err := fmt.Errorf("failed to Delete NodeGroup:  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -391,7 +391,7 @@ func (clusterHandler *TencentClusterHandler) UpgradeCluster(clusterIID irs.IID, 
 	res, err := tencent.UpgradeCluster(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, newVersion)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Upgrade Cluster:  %v", err)
+		err := fmt.Errorf("failed to Upgrade Cluster:  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
@@ -402,7 +402,7 @@ func (clusterHandler *TencentClusterHandler) UpgradeCluster(clusterIID irs.IID, 
 
 	clusterInfo, err := getClusterInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get ClusterInfo:  %v", err)
+		err := fmt.Errorf("failed to Get ClusterInfo:  %v", err)
 		cblogger.Error(err)
 		return irs.ClusterInfo{}, err
 	}
@@ -436,14 +436,14 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("Failed to Process getClusterInfo() : %v\n\n%v", r, string(debug.Stack()))
+			err = fmt.Errorf("failed to Process getClusterInfo() : %v\n\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
 		}
 	}()
 
 	res, err := tencent.GetCluster(access_key, access_secret, region_id, cluster_id)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Cluster:  %v", err)
+		err := fmt.Errorf("failed to Get Cluster:  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -454,7 +454,7 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 		// GetCluster() until the cluster disappears from the CSP and ends the wait
 		// on that check; a message it cannot recognize turns a successful deletion
 		// into an error and leaves a stale ClusterIIDInfo in the meta DB.
-		err := fmt.Errorf("Cluster not found: cluster_id: %s", cluster_id)
+		err := fmt.Errorf("cluster not found: cluster_id: %s", cluster_id)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -478,7 +478,7 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 	created_at := *res.Response.Clusters[0].CreatedTime // "2022-09-09T13:10:06Z",
 	datetime, err := time.Parse(time.RFC3339, created_at)
 	if err != nil {
-		err := fmt.Errorf("Failed to Parse Create Time :  %v", err)
+		err := fmt.Errorf("failed to Parse Create Time :  %v", err)
 		cblogger.Error(err)
 		panic(err)
 	}
@@ -572,7 +572,7 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 	// NodeGroups
 	res2, err := tencent.ListNodeGroup(access_key, access_secret, region_id, cluster_id)
 	if err != nil {
-		err := fmt.Errorf("Failed to List Node Group :  %v", err)
+		err := fmt.Errorf("failed to List Node Group :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -580,7 +580,7 @@ func getClusterInfo(access_key string, access_secret string, region_id string, c
 	for _, nodepool := range res2.Response.NodePoolSet {
 		node_group_info, err := getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, *nodepool.NodePoolId)
 		if err != nil {
-			err := fmt.Errorf("Failed to Get Node Group Info :  %v", err)
+			err := fmt.Errorf("failed to Get Node Group Info :  %v", err)
 			cblogger.Error(err)
 			return nil, err
 		}
@@ -703,7 +703,7 @@ func retryFailedClusterEndpoint(access_key, access_secret, region_id, cluster_id
 			cblogger.Info(cluster_id + err.Error())
 			return "Preparing...."
 		}
-		cblogger.Error(fmt.Errorf("Failed to Delete Cluster Endpoint for retry: %v", err))
+		cblogger.Error(fmt.Errorf("failed to Delete Cluster Endpoint for retry: %v", err))
 		return fmt.Sprintf("Endpoint creation failed: %s (retry error: %v)", errMsg, err)
 	}
 	return fmt.Sprintf("Preparing.... (retrying endpoint creation %d/%d after failure: %s)",
@@ -714,7 +714,7 @@ func getClusterAccessInfo(access_key string, access_secret string, region_id str
 
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("Failed to Process getClusterAccessInfo() : %v\n\n%v", r, string(debug.Stack()))
+			err = fmt.Errorf("failed to Process getClusterAccessInfo() : %v\n\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
 		}
 	}()
@@ -739,7 +739,7 @@ func getClusterAccessInfo(access_key string, access_secret string, region_id str
 		// AccessInfo is a best-effort side-channel: any other (including opaque/transient
 		// Tencent-side) failure here must not fail GetCluster()/ListCluster() as a whole —
 		// surface it as an informational message instead of propagating a hard error.
-		cblogger.Error(fmt.Errorf("Failed to Get Cluster Endpoint Status:  %v", err))
+		cblogger.Error(fmt.Errorf("failed to Get Cluster Endpoint Status:  %v", err))
 		accessInfo.Endpoint = fmt.Sprintf("Endpoint status unavailable: %v", err)
 		return accessInfo, nil
 	}
@@ -765,7 +765,7 @@ func getClusterAccessInfo(access_key string, access_secret string, region_id str
 			} else {
 				// Best-effort: don't fail GetCluster()/ListCluster() over a failed attempt
 				// to (re)request the endpoint. It will be retried on the next call.
-				cblogger.Error(fmt.Errorf("Failed to Create Cluster Endpoint:  %v", err))
+				cblogger.Error(fmt.Errorf("failed to Create Cluster Endpoint:  %v", err))
 				accessInfo.Endpoint = fmt.Sprintf("Endpoint creation error: %v", err)
 			}
 		} else {
@@ -801,7 +801,7 @@ func getClusterAccessInfo(access_key string, access_secret string, region_id str
 			accessInfo.Endpoint = "Cluster is not ready yet!"
 			return accessInfo, nil
 		}
-		cblogger.Error(fmt.Errorf("Failed to Get Cluster Endpoint:  %v", err))
+		cblogger.Error(fmt.Errorf("failed to Get Cluster Endpoint:  %v", err))
 		accessInfo.Endpoint = fmt.Sprintf("Endpoint unavailable: %v", err)
 		return accessInfo, nil
 	}
@@ -826,7 +826,7 @@ func getClusterAccessInfo(access_key string, access_secret string, region_id str
 			accessInfo.Kubeconfig = "Cluster is not ready yet!"
 			return accessInfo, nil
 		}
-		cblogger.Error(fmt.Errorf("Failed to Get Cluster Kubeconfig:  %v", err))
+		cblogger.Error(fmt.Errorf("failed to Get Cluster Kubeconfig:  %v", err))
 		accessInfo.Kubeconfig = fmt.Sprintf("Kubeconfig unavailable: %v", err)
 		return accessInfo, nil
 	}
@@ -872,21 +872,21 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("Failed to Process getNodeGroupInfo() : %v\n\n%v", r, string(debug.Stack()))
+			err = fmt.Errorf("failed to Process getNodeGroupInfo() : %v\n\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
 		}
 	}()
 
 	res, err := tencent.GetNodeGroup(access_key, access_secret, region_id, cluster_id, node_group_id)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Node Group :  %v", err)
+		err := fmt.Errorf("failed to Get Node Group :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
 
 	nodePool := res.Response.NodePool
 	if nodePool == nil {
-		err := fmt.Errorf("Failed to Get Node Group :  empty NodePool in response for node group %s", node_group_id)
+		err := fmt.Errorf("failed to Get Node Group :  empty NodePool in response for node group %s", node_group_id)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -908,10 +908,7 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 		status = irs.NodeGroupUpdating
 	}
 
-	auto_scale_enalbed := false
-	if strings.EqualFold(derefString(nodePool.AutoscalingGroupStatus), "ENABLED") {
-		auto_scale_enalbed = true
-	}
+	auto_scale_enalbed := strings.EqualFold(derefString(nodePool.AutoscalingGroupStatus), "ENABLED")
 
 	// Always initialize with basic info; details are filled in when the launch configuration
 	// and the auto scaling group are available.
@@ -937,7 +934,7 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 		launch_config, err := tencent.GetLaunchConfiguration(access_key, access_secret, region_id, launchConfigId)
 		if err != nil {
 			if !isNodeGroupSubResourceUnavailableError(err) {
-				err := fmt.Errorf("Failed to Get Launch Configuration :  %v", err)
+				err := fmt.Errorf("failed to Get Launch Configuration :  %v", err)
 				cblogger.Error(err)
 				return nil, err
 			}
@@ -968,7 +965,7 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 		auto_scaling_group, err := tencent.GetAutoScalingGroup(access_key, access_secret, region_id, asgId)
 		if err != nil {
 			if !isNodeGroupSubResourceUnavailableError(err) {
-				err := fmt.Errorf("Failed to Get Auto Scaling Group :  %v", err)
+				err := fmt.Errorf("failed to Get Auto Scaling Group :  %v", err)
 				cblogger.Error(err)
 				return nil, err
 			}
@@ -991,7 +988,7 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 
 	nodes, err := tencent.DescribeClusterInstances(access_key, access_secret, region_id, cluster_id)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Nodes :  %v", err)
+		err := fmt.Errorf("failed to Get Nodes :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -1046,7 +1043,7 @@ func getCreateClusterRequest(clusterHandler *TencentClusterHandler, clusterInfo 
 
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("Failed to Process getCreateClusterRequest() : %v\n\n%v", r, string(debug.Stack()))
+			err = fmt.Errorf("failed to Process getCreateClusterRequest() : %v\n\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
 		}
 	}()
@@ -1061,7 +1058,7 @@ func getCreateClusterRequest(clusterHandler *TencentClusterHandler, clusterInfo 
 	// pool candidate regardless of what's already in use.
 	existingClusters, err := tencent.GetClusters(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region)
 	if err != nil {
-		err := fmt.Errorf("Failed to List Cluster :  %v", err)
+		err := fmt.Errorf("failed to List Cluster :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -1089,7 +1086,7 @@ func getCreateClusterRequest(clusterHandler *TencentClusterHandler, clusterInfo 
 	}
 	clusterCIDR, err := pickUnusedCIDR(usedClusterCIDRs, clusterCIDRCandidates)
 	if err != nil {
-		err := fmt.Errorf("Failed to Find an Unused ClusterCIDR :  %v", err)
+		err := fmt.Errorf("failed to Find an Unused ClusterCIDR :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -1104,7 +1101,7 @@ func getCreateClusterRequest(clusterHandler *TencentClusterHandler, clusterInfo 
 	}
 	serviceCIDR, err := pickUnusedCIDR(usedServiceCIDRs, serviceCIDRCandidates)
 	if err != nil {
-		err := fmt.Errorf("Failed to Find an Unused ServiceCIDR :  %v", err)
+		err := fmt.Errorf("failed to Find an Unused ServiceCIDR :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -1181,14 +1178,14 @@ func getNodeGroupRequest(clusterHandler *TencentClusterHandler, cluster_id strin
 
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("Failed to Process getNodeGroupRequest() : %v\n\n%v", r, string(debug.Stack()))
+			err = fmt.Errorf("failed to Process getNodeGroupRequest() : %v\n\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
 		}
 	}()
 
 	cluster, res := clusterHandler.GetCluster(irs.IID{SystemId: cluster_id})
 	if res != nil {
-		err := fmt.Errorf("Failed to Get Cluster :  %v", err)
+		err := fmt.Errorf("failed to Get Cluster :  %v", err)
 		cblogger.Error(err)
 		return nil, res
 	}
@@ -1268,20 +1265,20 @@ func resolveNodePoolOs(imageSystemId string) string {
 
 func validateAtCreateCluster(clusterInfo irs.ClusterInfo) error {
 	if clusterInfo.IId.NameId == "" {
-		return fmt.Errorf("Cluster name is required")
+		return fmt.Errorf("cluster name is required")
 	}
 	if clusterInfo.Network.VpcIID.SystemId == "" && clusterInfo.Network.VpcIID.NameId == "" {
-		return fmt.Errorf("Cannot identify VPC(IID=%s)", clusterInfo.Network.VpcIID)
+		return fmt.Errorf("cannot identify VPC(IID=%s)", clusterInfo.Network.VpcIID)
 	}
 	if len(clusterInfo.Network.SubnetIIDs) < 1 {
-		return fmt.Errorf("At least one Subnet must be specified")
+		return fmt.Errorf("at least one Subnet must be specified")
 	}
 	if len(clusterInfo.Network.SecurityGroupIIDs) < 1 {
-		return fmt.Errorf("At least one Security Group must be specified")
+		return fmt.Errorf("at least one Security Group must be specified")
 	}
 	// CAUTION: Currently CB-Spider's Tencent PMKS Drivers does not support to create a cluster with nodegroups
 	if len(clusterInfo.NodeGroupList) > 0 {
-		return fmt.Errorf("Node Group cannot be specified")
+		return fmt.Errorf("node Group cannot be specified")
 	}
 
 	return nil
@@ -1292,15 +1289,15 @@ func validateAtCreateCluster(clusterInfo irs.ClusterInfo) error {
 // in the error message when the requested version is invalid.
 func validateClusterVersion(clusterHandler *TencentClusterHandler, version string) error {
 	if version == "" {
-		return fmt.Errorf("Cluster Version is required")
+		return fmt.Errorf("cluster Version is required")
 	}
 
 	res, err := tencent.GetClusterVersions(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region)
 	if err != nil {
-		return fmt.Errorf("Failed to Get Supported Cluster Versions :  %v", err)
+		return fmt.Errorf("failed to Get Supported Cluster Versions :  %v", err)
 	}
 	if res == nil || res.Response == nil {
-		return fmt.Errorf("Failed to Get Supported Cluster Versions : empty response")
+		return fmt.Errorf("failed to Get Supported Cluster Versions : empty response")
 	}
 
 	requested := strings.TrimPrefix(version, "v")
@@ -1316,15 +1313,15 @@ func validateClusterVersion(clusterHandler *TencentClusterHandler, version strin
 		}
 	}
 
-	return fmt.Errorf("Unsupported Cluster Version %q. Supported versions in region %q: %s", version, clusterHandler.RegionInfo.Region, strings.Join(supportedVersions, ", "))
+	return fmt.Errorf("unsupported Cluster Version %q. Supported versions in region %q: %s", version, clusterHandler.RegionInfo.Region, strings.Join(supportedVersions, ", "))
 }
 
 func validateAtAddNodeGroup(clusterIID irs.IID, nodeGroupInfo irs.NodeGroupInfo) error {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return fmt.Errorf("Invalid Cluster IID")
+		return fmt.Errorf("invalid Cluster IID")
 	}
 	if nodeGroupInfo.IId.NameId == "" {
-		return fmt.Errorf("Node Group name is required")
+		return fmt.Errorf("node Group name is required")
 	}
 	if nodeGroupInfo.MaxNodeSize < 1 {
 		return fmt.Errorf("MaxNodeSize cannot be smaller than 1")
@@ -1349,10 +1346,10 @@ func validateAtAddNodeGroup(clusterIID irs.IID, nodeGroupInfo irs.NodeGroupInfo)
 
 func validateAtChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID, minNodeSize int, maxNodeSize int) error {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return fmt.Errorf("Invalid Cluster IID")
+		return fmt.Errorf("invalid Cluster IID")
 	}
 	if nodeGroupIID.SystemId == "" && nodeGroupIID.NameId == "" {
-		return fmt.Errorf("Invalid Node Group IID")
+		return fmt.Errorf("invalid Node Group IID")
 	}
 	if minNodeSize < 0 {
 		return fmt.Errorf("MinNodeSize cannot be negative")
@@ -1376,7 +1373,7 @@ func (clusterHandler *TencentClusterHandler) ListIID() ([]*irs.IID, error) {
 	res, err := tencent.GetClusters(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Clusters :  %v", err)
+		err := fmt.Errorf("failed to Get Clusters :  %v", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))

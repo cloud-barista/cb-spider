@@ -43,7 +43,7 @@ func (clusterHandler *MockClusterHandler) EnableStorageDriver(clusterIID irs.IID
 	cblogger.Info("Mock Driver: called EnableStorageDriver()!")
 
 	if kind != irs.StorageDriverBlock {
-		return irs.StorageDriverInfo{}, fmt.Errorf("Mock Driver: storage driver kind(%s) is not supported; only Block is supported", kind)
+		return irs.StorageDriverInfo{}, fmt.Errorf("mock Driver: storage driver kind(%s) is not supported; only Block is supported", kind)
 	}
 	if _, err := clusterHandler.GetCluster(clusterIID); err != nil {
 		return irs.StorageDriverInfo{}, err
@@ -56,10 +56,10 @@ func (clusterHandler *MockClusterHandler) DisableStorageDriver(clusterIID irs.II
 	cblogger.Info("Mock Driver: called DisableStorageDriver()!")
 
 	if kind != irs.StorageDriverBlock {
-		return false, fmt.Errorf("Mock Driver: storage driver kind(%s) is not supported; only Block is supported", kind)
+		return false, fmt.Errorf("mock Driver: storage driver kind(%s) is not supported; only Block is supported", kind)
 	}
 	if _, err := clusterHandler.GetCluster(clusterIID); err != nil {
 		return false, err
 	}
-	return false, fmt.Errorf("Mock Driver: the Block storage driver is BuiltIn and cannot be disabled")
+	return false, fmt.Errorf("mock Driver: the Block storage driver is BuiltIn and cannot be disabled")
 }

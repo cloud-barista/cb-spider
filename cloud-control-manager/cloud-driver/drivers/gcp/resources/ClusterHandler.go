@@ -15,7 +15,6 @@ import (
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
-	o2 "golang.org/x/oauth2"
 	goo "golang.org/x/oauth2/google"
 	compute "google.golang.org/api/compute/v1"
 	container "google.golang.org/api/container/v1"
@@ -159,7 +158,7 @@ func validateNodeGroup(ngl []irs.NodeGroupInfo) error {
 			return ErrNodeGroupVMSpecEmpty
 		}
 
-		if !(nodeGroup.RootDiskSize == "" || strings.ToLower(nodeGroup.RootDiskSize) == "default") {
+		if nodeGroup.RootDiskSize != "" && strings.ToLower(nodeGroup.RootDiskSize) != "default" {
 			_, err := strconv.Atoi(nodeGroup.RootDiskSize)
 			if err != nil {
 				return ErrInvalidNodeGroupDiskSize
@@ -170,18 +169,18 @@ func validateNodeGroup(ngl []irs.NodeGroupInfo) error {
 			return ErrNodeGroupKeypairEmpty
 		}
 
-		if nodeGroup.OnAutoScaling == true {
+		if nodeGroup.OnAutoScaling {
 			intMaxNodeSize := int64(nodeGroup.MaxNodeSize)
 			intMinNodeSize := int64(nodeGroup.MinNodeSize)
 			intDesiredNodeSize := int64(nodeGroup.DesiredNodeSize)
 
-			if !(intMinNodeSize >= 1) {
+			if intMinNodeSize < 1 {
 				return ErrInvalidMinNodeSize
 			}
-			if !(intMinNodeSize <= intMaxNodeSize) {
+			if intMinNodeSize > intMaxNodeSize {
 				return ErrInvalidMaxNodeSize
 			}
-			if !(intDesiredNodeSize >= intMinNodeSize && intDesiredNodeSize <= intMaxNodeSize) {
+			if intDesiredNodeSize < intMinNodeSize || intDesiredNodeSize > intMaxNodeSize {
 				return ErrInvalidDesiredNodeSize
 			}
 		}
@@ -332,7 +331,7 @@ func (ClusterHandler *GCPClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 
 	clusterInfo, err := ClusterHandler.GetCluster(irs.IID{NameId: clusterReqInfo.IId.NameId, SystemId: clusterReqInfo.IId.NameId})
 	if err != nil {
-		err := fmt.Errorf("Failed to Get Cluster Info :  %v", err)
+		err := fmt.Errorf("failed to Get Cluster Info :  %v", err)
 		cblogger.Error(err)
 		return irs.ClusterInfo{}, err
 	}
@@ -362,7 +361,7 @@ func (ClusterHandler *GCPClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 	resp, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.List(parent).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get ClusterInfo :  %v", err)
+		err := fmt.Errorf("failed to Get ClusterInfo :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -396,7 +395,7 @@ func (ClusterHandler *GCPClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 	resp, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.Get(parent).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to Get ClusterInfo :  %v", err)
+		err := fmt.Errorf("failed to Get ClusterInfo :  %v", err)
 		cblogger.Error(err)
 		return irs.ClusterInfo{}, err
 	}
@@ -424,7 +423,7 @@ func (ClusterHandler *GCPClusterHandler) DeleteCluster(clusterIID irs.IID) (bool
 	op, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.Delete(parent).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to DeleteCluster :  %v", err)
+		err := fmt.Errorf("failed to DeleteCluster :  %v", err)
 		cblogger.Error(err)
 		return false, err
 	}
@@ -460,7 +459,7 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 		return nodeGroupInfo, err
 	}
 	var sgTags []string
-	if clusterInfo.Network.SecurityGroupIIDs != nil && len(clusterInfo.Network.SecurityGroupIIDs) > 0 {
+	if len(clusterInfo.Network.SecurityGroupIIDs) > 0 {
 		for _, securityGroupIID := range clusterInfo.Network.SecurityGroupIIDs {
 			sgTags = append(sgTags, securityGroupIID.NameId)
 		}
@@ -538,7 +537,7 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 	op, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.NodePools.Create(parent, rb).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to AddNodeGroup :  %v", err)
+		err := fmt.Errorf("failed to AddNodeGroup :  %v", err)
 		cblogger.Error(err)
 		return nodeGroupInfo, err
 	}
@@ -597,9 +596,9 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 
 // Changes only the true/false of autoScaling.
 func (ClusterHandler *GCPClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGroupIID irs.IID, on bool) (bool, error) {
-	if on == true {
+	if on {
 		// https://github.com/cloud-barista/cb-spider/issues/1329
-		return false, fmt.Errorf("Enabling autoscaling through the SetNodeGroupAutoScaling API is not supported in GCP. " +
+		return false, fmt.Errorf("enabling autoscaling through the SetNodeGroupAutoScaling API is not supported in GCP. " +
 			"Please use the ChangeNodeGroupScaling API instead")
 	}
 
@@ -619,7 +618,7 @@ func (ClusterHandler *GCPClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.
 	op, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.NodePools.SetAutoscaling(parent, rb).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to SetNodeGroupAutoScaling :  %v", err)
+		err := fmt.Errorf("failed to SetNodeGroupAutoScaling :  %v", err)
 		cblogger.Error(err)
 		return false, err
 	}
@@ -665,7 +664,7 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 	// When min or max changes
 	if intMaxNodeSize > 0 || intMinNodeSize > 0 {
 		// If the existing autoscaling was false, both values are required.
-		if orgAutoScaling == nil || orgAutoScaling.Enabled == false {
+		if orgAutoScaling == nil || !orgAutoScaling.Enabled {
 			cblogger.Info("autoScaling : ", orgAutoScaling)
 			orgAutoScaling = &container.NodePoolAutoscaling{}
 			orgAutoScaling.Enabled = true
@@ -690,7 +689,7 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 			}
 
 			if newCount == 0 {
-				return irs.NodeGroupInfo{}, errors.New("Mininum, Maximum, Desired Nodesize are all the same as before")
+				return irs.NodeGroupInfo{}, errors.New("mininum, Maximum, Desired Nodesize are all the same as before")
 			}
 		}
 
@@ -702,7 +701,7 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 		op, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.NodePools.SetAutoscaling(parent, rb).Do()
 		hiscallInfo.ElapsedTime = call.Elapsed(start)
 		if err != nil {
-			err := fmt.Errorf("Failed to SetNodeGroupAutoScaling :  %v", err)
+			err := fmt.Errorf("failed to SetNodeGroupAutoScaling :  %v", err)
 			cblogger.Error(err)
 			return irs.NodeGroupInfo{}, err
 		}
@@ -737,7 +736,7 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 		op2, err2 := ClusterHandler.ContainerClient.Projects.Locations.Clusters.NodePools.SetSize(parent, rb2).Do()
 		hiscallInfo.ElapsedTime = call.Elapsed(start)
 		if err2 != nil {
-			err2 := fmt.Errorf("Failed to SetNodeGroupAutoScaling :  %v", err2)
+			err2 := fmt.Errorf("failed to SetNodeGroupAutoScaling :  %v", err2)
 			cblogger.Error(err2)
 			return irs.NodeGroupInfo{}, err
 		}
@@ -775,7 +774,7 @@ func (ClusterHandler *GCPClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nod
 	op, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.NodePools.Delete(parent).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to RemoveNodeGroup :  %v", err)
+		err := fmt.Errorf("failed to RemoveNodeGroup :  %v", err)
 		cblogger.Error(err)
 		return false, err
 	}
@@ -808,7 +807,7 @@ func (ClusterHandler *GCPClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 	// Get the current cluster version
 	currentCluster, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.Get(parent).Do()
 	if err != nil {
-		return clusterInfo, fmt.Errorf("Failed to get current cluster version: %v", err)
+		return clusterInfo, fmt.Errorf("failed to get current cluster version: %v", err)
 	}
 
 	// Version the node pools are upgraded to: the control plane's actual version, since
@@ -829,7 +828,7 @@ func (ClusterHandler *GCPClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 		op, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.UpdateMaster(parent, rb).Do()
 		hiscallInfo.ElapsedTime = call.Elapsed(start)
 		if err != nil {
-			err := fmt.Errorf("Failed to UpgradeCluster: %v", err)
+			err := fmt.Errorf("failed to UpgradeCluster: %v", err)
 			cblogger.Error(err)
 			return clusterInfo, err
 		}
@@ -845,12 +844,12 @@ func (ClusterHandler *GCPClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 		// Check the cluster state after the control plane upgrade
 		updatedCluster, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.Get(parent).Do()
 		if err != nil {
-			return clusterInfo, fmt.Errorf("Failed to get cluster after master upgrade: %v", err)
+			return clusterInfo, fmt.Errorf("failed to get cluster after master upgrade: %v", err)
 		}
 
 		// Check that the control plane version was actually upgraded
 		if !gkeVersionMatches(updatedCluster.CurrentMasterVersion, newVersion) {
-			return clusterInfo, fmt.Errorf("Control plane upgrade not complete. Current version: %s, Expected: %s",
+			return clusterInfo, fmt.Errorf("control plane upgrade not complete. Current version: %s, Expected: %s",
 				updatedCluster.CurrentMasterVersion, newVersion)
 		}
 		masterVersion = updatedCluster.CurrentMasterVersion
@@ -874,7 +873,7 @@ func (ClusterHandler *GCPClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 		}
 
 		if i == maxRetries-1 {
-			return clusterInfo, fmt.Errorf("Cluster has active operations after %d retries", maxRetries)
+			return clusterInfo, fmt.Errorf("cluster has active operations after %d retries", maxRetries)
 		}
 
 		cblogger.Info(fmt.Sprintf("Cluster has active operations, waiting %d seconds before retry (%d/%d)",
@@ -890,7 +889,7 @@ func (ClusterHandler *GCPClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 
 	nodePools, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.NodePools.List(parent).Do()
 	if err != nil {
-		err := fmt.Errorf("Failed to list Node Pools: %v", err)
+		err := fmt.Errorf("failed to list Node Pools: %v", err)
 		cblogger.Error(err)
 		return clusterInfo, err // return clusterInfo when listing the node pools fails
 	}
@@ -909,7 +908,7 @@ func (ClusterHandler *GCPClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 
 		nodeOp, err := ClusterHandler.ContainerClient.Projects.Locations.Clusters.NodePools.Update(nodePoolParent, nodePoolRequest).Do()
 		if err != nil {
-			err := fmt.Errorf("Failed to Upgrade Node Pool: %v", err)
+			err := fmt.Errorf("failed to Upgrade Node Pool: %v", err)
 			cblogger.Error(err)
 			return clusterInfo, err // return clusterInfo when a node pool upgrade fails
 		}
@@ -966,7 +965,7 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("Failed to Process mappingClusterInfo() : %v\n\n%v", r, string(debug.Stack()))
+			err = fmt.Errorf("failed to Process mappingClusterInfo() : %v\n\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
 		}
 	}()
@@ -1008,7 +1007,7 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 
 	// 4. NodeGroupList []NodeGroupInfo
 	var nodeGroupList []irs.NodeGroupInfo
-	if cluster.NodePools != nil && len(cluster.NodePools) > 0 {
+	if len(cluster.NodePools) > 0 {
 		for _, nodePool := range cluster.NodePools {
 			//nodeGroupInfo.Nodes : requires a separate API call
 			nodeGroupInfo, err := mappingNodeGroupInfo(nodePool)
@@ -1033,7 +1032,7 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 	// 6. Addons        AddonsInfo
 	addOns := []irs.KeyValue{}
 	addOnsInfo := irs.AddonsInfo{}
-	if addOns != nil && len(addOns) > 0 {
+	if len(addOns) > 0 {
 		addOnsInfo.KeyValueList = addOns
 	}
 
@@ -1044,7 +1043,7 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 	// 8. CreatedTime  time.Time
 	createDatetime, err := time.Parse(time.RFC3339, cluster.CreateTime)
 	if err != nil {
-		err := fmt.Errorf("Failed to Parse Created Time :  %v", err)
+		err := fmt.Errorf("failed to Parse Created Time :  %v", err)
 		cblogger.Error(err)
 		return clusterInfo, err
 	}
@@ -1071,7 +1070,7 @@ func mappingNodeGroupInfo(nodePool *container.NodePool) (NodeGroupInfo irs.NodeG
 	nodeGroupInfo := irs.NodeGroupInfo{}
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("Failed to Process mappingNodeGroupInfo() : %v\n\n%v", r, string(debug.Stack()))
+			err = fmt.Errorf("failed to Process mappingNodeGroupInfo() : %v\n\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
 		}
 	}()
@@ -1173,7 +1172,7 @@ func getNodePools(containerClient *container.Service, projectID string, region i
 	nodePool, err := containerClient.Projects.Locations.Clusters.NodePools.Get(parent).Do()
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("Failed to getNodePools :  %v", err)
+		err := fmt.Errorf("failed to getNodePools :  %v", err)
 		cblogger.Error(err)
 		return nil, err
 	}
@@ -1338,16 +1337,16 @@ users:
 
 func validateAtCreateCluster(clusterInfo irs.ClusterInfo) error {
 	if clusterInfo.IId.NameId == "" {
-		return fmt.Errorf("Cluster name is required")
+		return fmt.Errorf("cluster name is required")
 	}
 	if clusterInfo.Network.VpcIID.SystemId == "" && clusterInfo.Network.VpcIID.NameId == "" {
-		return fmt.Errorf("Cannot identify VPC(IID=%s)", clusterInfo.Network.VpcIID)
+		return fmt.Errorf("cannot identify VPC(IID=%s)", clusterInfo.Network.VpcIID)
 	}
 	if len(clusterInfo.Network.SubnetIIDs) < 1 {
-		return fmt.Errorf("At least one Subnet must be specified")
+		return fmt.Errorf("at least one Subnet must be specified")
 	}
 	if len(clusterInfo.Network.SecurityGroupIIDs) < 1 {
-		return fmt.Errorf("At least one Security Group must be specified")
+		return fmt.Errorf("at least one Security Group must be specified")
 	}
 	if err := validateNodeGroup(clusterInfo.NodeGroupList); err != nil {
 		return err
@@ -1358,10 +1357,10 @@ func validateAtCreateCluster(clusterInfo irs.ClusterInfo) error {
 
 func validateAtAddNodeGroup(clusterIID irs.IID, nodeGroupInfo irs.NodeGroupInfo) error {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return fmt.Errorf("Invalid Cluster IID")
+		return fmt.Errorf("invalid Cluster IID")
 	}
 	if nodeGroupInfo.IId.NameId == "" {
-		return fmt.Errorf("Node Group's name is required")
+		return fmt.Errorf("node Group's name is required")
 	}
 	if nodeGroupInfo.VMSpecName == "" {
 		return fmt.Errorf("VM Spec Name is required")
@@ -1374,18 +1373,18 @@ func validateAtAddNodeGroup(clusterIID irs.IID, nodeGroupInfo irs.NodeGroupInfo)
 
 func validateAtChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID, desiredNodeSize, minNodeSize, maxNodeSize int) error {
 	if clusterIID.SystemId == "" && clusterIID.NameId == "" {
-		return fmt.Errorf("Invalid Cluster IID")
+		return fmt.Errorf("invalid Cluster IID")
 	}
 	if nodeGroupIID.SystemId == "" && nodeGroupIID.NameId == "" {
-		return fmt.Errorf("Invalid Node Group IID")
+		return fmt.Errorf("invalid Node Group IID")
 	}
-	if !(minNodeSize >= 1) {
+	if minNodeSize < 1 {
 		return ErrInvalidMinNodeSize
 	}
-	if !(minNodeSize <= maxNodeSize) {
+	if minNodeSize > maxNodeSize {
 		return ErrInvalidMaxNodeSize
 	}
-	if !(desiredNodeSize >= minNodeSize && desiredNodeSize <= maxNodeSize) {
+	if desiredNodeSize < minNodeSize || desiredNodeSize > maxNodeSize {
 		return ErrInvalidDesiredNodeSize
 	}
 	return nil
@@ -1472,7 +1471,7 @@ func (ClusterHandler *GCPClusterHandler) GenerateClusterToken(clusterIID irs.IID
 	}
 
 	// Get token using the JWT config
-	tokenSource := conf.TokenSource(o2.NoContext)
+	tokenSource := conf.TokenSource(context.TODO())
 	token, err := tokenSource.Token()
 	if err != nil {
 		cblogger.Errorf("Failed to get access token: %v", err)
@@ -1521,7 +1520,7 @@ func (ClusterHandler *GCPClusterHandler) getServiceAccountUserID() (string, erro
 		return "", fmt.Errorf("failed to create JWT config: %w", err)
 	}
 
-	tokenSource := conf.TokenSource(o2.NoContext)
+	tokenSource := conf.TokenSource(context.TODO())
 	token, err := tokenSource.Token()
 	if err != nil {
 		return "", fmt.Errorf("failed to get access token: %w", err)

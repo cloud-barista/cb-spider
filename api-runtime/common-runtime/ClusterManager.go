@@ -9,7 +9,7 @@
 package commonruntime
 
 import (
-	_ "errors"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -118,7 +118,7 @@ func GetClusterOwnerVPC(connectionName string, cspID string) (owerVPC cres.IID, 
 		}
 	}
 
-	var isExist bool = false
+	var isExist = false
 	var nameId string
 	for _, OneIIdInfo := range iidInfoList {
 		if getMSShortID(getDriverSystemId(cres.IID{NameId: OneIIdInfo.NameId, SystemId: OneIIdInfo.SystemId})) == cspID {
@@ -173,7 +173,7 @@ func GetClusterOwnerVPC(connectionName string, cspID string) (owerVPC cres.IID, 
 	//--------
 	// Do not user NameId, because Azure driver use it like SystemId
 	vpcCSPID := getMSShortID(getInfo.Network.VpcIID.SystemId)
-	if vpcIIDInfoList == nil || len(vpcIIDInfoList) <= 0 {
+	if len(vpcIIDInfoList) <= 0 {
 		return cres.IID{NameId: "", SystemId: vpcCSPID}, nil
 	}
 
@@ -567,7 +567,7 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 			return nil, err
 		}
 	}
-	var isExist bool = false
+	var isExist = false
 	for _, OneIIdInfo := range iidInfoList {
 		if OneIIdInfo.NameId == reqInfo.IId.NameId {
 			isExist = true
@@ -677,7 +677,7 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 		_, err2 := handler.DeleteCluster(info.IId)
 		if err2 != nil {
 			cblog.Error(err2)
-			return nil, fmt.Errorf(err.Error() + ", " + err2.Error())
+			return nil, errors.New(err.Error() + ", " + err2.Error())
 		}
 		cblog.Error(err)
 		return nil, err
@@ -703,14 +703,14 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 			_, err2 := handler.DeleteCluster(info.IId)
 			if err2 != nil {
 				cblog.Error(err2)
-				return nil, fmt.Errorf(err.Error() + ", " + err2.Error())
+				return nil, errors.New(err.Error() + ", " + err2.Error())
 			}
 			// (2) for Cluster IID
 			cblog.Info("<<ROLLBACK:TRY:CLUSTER-IID>> " + info.IId.NameId)
 			_, err3 := infostore.DeleteByConditions(&ClusterIIDInfo{}, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, iidInfo.NameId)
 			if err3 != nil {
 				cblog.Error(err3)
-				return nil, fmt.Errorf(err.Error() + ", " + err3.Error())
+				return nil, errors.New(err.Error() + ", " + err3.Error())
 			}
 			// (3) for NodeGroup IID List
 			// delete all nodegroups of target Cluster
@@ -1027,7 +1027,7 @@ func ListCluster(connectionName string, rsType string, kubeconfigType string) ([
 	}
 
 	var infoList []*cres.ClusterInfo
-	if iidInfoList == nil || len(iidInfoList) <= 0 {
+	if len(iidInfoList) <= 0 {
 		infoList = []*cres.ClusterInfo{}
 		return infoList, nil
 	}
@@ -1164,7 +1164,7 @@ func GetCluster(connectionName string, rsType string, clusterName string, kubeco
 			break
 		}
 	}
-	if bool_ret == false {
+	if !bool_ret {
 		err := fmt.Errorf("%s '%s' does not exist in connection '%s'", RSTypeString(rsType), clusterName, connectionName)
 		cblog.Error(err)
 		return nil, err
@@ -1273,7 +1273,7 @@ func GenerateClusterToken(connectionName string, clusterName string) (cres.Clust
 			break
 		}
 	}
-	if bool_ret == false {
+	if !bool_ret {
 		err := fmt.Errorf("%s '%s' does not exist in connection '%s'", RSTypeString(CLUSTER), clusterName, connectionName)
 		cblog.Error(err)
 		return cres.ClusterToken{}, err
@@ -1478,7 +1478,7 @@ func AddNodeGroup(connectionName string, rsType string, clusterName string, reqI
 		_, err3 := handler.RemoveNodeGroup(getDriverIID(cres.IID{NameId: iidInfo.NameId, SystemId: iidInfo.SystemId}), ngInfo.IId)
 		if err3 != nil {
 			cblog.Error(err3)
-			return nil, fmt.Errorf(err2.Error() + ", " + err3.Error())
+			return nil, errors.New(err2.Error() + ", " + err3.Error())
 		}
 		return nil, err2
 	}
@@ -1521,7 +1521,7 @@ func translateRootDiskInfo(providerName string, reqInfo *cres.NodeGroupInfo) err
 		// TYPE2, ...
 		if strings.Contains(strings.ToUpper(reqInfo.RootDiskType), "TYPE") {
 			strType := strings.ToUpper(reqInfo.RootDiskType)
-			typeNum, _ := strconv.Atoi(strings.Replace(strType, "TYPE", "", -1)) // "TYPE2" => "2" => 2
+			typeNum, _ := strconv.Atoi(strings.ReplaceAll(strType, "TYPE", "")) // "TYPE2" => "2" => 2
 			typeMax := len(cloudOSMetaInfo.RootDiskType)
 			if typeNum > typeMax {
 				typeNum = typeMax
@@ -1539,7 +1539,7 @@ func translateRootDiskInfo(providerName string, reqInfo *cres.NodeGroupInfo) err
 		if err != nil {
 			errMSG := reqInfo.RootDiskSize + " is not a valid Root Disk Size: " + err.Error() + "!"
 			cblog.Error(errMSG)
-			return fmt.Errorf(errMSG)
+			return errors.New(errMSG)
 		}
 	}
 	return nil
@@ -2064,7 +2064,7 @@ func RemoveCSPNodeGroup(connectionName string, clusterName string, systemID stri
 
 	// delete Resource(SystemId)
 	result := false
-	result, err = handler.(cres.ClusterHandler).RemoveNodeGroup(clusterDriverIID, iid)
+	result, err = handler.RemoveNodeGroup(clusterDriverIID, iid)
 	if err != nil {
 		cblog.Error(err)
 		return false, err
@@ -2244,7 +2244,7 @@ func DeleteCluster(connectionName string, rsType string, nameID string, force st
 	}
 
 	if force != "true" {
-		if result == false {
+		if !result {
 			return result, nil
 		}
 	}

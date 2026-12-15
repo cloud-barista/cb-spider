@@ -137,13 +137,13 @@ func (nch *NhnCloudClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo)
 	//
 	supportedK8sVersions, err := nch.getSupportedK8sVersions()
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
 	err = validateAtCreateCluster(clusterReqInfo, supportedK8sVersions)
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
@@ -152,14 +152,14 @@ func (nch *NhnCloudClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo)
 	//
 	clusterId, err = nch.createCluster(&clusterReqInfo)
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 	cblogger.Debug("To Create a Cluster is In Progress.")
 
 	err = nch.waitUntilClusterSecGroupIsCreated(clusterId)
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
@@ -168,7 +168,7 @@ func (nch *NhnCloudClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo)
 	//
 	clusterInfo, err := nch.getClusterInfo(clusterId)
 	if err != nil {
-		createErr = fmt.Errorf("Failed to Create Cluster: %v", err)
+		createErr = fmt.Errorf("failed to Create Cluster: %v", err)
 		return emptyClusterInfo, createErr
 	}
 
@@ -206,7 +206,7 @@ func (nch *NhnCloudClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	//
 	clusterList, err := nhnGetClusterList(nch.ClusterClient)
 	if err != nil {
-		listErr = fmt.Errorf("Failed to List Cluster: %v", err)
+		listErr = fmt.Errorf("failed to List Cluster: %v", err)
 		return nil, listErr
 	}
 
@@ -220,7 +220,7 @@ func (nch *NhnCloudClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 		}
 		clusterInfo, err := nch.getClusterInfo(cluster.UUID)
 		if err != nil {
-			listErr = fmt.Errorf("Failed to List Cluster: %v", err)
+			listErr = fmt.Errorf("failed to List Cluster: %v", err)
 			return nil, listErr
 		}
 
@@ -260,7 +260,7 @@ func (nch *NhnCloudClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterIn
 	//
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
-		getErr = fmt.Errorf("Failed to Get Cluster: %v", err)
+		getErr = fmt.Errorf("failed to Get Cluster: %v", err)
 		return emptyClusterInfo, getErr
 	}
 	// A deleted cluster can still be returned with the status DELETE_COMPLETE.
@@ -272,7 +272,7 @@ func (nch *NhnCloudClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterIn
 
 	clusterInfo, err := nch.getClusterInfo(cluster.UUID)
 	if err != nil {
-		getErr = fmt.Errorf("Failed to Get Cluster: %v", err)
+		getErr = fmt.Errorf("failed to Get Cluster: %v", err)
 		return emptyClusterInfo, getErr
 	}
 
@@ -316,13 +316,13 @@ func (nch *NhnCloudClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, erro
 	//
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
-		delErr = fmt.Errorf("Failed to Get Cluster: %v", err)
+		delErr = fmt.Errorf("failed to Get Cluster: %v", err)
 		return false, delErr
 	}
 
 	err = nch.deleteCluster(cluster.UUID)
 	if err != nil {
-		delErr = fmt.Errorf("Failed to Delete Cluster: %v", err)
+		delErr = fmt.Errorf("failed to Delete Cluster: %v", err)
 		return false, delErr
 	}
 
@@ -367,13 +367,13 @@ func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion
 	//
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
-		upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 		return emptyClusterInfo, upgradeErr
 	}
 
 	clusterVersion, err := getClusterVersion(cluster)
 	if err != nil {
-		upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 		return emptyClusterInfo, upgradeErr
 	}
 
@@ -381,7 +381,7 @@ func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion
 		// At first, upgrades a node group for master: it takes 8~10 minutes
 		err := nhnUpgradeCluster(nch.ClusterClient, cluster.UUID, masterNodeGroup, newVersion)
 		if err != nil {
-			upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+			upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 			return emptyClusterInfo, upgradeErr
 		}
 		cblogger.Debug("To Upgrade a Cluster is In Progress")
@@ -389,7 +389,7 @@ func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion
 		// When upgrading a cluster(masterNodeGroup), the status of cluster is UpdateInProgress
 		err = nch.waitUntilClusterIsStatus(cluster.UUID, clusterStatusUpdateComplete)
 		if err != nil {
-			upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+			upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 			return emptyClusterInfo, upgradeErr
 		}
 		cblogger.Info("To Upgrade a Cluster/Master(id=%s) is Completed", cluster.UUID)
@@ -398,7 +398,7 @@ func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion
 	// And then, upgrades node groups for worker
 	nodeGroupList, err := nhnGetNodeGroupList(nch.ClusterClient, cluster.UUID)
 	if err != nil {
-		upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 		return emptyClusterInfo, upgradeErr
 	}
 
@@ -407,28 +407,28 @@ func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion
 
 		nodeGroupDetail, err := nhnGetRawNodeGroup(nch.ClusterClient, cluster.UUID, irs.IID{SystemId: nodeGroupId})
 		if err != nil {
-			upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+			upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 			return emptyClusterInfo, upgradeErr
 		}
 		cblogger.Debug("To Upgrade a NodeGroup is In Progress")
 
 		nodeGroupVersion, err := getNodeGroupVersion(nodeGroupDetail)
 		if err != nil {
-			upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+			upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 			return emptyClusterInfo, upgradeErr
 		}
 
 		if semver.Compare(nodeGroupVersion, newVersion) < 0 {
 			err := nhnUpgradeCluster(nch.ClusterClient, cluster.UUID, nodeGroupId, newVersion)
 			if err != nil {
-				upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+				upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 				return emptyClusterInfo, upgradeErr
 			}
 
 			// When upgrading a nodegroup, the status of cluster is UpgradeInProress and the status of nodegroup is UpdateInProgress
 			err = nch.waitUntilNodeGroupIsStatus(cluster.UUID, nodeGroupId, clusterStatusUpdateComplete)
 			if err != nil {
-				upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+				upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 				return emptyClusterInfo, upgradeErr
 			}
 
@@ -441,7 +441,7 @@ func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion
 	//
 	clusterInfo, err := nch.getClusterInfo(cluster.UUID)
 	if err != nil {
-		upgradeErr = fmt.Errorf("Failed to Upgrade Cluster: %v", err)
+		upgradeErr = fmt.Errorf("failed to Upgrade Cluster: %v", err)
 		return emptyClusterInfo, upgradeErr
 	}
 
@@ -487,7 +487,7 @@ func (nch *NhnCloudClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReq
 	//
 	err := validateAtAddNodeGroup(clusterIID, nodeGroupReqInfo)
 	if err != nil {
-		addErr = fmt.Errorf("Failed to Add Node Group: %v", err)
+		addErr = fmt.Errorf("failed to Add Node Group: %v", err)
 		return emptyNodeGroupInfo, addErr
 	}
 
@@ -496,14 +496,14 @@ func (nch *NhnCloudClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReq
 	//
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
-		addErr = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		addErr = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		return emptyNodeGroupInfo, addErr
 	}
 	clusterId = cluster.UUID
 
 	nodeGroupId, err = nch.createNodeGroup(cluster.UUID, &nodeGroupReqInfo)
 	if err != nil {
-		addErr = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		addErr = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		return emptyNodeGroupInfo, addErr
 	}
 	cblogger.Debug("To Create a NodeGroup is In Progress")
@@ -513,7 +513,7 @@ func (nch *NhnCloudClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReq
 	//
 	nodeGroupInfo, err := nch.getNodeGroupInfo(cluster.UUID, nodeGroupId, cluster.KeyPair)
 	if err != nil {
-		addErr = fmt.Errorf("Failed to Add NodeGroup: %v", err)
+		addErr = fmt.Errorf("failed to Add NodeGroup: %v", err)
 		return emptyNodeGroupInfo, addErr
 	}
 
@@ -551,13 +551,13 @@ func (nch *NhnCloudClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, n
 	//
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
-		setErr = fmt.Errorf("Failed to Set NodeGroup AutoScaling: %v", err)
+		setErr = fmt.Errorf("failed to Set NodeGroup AutoScaling: %v", err)
 		return false, setErr
 	}
 
 	nodeGroup, err := nhnGetRawNodeGroup(nch.ClusterClient, cluster.UUID, nodeGroupIID)
 	if err != nil {
-		setErr = fmt.Errorf("Failed to Set NodeGroup AutoScaling: %v", err)
+		setErr = fmt.Errorf("failed to Set NodeGroup AutoScaling: %v", err)
 		return false, setErr
 	}
 
@@ -567,7 +567,7 @@ func (nch *NhnCloudClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, n
 
 	_, err = nhnSetNodeGroupAutoscaleEnable(nch.ClusterClient, clusterId, nodeGroupId, enable)
 	if err != nil {
-		setErr = fmt.Errorf("Failed to Set NodeGroup AutoScaling: %v", err)
+		setErr = fmt.Errorf("failed to Set NodeGroup AutoScaling: %v", err)
 		return false, setErr
 	}
 
@@ -606,7 +606,7 @@ func (nch *NhnCloudClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, no
 	//
 	err := validateAtChangeNodeGroupScaling(minNodeSize, maxNodeSize)
 	if err != nil {
-		changeErr = fmt.Errorf("Failed to Change Node Group Scaling: %v", err)
+		changeErr = fmt.Errorf("failed to Change Node Group Scaling: %v", err)
 		return emptyNodeGroupInfo, changeErr
 	}
 
@@ -615,13 +615,13 @@ func (nch *NhnCloudClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, no
 	//
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
-		changeErr = fmt.Errorf("Failed to Change NodeGroup Scaling: %v", err)
+		changeErr = fmt.Errorf("failed to Change NodeGroup Scaling: %v", err)
 		return emptyNodeGroupInfo, changeErr
 	}
 
 	nodeGroup, err := nhnGetRawNodeGroup(nch.ClusterClient, cluster.UUID, nodeGroupIID)
 	if err != nil {
-		changeErr = fmt.Errorf("Failed to Change NodeGroup Scaling: %v", err)
+		changeErr = fmt.Errorf("failed to Change NodeGroup Scaling: %v", err)
 		return emptyNodeGroupInfo, changeErr
 	}
 
@@ -641,7 +641,7 @@ func (nch *NhnCloudClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, no
 	// Set NodeGroup's Autoscale
 	_, err = nhnSetNodeGroupAutoscale(nch.ClusterClient, cluster.UUID, nodeGroupId, enable, minNodeSize, maxNodeSize)
 	if err != nil {
-		changeErr = fmt.Errorf("Failed to Change NodeGroup Scaling: %v", err)
+		changeErr = fmt.Errorf("failed to Change NodeGroup Scaling: %v", err)
 		return emptyNodeGroupInfo, changeErr
 	}
 
@@ -650,7 +650,7 @@ func (nch *NhnCloudClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, no
 	//
 	nodeGroupInfo, err := nch.getNodeGroupInfo(cluster.UUID, nodeGroupId, cluster.KeyPair)
 	if err != nil {
-		changeErr = fmt.Errorf("Failed to Change NodeGroup Scaling: %v", err)
+		changeErr = fmt.Errorf("failed to Change NodeGroup Scaling: %v", err)
 		return emptyNodeGroupInfo, changeErr
 	}
 
@@ -688,19 +688,19 @@ func (nch *NhnCloudClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroup
 	//
 	cluster, err := nhnGetRawCluster(nch.ClusterClient, clusterIID)
 	if err != nil {
-		removeErr = fmt.Errorf("Failed to Remove NodeGroup: %v", err)
+		removeErr = fmt.Errorf("failed to Remove NodeGroup: %v", err)
 		return false, removeErr
 	}
 
 	nodeGroup, err := nhnGetRawNodeGroup(nch.ClusterClient, cluster.UUID, nodeGroupIID)
 	if err != nil {
-		removeErr = fmt.Errorf("Failed to Remove NodeGroup: %v", err)
+		removeErr = fmt.Errorf("failed to Remove NodeGroup: %v", err)
 		return false, removeErr
 	}
 
 	err = nch.deleteNodeGroup(cluster.UUID, nodeGroup.UUID)
 	if err != nil {
-		removeErr = fmt.Errorf("Failed to Remove NodeGroup: %v", err)
+		removeErr = fmt.Errorf("failed to Remove NodeGroup: %v", err)
 		return false, removeErr
 	}
 
@@ -1305,14 +1305,14 @@ func (nch *NhnCloudClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo
 	}
 	vpc, err := vpcHanlder.getRawVPC(clusterReqInfo.Network.VpcIID)
 	if err != nil {
-		return "", fmt.Errorf("Failed to get VPC: %v", err)
+		return "", fmt.Errorf("failed to get VPC: %v", err)
 	}
 	hasGateway, err := nch.isVpcConnectedToGateway(vpc.ID)
 	if err != nil {
-		return "", fmt.Errorf("Failed to Create Cluster: %v", err)
+		return "", fmt.Errorf("failed to Create Cluster: %v", err)
 	}
-	if hasGateway == false {
-		return "", fmt.Errorf("Failed to Create Cluster: VPC Should Be Connected to Internet Gateway for Providing Public Endpoint")
+	if !hasGateway {
+		return "", fmt.Errorf("failed to Create Cluster: VPC Should Be Connected to Internet Gateway for Providing Public Endpoint")
 	}
 
 	clusterName := clusterReqInfo.IId.NameId
@@ -1333,14 +1333,14 @@ func (nch *NhnCloudClusterHandler) createCluster(clusterReqInfo *irs.ClusterInfo
 			err = fmt.Errorf("failed to create a cluster(%s): %v", clusterName, err)
 			return "", err
 		}
-		if isValid == false {
+		if !isValid {
 			imageList, err := nch.getAvailableContainerImageList()
 			if err != nil {
 				err = fmt.Errorf("failed to create a cluster(%s): %v", clusterName, err)
 				return "", err
 			}
 
-			err = fmt.Errorf("available container images: (" + strings.Join(imageList, ", ") + ")")
+			err = errors.New("available container images: (" + strings.Join(imageList, ", ") + ")")
 			return "", fmt.Errorf("failed to create a cluster(%s): %v", clusterName, err)
 		}
 	}
@@ -1576,8 +1576,8 @@ func (nch *NhnCloudClusterHandler) createNodeGroup(clusterId string, nodeGroupRe
 		return "", err
 	}
 
-	addVpcIdList, _ := cluster.Labels[clusterLabelsAdditionalNetworkIdList]
-	addSubnetIdList, _ := cluster.Labels[clusterLabelsAdditionalSubnetIdList]
+	addVpcIdList := cluster.Labels[clusterLabelsAdditionalNetworkIdList]
+	addSubnetIdList := cluster.Labels[clusterLabelsAdditionalSubnetIdList]
 
 	labels, err := nch.getLabelsForNodeGroup(nodeGroupReqInfo, addVpcIdList, addSubnetIdList)
 	if err != nil {
@@ -1608,7 +1608,7 @@ func (nch *NhnCloudClusterHandler) createNodeGroup(clusterId string, nodeGroupRe
 				nodeGroupName, clusterId, err)
 			return "", err
 		}
-		if isValid == false {
+		if !isValid {
 			imageList, err := nch.getAvailableContainerImageList()
 			if err != nil {
 				err = fmt.Errorf("failed to create a node group(%s) of cluster(id=%s): %v",
@@ -1616,7 +1616,7 @@ func (nch *NhnCloudClusterHandler) createNodeGroup(clusterId string, nodeGroupRe
 				return "", err
 			}
 
-			err = fmt.Errorf("available container images: (" + strings.Join(imageList, ", ") + ")")
+			err = errors.New("available container images: (" + strings.Join(imageList, ", ") + ")")
 			return "", fmt.Errorf("failed to create a node group(%s) of cluster(id=%s): %v",
 				nodeGroupName, clusterId, err)
 		}
@@ -1896,7 +1896,7 @@ func (nch *NhnCloudClusterHandler) getSupportedK8sVersions() ([]string, error) {
 	supportedK8sVersions := make([]string, 0)
 	for version, supported := range supports.SupportedK8s {
 		if supported {
-			if strings.EqualFold(version, "") == false {
+			if !strings.EqualFold(version, "") {
 				supportedK8sVersions = append(supportedK8sVersions, version)
 			}
 		}
@@ -2296,39 +2296,39 @@ func getNodeGroupVersion(nodeGroup *nodegroups.NodeGroup) (string, error) {
 
 func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 	if len(nodeGroupInfoList) == 0 {
-		return fmt.Errorf("Node Group must be specified")
+		return fmt.Errorf("node Group must be specified")
 	}
 
 	// NHN Cloud keypairs belong to the cluster, not to a node group
 	var firstKeypairId *irs.IID
 	for i, nodeGroupInfo := range nodeGroupInfoList {
 		if nodeGroupInfo.IId.NameId == "" {
-			return fmt.Errorf("Node Group's name is required")
+			return fmt.Errorf("node Group's name is required")
 		}
 		if nodeGroupInfo.VMSpecName == "" {
-			return fmt.Errorf("Node Group's vm spec name is required")
+			return fmt.Errorf("node Group's vm spec name is required")
 		}
 		if i == 0 {
 			if nodeGroupInfo.KeyPairIID.NameId == "" && nodeGroupInfo.KeyPairIID.SystemId == "" {
-				return fmt.Errorf("Node Group's keypair is required")
+				return fmt.Errorf("node Group's keypair is required")
 			}
 			firstKeypairId = &nodeGroupInfo.KeyPairIID
 		} else {
 			// both NameId and SystemId are set
 			if nodeGroupInfo.KeyPairIID.NameId != "" && nodeGroupInfo.KeyPairIID.SystemId != "" {
 				if nodeGroupInfo.KeyPairIID.NameId != firstKeypairId.NameId || nodeGroupInfo.KeyPairIID.SystemId != firstKeypairId.SystemId {
-					return fmt.Errorf("Node Group's keypair must all be the same")
+					return fmt.Errorf("node Group's keypair must all be the same")
 				}
 			} else if nodeGroupInfo.KeyPairIID.NameId != "" {
 				if nodeGroupInfo.KeyPairIID.NameId != firstKeypairId.NameId {
-					return fmt.Errorf("Node Group's keypair must all be the same")
+					return fmt.Errorf("node Group's keypair must all be the same")
 				}
 			} else if nodeGroupInfo.KeyPairIID.SystemId != "" {
 				if nodeGroupInfo.KeyPairIID.SystemId != firstKeypairId.SystemId {
-					return fmt.Errorf("Node Group's keypair must all be the same")
+					return fmt.Errorf("node Group's keypair must all be the same")
 				}
 			} else {
-				return fmt.Errorf("Node Group's keypair must all be the same")
+				return fmt.Errorf("node Group's keypair must all be the same")
 			}
 		}
 
@@ -2336,16 +2336,16 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 		// MaxNodeSize
 		// DesiredNodeSize
 		if nodeGroupInfo.OnAutoScaling && nodeGroupInfo.MinNodeSize < 1 {
-			return fmt.Errorf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled.")
+			return fmt.Errorf("MinNodeSize must be greater than 0 when OnAutoScaling is enabled")
 		}
 		if nodeGroupInfo.MinNodeSize > 0 && !nodeGroupInfo.OnAutoScaling {
-			return fmt.Errorf("If MinNodeSize is specified, OnAutoScaling must be enabled.")
+			return fmt.Errorf("if MinNodeSize is specified, OnAutoScaling must be enabled")
 		}
 		if nodeGroupInfo.MinNodeSize > 0 && (nodeGroupInfo.MinNodeSize > nodeGroupInfo.MaxNodeSize) {
-			return fmt.Errorf("MaxNodeSize must be greater than MinNodeSize.")
+			return fmt.Errorf("MaxNodeSize must be greater than MinNodeSize")
 		}
 		if nodeGroupInfo.MinNodeSize > 0 && (nodeGroupInfo.DesiredNodeSize < nodeGroupInfo.MinNodeSize) {
-			return fmt.Errorf("DesiredNodeSize must be greater than or equal to MinNodeSize.")
+			return fmt.Errorf("DesiredNodeSize must be greater than or equal to MinNodeSize")
 		}
 	}
 
@@ -2355,15 +2355,15 @@ func validateNodeGroupInfoList(nodeGroupInfoList []irs.NodeGroupInfo) error {
 func validateAtCreateCluster(clusterInfo irs.ClusterInfo, supportedK8sVersions []string) error {
 	// Check clusterInfo.IId.NameId
 	if clusterInfo.IId.NameId == "" {
-		return fmt.Errorf("Cluster name is required")
+		return fmt.Errorf("cluster name is required")
 	}
 
 	// Check clusterInfo.Network
 	if len(clusterInfo.Network.SubnetIIDs) < 1 {
-		return fmt.Errorf("At least one Subnet must be specified")
+		return fmt.Errorf("at least one Subnet must be specified")
 	}
 	if len(clusterInfo.Network.SecurityGroupIIDs) < 1 {
-		return fmt.Errorf("At least one Security Group must be specified")
+		return fmt.Errorf("at least one Security Group must be specified")
 	}
 
 	// Check clusterInfo.Version
@@ -2374,8 +2374,8 @@ func validateAtCreateCluster(clusterInfo irs.ClusterInfo, supportedK8sVersions [
 			break
 		}
 	}
-	if supported == false {
-		return fmt.Errorf("Unsupported K8s version. (Available version: " + strings.Join(supportedK8sVersions[:], ", ") + ")")
+	if !supported {
+		return errors.New("unsupported K8s version. (Available version: " + strings.Join(supportedK8sVersions[:], ", ") + ")")
 	}
 
 	// Check clusterInfo.NodeGroupList
@@ -2438,7 +2438,7 @@ func (nch *NhnCloudClusterHandler) ListIID() ([]*irs.IID, error) {
 
 	clusterList, err := nhnGetClusterList(nch.ClusterClient)
 	if err != nil {
-		listErr = fmt.Errorf("Failed to List Cluster: %v", err)
+		listErr = fmt.Errorf("failed to List Cluster: %v", err)
 		return nil, listErr
 	}
 
