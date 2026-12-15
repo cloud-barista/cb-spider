@@ -23,6 +23,7 @@ import (
 	"github.com/go-openapi/strfmt"
 	"github.com/hashicorp/go-version"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -1647,6 +1648,64 @@ func (ic *IbmClusterHandler) getAutoScalerConfigMap(kubeConfigStr string) (*v1.C
 	return configMap, nil
 }
 
+// holdActiveUntilAutoscalerReady keeps an Active cluster Creating while its cluster-autoscaler addon
+// is installed or being installed but the addon's config map (iks-ca-configmap) does not exist yet.
+// IKS reports the cluster as normal before the addon has created the config map, and node group
+// operations that use autoscaling (e.g. AddNodeGroup with OnAutoScaling=true) fail until it exists.
+// A cluster without the addon is not held, since the config map would never appear for it.
+func holdActiveUntilAutoscalerReady(status irs.ClusterStatus, autoscalerExpected bool, configMapMissing bool) irs.ClusterStatus {
+	if status == irs.ClusterActive && autoscalerExpected && configMapMissing {
+		return irs.ClusterCreating
+	}
+	return status
+}
+
+// autoscalerInstallPending reports whether the autoscaler status tag says that Spider is still
+// installing the addon (WAITING until the addon can be enabled, DEPLOYING or UPGRADE-DEPLOYING until
+// it is healthy).
+func autoscalerInstallPending(statusTag string) bool {
+	return compareTag(statusTag, AutoScalerStatus, WAITING) ||
+		compareTag(statusTag, AutoScalerStatus, DEPLOYING) ||
+		compareTag(statusTag, AutoScalerStatus, UPGRADE_DEPLOYING)
+}
+
+// autoscalerStatusTag returns the autoscaler status tag attached to the cluster (e.g.
+// "CB-SPIDER-PMKS-AUTOSCALER-STATUS:WAITING"), or "" if there is none or it cannot be read. It reads
+// the tags from the Global Tagging API, which shows a tag at once, unlike Global Search.
+func (ic *IbmClusterHandler) autoscalerStatusTag(crn string) string {
+	if crn == "" || ic.TaggingService == nil {
+		return ""
+	}
+	rawTags, _, err := ic.TaggingService.ListTagsWithContext(ic.Ctx, &globaltaggingv1.ListTagsOptions{
+		TagType:    core.StringPtr("user"),
+		Providers:  []string{"ghost"},
+		AttachedTo: core.StringPtr(crn),
+	})
+	if err != nil {
+		cblogger.Warnf("failed to read the autoscaler status tag of cluster %s: %v", crn, err)
+		return ""
+	}
+	if rawTags == nil {
+		return ""
+	}
+	for _, tag := range rawTags.Items {
+		if tag.Name != nil && isTagStatusOf(*tag.Name, AutoScalerStatus) {
+			return *tag.Name
+		}
+	}
+	return ""
+}
+
+// hasClusterAddon reports whether the cluster's addon list has the named addon.
+func hasClusterAddon(addons irs.AddonsInfo, name string) bool {
+	for _, addon := range addons.KeyValueList {
+		if addon.Key == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (ic *IbmClusterHandler) getClusterFinalStatus(clusterStatus irs.ClusterStatus, autoSaclerStatus string, securityGroupStatus string) irs.ClusterStatus {
 	if compareTag(autoSaclerStatus, AutoScalerStatus, FAILED) || compareTag(securityGroupStatus, SecurityGroupStatus, FAILED) {
 		return irs.ClusterInactive
@@ -1708,7 +1767,9 @@ const (
 
 func (ic *IbmClusterHandler) getClusterStatusFromString(clusterStatus string) irs.ClusterStatus {
 	switch strings.ToLower(clusterStatus) {
-	case "requested", "deploying", "pending":
+	// "deployed": the master is deployed and the workers are still being provisioned (observed
+	// between "deploying" and "pending" while a cluster is created)
+	case "requested", "deploying", "deployed", "pending":
 		return irs.ClusterCreating
 	case "normal":
 		return irs.ClusterActive
@@ -2085,11 +2146,14 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 
 	// Get KubeConfig
 	kubeConfigStr, getKubeConfigStrErr := ic.getKubeConfig(rawCluster.Id, resourceGroupId)
+	autoscalerConfigMapMissing := false
 	if getKubeConfigStrErr == nil {
 		// Get Autoscaling Info
 		configMap, getAutoScalerConfigMapErr := ic.getAutoScalerConfigMap(kubeConfigStr)
 		if getAutoScalerConfigMapErr != nil {
 			cblogger.Info("iks-ca-configmap is not yet available. The cluster may still be provisioning or initializing. Error: ", getAutoScalerConfigMapErr)
+			// only a real NotFound counts: a transient API error says nothing about the config map
+			autoscalerConfigMapMissing = apierrors.IsNotFound(getAutoScalerConfigMapErr)
 		}
 
 		if configMap != nil {
@@ -2103,6 +2167,17 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 
 	// get cluster status
 	clusterStatus := ic.getClusterStatusFromString(rawCluster.State)
+	autoscalerExpected := false
+	if clusterStatus == irs.ClusterActive && autoscalerConfigMapMissing {
+		// the addon is enabled asynchronously after CreateCluster returns (see installAutoScalerAddon),
+		// so right after the cluster becomes normal it may not be listed yet: its status tag tells
+		// that Spider is still installing it
+		autoscalerExpected = hasClusterAddon(clusterAddons, AutoscalerAddon) || autoscalerInstallPending(ic.autoscalerStatusTag(rawCluster.Crn))
+	}
+	if held := holdActiveUntilAutoscalerReady(clusterStatus, autoscalerExpected, autoscalerConfigMapMissing); held != clusterStatus {
+		cblogger.Infof("cluster %s is %s on IBM, but its autoscaler config map %s does not exist yet; reporting %s", rawCluster.Name, rawCluster.State, AutoscalerConfigMap, held)
+		clusterStatus = held
+	}
 	/*
 	   rawTags, _, getTagsErr := ic.TaggingService.ListTagsWithContext(ic.Ctx, &globaltaggingv1.ListTagsOptions{
 	                   TagType:    core.StringPtr("user"),
