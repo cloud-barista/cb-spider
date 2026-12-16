@@ -312,7 +312,7 @@ func (diskHandler *NhnCloudDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error
 		return nhnVolumeDeleteState(vol.Status), nil
 	})
 	if err != nil {
-		newErr := fmt.Errorf("Failed to Wait for the Disk Volume to be Deleted!! : [%v] ", err)
+		newErr := fmt.Errorf("failed to wait for the disk volume to be deleted: %v", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
