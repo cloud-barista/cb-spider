@@ -734,6 +734,9 @@ copying
 repairing
 */
 
+// The NCP status is reported as is. TerminateVM stops a running server before returning it, so while
+// a VM is being deleted GetVMStatus/ListVMStatus show Running and then Suspending ('shutting down')
+// until NCP reports 'terminating'; no Terminating is made up for that time.
 func convertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 
 	if strings.EqualFold(vmStatus, "") {
