@@ -304,6 +304,7 @@ func deleteSnapshot(snapshotIID irs.IID, imageClient *gophercloud.ServiceClient,
 			return false, errors.New("the image has Metadata about the volume. However, this Openstack does not have a Cinder module installed. Please check the cinder module installation")
 		}
 		var delErrs []string
+		var deletedSnapshotIDs []string
 		for _, volumeSnapshot := range snapshotmeta.BlockDeviceMapping {
 			if volumeSnapshot.SnapshotId == "" {
 				continue
@@ -311,8 +312,18 @@ func deleteSnapshot(snapshotIID irs.IID, imageClient *gophercloud.ServiceClient,
 			if volumeID, getErr := getVolumeSnapshotSourceVolumeID(volumeClient, volumeSnapshot.SnapshotId); getErr == nil && volumeID != "" {
 				sourceVolumeIDs = append(sourceVolumeIDs, volumeID)
 			}
-			if delErr := deleteVolumeSnapshot(volumeClient, volumeSnapshot.SnapshotId); delErr != nil && !isNotFoundError(delErr) {
-				delErrs = append(delErrs, fmt.Sprintf("volume snapshot %s: %v", volumeSnapshot.SnapshotId, delErr))
+			if delErr := deleteVolumeSnapshot(volumeClient, volumeSnapshot.SnapshotId); delErr != nil {
+				if !isNotFoundError(delErr) {
+					delErrs = append(delErrs, fmt.Sprintf("volume snapshot %s: %v", volumeSnapshot.SnapshotId, delErr))
+				}
+				continue
+			}
+			deletedSnapshotIDs = append(deletedSnapshotIDs, volumeSnapshot.SnapshotId)
+		}
+		// Cinder deletes snapshots asynchronously: wait until each one is really gone.
+		for _, snapshotID := range deletedSnapshotIDs {
+			if waitErr := waitForVolumeSnapshotDeleted(volumeClient, snapshotID); waitErr != nil {
+				delErrs = append(delErrs, waitErr.Error())
 			}
 		}
 		if len(delErrs) > 0 {
@@ -359,6 +370,47 @@ func deleteVolumeSnapshot(volumeClient *gophercloud.ServiceClient, snapshotID st
 		return volumes2snapshots.Delete(context.TODO(), volumeClient, snapshotID).ExtractErr()
 	}
 	return volumes3snapshots.Delete(context.TODO(), volumeClient, snapshotID).ExtractErr()
+}
+
+// Timeout and interval of the volume snapshot delete wait.
+const (
+	volumeSnapshotDeleteTimeout  = 5 * time.Minute
+	volumeSnapshotDeleteInterval = 3 * time.Second
+)
+
+// waitForVolumeSnapshotDeleted waits until the Cinder volume snapshot is gone (404). It stops at
+// once on status error_deleting or error, and tolerates other lookup errors up to 3 in a row.
+func waitForVolumeSnapshotDeleted(volumeClient *gophercloud.ServiceClient, snapshotID string) error {
+	err := pollUntil(volumeSnapshotDeleteTimeout, volumeSnapshotDeleteInterval, 3, func() (bool, error) {
+		var status string
+		var err error
+		if volumeClient.Type == VolumeV2 {
+			var snap *volumes2snapshots.Snapshot
+			if snap, err = volumes2snapshots.Get(context.TODO(), volumeClient, snapshotID).Extract(); err == nil {
+				status = snap.Status
+			}
+		} else {
+			var snap *volumes3snapshots.Snapshot
+			if snap, err = volumes3snapshots.Get(context.TODO(), volumeClient, snapshotID).Extract(); err == nil {
+				status = snap.Status
+			}
+		}
+		if err != nil {
+			if isNotFoundError(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		switch strings.ToLower(status) {
+		case "error_deleting", "error":
+			return false, stopPolling(fmt.Errorf("volume snapshot status is %s", status))
+		}
+		return false, nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to wait for volume snapshot %s to be deleted: %w", snapshotID, err)
+	}
+	return nil
 }
 
 // countVolumeSnapshots returns the number of snapshots that still exist for the volume.

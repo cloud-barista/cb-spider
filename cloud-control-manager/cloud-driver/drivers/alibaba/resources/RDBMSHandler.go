@@ -789,9 +789,9 @@ const (
 )
 
 // waitForDBInstanceDeleted polls until DescribeDBInstanceAttribute no longer finds the instance.
+// Other lookup errors are tolerated up to deleteWaitMaxConsecutiveErrors in a row.
 func (handler *AlibabaRDBMSHandler) waitForDBInstanceDeleted(dbInstanceId string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	return waitUntil(fmt.Sprintf("RDBMS instance '%s' is deleted", dbInstanceId), timeout, 15*time.Second, func() (bool, error) {
 		request := rds.CreateDescribeDBInstanceAttributeRequest()
 		request.DBInstanceId = dbInstanceId
 		response, err := handler.Client.DescribeDBInstanceAttribute(request)
@@ -799,17 +799,16 @@ func (handler *AlibabaRDBMSHandler) waitForDBInstanceDeleted(dbInstanceId string
 			// A deleted instance is reported as InvalidDBInstanceName.NotFound (observed) or
 			// InvalidDBInstanceId.NotFound.
 			if strings.Contains(err.Error(), "InvalidDBInstanceName.NotFound") || strings.Contains(err.Error(), "InvalidDBInstanceId.NotFound") {
-				return nil
+				return true, nil
 			}
-			cblogger.Warnf("[Alibaba] DescribeDBInstanceAttribute(%s) failed while waiting for deletion: %v; retrying", dbInstanceId, err)
-		} else if len(response.Items.DBInstanceAttribute) == 0 {
-			return nil
-		} else {
-			cblogger.Infof("[Alibaba] RDBMS %s status while waiting for deletion: %s", dbInstanceId, response.Items.DBInstanceAttribute[0].DBInstanceStatus)
+			return false, err
 		}
-		time.Sleep(15 * time.Second)
-	}
-	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be deleted", timeout, dbInstanceId)
+		if len(response.Items.DBInstanceAttribute) == 0 {
+			return true, nil
+		}
+		cblogger.Infof("[Alibaba] RDBMS %s status while waiting for deletion: %s", dbInstanceId, response.Items.DBInstanceAttribute[0].DBInstanceStatus)
+		return false, nil
+	})
 }
 
 // ===== Helper Functions =====

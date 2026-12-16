@@ -399,6 +399,7 @@ func (h *TencentPublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID ir
 
 // waitTask polls DescribeTaskResult until the async task ends (2s interval, 2 minutes).
 // A missing or non-numeric task ID is skipped (the status wait still applies).
+// API errors are tolerated up to maxConsecutiveWaitErrors in a row.
 func (h *TencentPublicIPHandler) waitTask(taskId *string) error {
 	if taskId == nil || *taskId == "" {
 		return nil
@@ -411,13 +412,19 @@ func (h *TencentPublicIPHandler) waitTask(taskId *string) error {
 	const interval = 2 * time.Second
 	const timeout = 2 * time.Minute
 	lastResult := ""
+	errCount := 0
 	for deadline := time.Now().Add(timeout); ; {
 		req := tencentvpc.NewDescribeTaskResultRequest()
 		req.TaskId = common.Uint64Ptr(id)
 		resp, err := h.VPCClient.DescribeTaskResult(req)
 		if err != nil {
+			errCount++
+			if errCount >= maxConsecutiveWaitErrors {
+				return fmt.Errorf("failed to get the Tencent task %d result %d times in a row: %w", id, errCount, err)
+			}
 			cblogger.Infof("failed to get the task %d result while waiting, retrying: %v", id, err)
 		} else if resp.Response != nil && resp.Response.Result != nil {
+			errCount = 0
 			lastResult = *resp.Response.Result
 			switch lastResult {
 			case "SUCCESS":
@@ -434,19 +441,26 @@ func (h *TencentPublicIPHandler) waitTask(taskId *string) error {
 }
 
 // waitEipStatus polls the EIP until its AddressStatus is one of wantStatus (2s interval, 2 minutes).
+// API errors are tolerated up to maxConsecutiveWaitErrors in a row.
 func (h *TencentPublicIPHandler) waitEipStatus(addressId string, wantStatus ...string) error {
 	const interval = 2 * time.Second
 	const timeout = 2 * time.Minute
 	lastStatus := ""
+	errCount := 0
 	for deadline := time.Now().Add(timeout); ; {
 		req := tencentvpc.NewDescribeAddressesRequest()
 		req.AddressIds = []*string{common.StringPtr(addressId)}
 		resp, err := h.VPCClient.DescribeAddresses(req)
 		if err != nil {
+			errCount++
+			if errCount >= maxConsecutiveWaitErrors {
+				return fmt.Errorf("failed to get the EIP %s status %d times in a row: %w", addressId, errCount, err)
+			}
 			cblogger.Infof("failed to get the EIP %s status while waiting, retrying: %v", addressId, err)
 		} else if resp.Response == nil || len(resp.Response.AddressSet) == 0 {
 			return fmt.Errorf("the EIP %s is not found while waiting for %v", addressId, wantStatus)
 		} else {
+			errCount = 0
 			lastStatus = derefTencentStr(resp.Response.AddressSet[0].AddressStatus)
 			for _, want := range wantStatus {
 				if lastStatus == want {

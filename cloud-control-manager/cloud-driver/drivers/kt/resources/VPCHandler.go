@@ -1055,7 +1055,8 @@ func (vpcHandler *KTVpcVPCHandler) waitForSubnetActive(networkId string) error {
 }
 
 // isSubnetDeleted checks if a subnet has been successfully deleted.
-// It returns true if the subnet can't be found (404 error).
+// It returns true if the subnet can't be found (404 error), and an error wrapping
+// errTerminalState if the subnet is still listed in ERROR or FAILED status.
 func (vpcHandler *KTVpcVPCHandler) isSubnetDeleted(networkId string) (bool, error) {
 	// subnets.Get() still returns the tier after deletion; use the list instead
 	subnetList, err := vpcHandler.listKTSubnet()
@@ -1067,6 +1068,9 @@ func (vpcHandler *KTVpcVPCHandler) isSubnetDeleted(networkId string) (bool, erro
 	}
 	for _, sn := range subnetList {
 		if strings.EqualFold(sn.NetworkID, networkId) {
+			if sn.Status == "ERROR" || sn.Status == "FAILED" {
+				return false, fmt.Errorf("subnet [%s] reached error state while deleting: %s: %w", networkId, sn.Status, errTerminalState)
+			}
 			return false, nil
 		}
 	}
