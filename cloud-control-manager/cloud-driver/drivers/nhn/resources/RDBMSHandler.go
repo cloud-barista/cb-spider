@@ -1054,7 +1054,13 @@ func (handler *NhnCloudRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error)
 	waitCtx, waitCancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer waitCancel()
 	if deleteResp.JobId == "" {
-		cblogger.Warnf("[NHN RDS] delete of instance '%s' returned no job ID; cannot wait for it to complete", dbInstanceId)
+		// No job to follow: poll the instance list until the instance is gone instead.
+		cblogger.Warnf("[NHN RDS] delete of instance '%s' returned no job ID; waiting until the instance is no longer listed", dbInstanceId)
+		if err := handler.waitForRDSInstanceDeleted(endpointFn, dbInstanceId); err != nil {
+			newErr := fmt.Errorf("NHN Cloud RDS instance '%s' delete was accepted but did not complete: %w", dbInstanceId, err)
+			LoggingError(callLogInfo, newErr)
+			return false, newErr
+		}
 	} else if err := handler.waitForRDSJobCompletion(waitCtx, endpointFn, deleteResp.JobId); err != nil {
 		newErr := fmt.Errorf("NHN Cloud RDS instance '%s' delete was accepted but did not complete: %w", dbInstanceId, err)
 		LoggingError(callLogInfo, newErr)
@@ -1342,6 +1348,24 @@ func (handler *NhnCloudRDBMSHandler) waitForRDSJobCompletion(ctx context.Context
 			}
 		}
 	}
+}
+
+// waitForRDSInstanceDeleted polls the DB instance list at the given endpoint until the instance
+// is no longer listed (or listed as DELETED). It is the fallback of DeleteRDBMS when the delete
+// response carries no job ID. FAIL_TO_DELETE stops the wait with an error.
+func (handler *NhnCloudRDBMSHandler) waitForRDSInstanceDeleted(endpointFn func() (string, error), dbInstanceId string) error {
+	return nhnWaitUntil("NHN Cloud RDS instance "+dbInstanceId+" to be deleted", 30*time.Minute, 15*time.Second, func() (nhnWaitState, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var result nhnRDSListInstancesResponse
+		if err := handler.getRDSWithEndpoint(ctx, endpointFn, "/v3.0/db-instances", &result); err != nil {
+			return nhnWaitState{}, fmt.Errorf("failed to list NHN Cloud RDS instances: %w", err)
+		}
+		if err := checkRDSResponseHeader(result.Header); err != nil {
+			return nhnWaitState{}, err
+		}
+		return nhnRDSDeleteState(result.DBInstances, dbInstanceId), nil
+	})
 }
 
 // findRDSInstanceIDByNameWithEndpoint finds a DB instance UUID by name at the given endpoint.
