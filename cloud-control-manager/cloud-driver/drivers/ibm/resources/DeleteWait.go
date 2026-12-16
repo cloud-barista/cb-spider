@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/IBM/go-sdk-core/v5/core"
@@ -78,10 +79,16 @@ func isIbmHTTPNotFound(res *core.DetailedResponse) bool {
 	return res != nil && res.StatusCode == http.StatusNotFound
 }
 
+// isIbmFailedStatus reports whether an IBM VPC lifecycle state/status is the terminal 'failed'.
+func isIbmFailedStatus(status string) bool {
+	return strings.EqualFold(status, "failed")
+}
+
 // waitUntilIbmResourceGone waits until get reports the resource as deleted (HTTP 404).
 // get returns the resource's current status (for the error message), the SDK response and the error.
-// Only a 404 means gone: other errors are transient (see waitUntil), and a resource that still exists
-// after the timeout is an error.
+// Only a 404 means gone: other errors are transient (see waitUntil), a resource in the terminal
+// 'failed' status stops the wait at once with an error, and a resource that still exists after the
+// timeout is an error.
 func waitUntilIbmResourceGone(kind, id string, timeout, interval time.Duration,
 	get func() (status string, res *core.DetailedResponse, err error)) error {
 	lastStatus := ""
@@ -94,6 +101,9 @@ func waitUntilIbmResourceGone(kind, id string, timeout, interval time.Duration,
 			return false, err
 		}
 		lastStatus = status
+		if isIbmFailedStatus(status) {
+			return false, abortWait(fmt.Errorf("%s %s is in the '%s' status", kind, id, status))
+		}
 		return false, nil
 	})
 	if err == nil {

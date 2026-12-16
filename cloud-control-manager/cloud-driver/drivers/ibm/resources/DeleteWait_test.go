@@ -123,6 +123,27 @@ func TestWaitUntilIbmResourceGone(t *testing.T) {
 	if msg := strings.ToLower(strings.ReplaceAll(err.Error(), " ", "")); strings.Contains(msg, "notfound") || strings.Contains(msg, "notexist") {
 		t.Fatalf("timeout error looks like a not-found error: %v", err)
 	}
+
+	// a 'failed' status (any case) stops the wait at once with an error
+	for _, failed := range []string{"failed", "FAILED"} {
+		calls = 0
+		err = waitUntilIbmResourceGone("disk", "d-1", time.Second, time.Millisecond,
+			func() (string, *core.DetailedResponse, error) {
+				calls++
+				return failed, nil, nil
+			})
+		if err == nil || errors.Is(err, errIbmWaitTimeout) || calls != 1 || !strings.Contains(err.Error(), failed) {
+			t.Fatalf("status %q: got %v after %d calls, want a non-timeout error after 1", failed, err, calls)
+		}
+	}
+}
+
+func TestIsIbmFailedStatus(t *testing.T) {
+	for status, want := range map[string]bool{"failed": true, "Failed": true, "deleting": false, "stable": false, "": false} {
+		if got := isIbmFailedStatus(status); got != want {
+			t.Errorf("isIbmFailedStatus(%q) = %v, want %v", status, got, want)
+		}
+	}
 }
 
 func TestIsIbmHTTPNotFound(t *testing.T) {

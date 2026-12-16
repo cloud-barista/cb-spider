@@ -535,6 +535,9 @@ func (h *IbmNICHandler) waitVNIDetached(vniID string) error {
 			return false, err
 		}
 		lastState = core.StringNilMapper(vni.LifecycleState)
+		if isIbmFailedStatus(lastState) {
+			return false, abortWait(fmt.Errorf("VNI %s is in the '%s' state", vniID, lastState))
+		}
 		return isVNIDetached(vni), nil
 	})
 	if err != nil {

@@ -845,8 +845,9 @@ func floatingIPBindVNI(floatingIPID, vniID string, vpcService *vpcv1.VpcV1, ctx 
 }
 
 // floatingIPUnBindVNI disassociates a floating IP from its current target (VNI) by patching
-// the target to nil, then deletes the floating IP. This is the VNI-model replacement for
-// the classic RemoveInstanceNetworkInterfaceFloatingIP + DeleteFloatingIP sequence.
+// the target to nil, waits until it has no target, then deletes the floating IP and waits until
+// it is gone. This is the VNI-model replacement for the classic
+// RemoveInstanceNetworkInterfaceFloatingIP + DeleteFloatingIP sequence.
 func floatingIPUnBindVNI(floatingIPID string, vpcService *vpcv1.VpcV1, ctx context.Context) (bool, error) {
 	if floatingIPID == "" {
 		return false, errors.New("floatingIPUnBindVNI: floatingIPID must not be empty")
@@ -863,10 +864,27 @@ func floatingIPUnBindVNI(floatingIPID string, vpcService *vpcv1.VpcV1, ctx conte
 	if err != nil {
 		return false, fmt.Errorf("floatingIPUnBindVNI: failed to disassociate floating IP %s: %w", floatingIPID, err)
 	}
+	// The disassociation is asynchronous; wait until the floating IP has no target.
+	fipHandler := &IbmPublicIPHandler{Ctx: ctx, VpcService: vpcService}
+	if err := fipHandler.waitForFloatingIPAvailable(floatingIPID, ibmDetachWaitTimeout); err != nil {
+		return false, fmt.Errorf("floatingIPUnBindVNI: %w", err)
+	}
 	deleteFloatingIPOptions := vpcService.NewDeleteFloatingIPOptions(floatingIPID)
 	_, err = vpcService.DeleteFloatingIPWithContext(ctx, deleteFloatingIPOptions)
 	if err != nil {
 		return false, fmt.Errorf("floatingIPUnBindVNI: failed to delete floating IP %s: %w", floatingIPID, err)
+	}
+	// The floating IP is deleted asynchronously ('deleting'); wait until it is gone (404).
+	err = waitUntilIbmResourceGone("floating IP", floatingIPID, ibmDeleteWaitTimeout, ibmWaitInterval,
+		func() (string, *core.DetailedResponse, error) {
+			fip, res, err := vpcService.GetFloatingIPWithContext(ctx, &vpcv1.GetFloatingIPOptions{ID: &floatingIPID})
+			if err != nil {
+				return "", res, err
+			}
+			return core.StringNilMapper(fip.Status), res, nil
+		})
+	if err != nil {
+		return false, fmt.Errorf("floatingIPUnBindVNI: %w", err)
 	}
 	return true, nil
 }

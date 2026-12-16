@@ -527,6 +527,9 @@ func (h *IbmPublicIPHandler) waitForFloatingIPAvailable(floatingIPId string, tim
 			}
 			return false, err
 		}
+		if status := core.StringNilMapper(fip.Status); isIbmFailedStatus(status) {
+			return false, abortWait(fmt.Errorf("floating IP %s is in the '%s' status", floatingIPId, status))
+		}
 		return fip.Target == nil, nil
 	})
 	if err != nil {

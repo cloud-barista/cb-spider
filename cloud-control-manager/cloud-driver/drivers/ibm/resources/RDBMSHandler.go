@@ -851,25 +851,37 @@ func (handler *IbmRDBMSHandler) isResourceInstanceRemoved(instanceId string) boo
 }
 
 // waitForResourceInstanceRemoved polls until the resource instance is gone (404/410) or in a
-// removed state ("removed" / "pending_reclamation").
+// removed state ("removed" / "pending_reclamation"). The terminal "failed" state stops the wait at
+// once with an error; other lookup errors are tolerated up to 3 in a row (see waitUntil).
 func (handler *IbmRDBMSHandler) waitForResourceInstanceRemoved(instanceId string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	err := waitUntil(timeout, 15*time.Second, func() (bool, error) {
 		result, resp, err := handler.ResourceController.GetResourceInstance(&resourcecontrollerv2.GetResourceInstanceOptions{ID: &instanceId})
 		if err != nil {
 			if resp != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone) {
-				return nil
+				return true, nil
 			}
 			cblogger.Warnf("[IBM] GetResourceInstance(%s) failed while waiting for deletion: %v; retrying", instanceId, err)
-		} else if result != nil && result.State != nil {
-			if isIBMInstanceRemovedState(*result.State) {
-				return nil
-			}
-			cblogger.Infof("[IBM] RDBMS %s state while waiting for deletion: %s", instanceId, *result.State)
+			return false, err
 		}
-		time.Sleep(15 * time.Second)
+		if result == nil || result.State == nil {
+			return false, nil
+		}
+		if isIBMInstanceRemovedState(*result.State) {
+			return true, nil
+		}
+		if isIbmFailedStatus(*result.State) {
+			return false, abortWait(fmt.Errorf("RDBMS instance '%s' is in the '%s' state", instanceId, *result.State))
+		}
+		cblogger.Infof("[IBM] RDBMS %s state while waiting for deletion: %s", instanceId, *result.State)
+		return false, nil
+	})
+	if err != nil {
+		if errors.Is(err, errIbmWaitTimeout) {
+			return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be removed: %w", timeout, instanceId, err)
+		}
+		return fmt.Errorf("failed to wait for RDBMS instance '%s' to be removed: %w", instanceId, err)
 	}
-	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be removed", timeout, instanceId)
+	return nil
 }
 
 // ===== Helper Functions =====
