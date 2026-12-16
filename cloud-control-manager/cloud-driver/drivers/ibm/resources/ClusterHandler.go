@@ -1103,11 +1103,18 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 		return irs.NodeGroupInfo{}, nodeGroupNotExistErr
 	}
 
-	if DesiredNodeSize != getIBMWorkerPoolSize(*targetNodeGroup) {
-		err := fmt.Errorf("IBM ChangeNodeGroupScaling cannot change DesiredNodeSize; use the IBM worker-pool resize API")
-		cblogger.Error(err)
-		LoggingError(hiscallInfo, err)
-		return irs.NodeGroupInfo{}, err
+	// A new DesiredNodeSize resizes the worker pool with the IBM resizeWorkerPool API.
+	currentSize := getIBMWorkerPoolSize(*targetNodeGroup)
+	resize := DesiredNodeSize != currentSize
+	var sizePerZone int64
+	if resize {
+		var sizeErr error
+		sizePerZone, sizeErr = ibmResizeSizePerZone(*targetNodeGroup, DesiredNodeSize)
+		if sizeErr != nil {
+			cblogger.Error(sizeErr)
+			LoggingError(hiscallInfo, sizeErr)
+			return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", sizeErr)
+		}
 	}
 	nodeGroupName := targetNodeGroup.PoolName
 
@@ -1182,6 +1189,22 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 		return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = %s", updateConfigMapErr)
 	}
 
+	desiredNodeSize := currentSize
+	if resize {
+		_, resizeErr := ic.ClusterService.V2ResizeWorkerPoolWithContext(ic.Ctx, &kubernetesserviceapiv1.V2ResizeWorkerPoolOptions{
+			Cluster:            core.StringPtr(irsCluster.IId.SystemId),
+			Workerpool:         core.StringPtr(targetNodeGroup.Id),
+			Size:               core.Int64Ptr(sizePerZone),
+			XAuthResourceGroup: core.StringPtr(resourceGroupId),
+		})
+		if resizeErr != nil {
+			cblogger.Error(resizeErr)
+			LoggingError(hiscallInfo, resizeErr)
+			return irs.NodeGroupInfo{}, fmt.Errorf("failed to Change Node Group Scaling. err = cannot resize worker pool: %s", resizeErr)
+		}
+		desiredNodeSize = DesiredNodeSize
+	}
+
 	// Get Workers in pool
 	getWorkersResult, _, getWorkersErr := ic.ClusterService.VpcGetWorkersWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkersOptions{
 		Cluster:            core.StringPtr(irsCluster.IId.SystemId),
@@ -1222,7 +1245,7 @@ func (ic *IbmClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGrou
 			SystemId: RetrieveUnableErr,
 		},
 		OnAutoScaling:   newNodeGroupInfo[changedNodeGroupIndex].OnAutoScaling,
-		DesiredNodeSize: getIBMWorkerPoolSize(*targetNodeGroup),
+		DesiredNodeSize: desiredNodeSize,
 		MinNodeSize:     newNodeGroupInfo[changedNodeGroupIndex].MinNodeSize,
 		MaxNodeSize:     newNodeGroupInfo[changedNodeGroupIndex].MaxNodeSize,
 		Status:          ic.getNodeGroupStatusFromString(targetNodeGroup.Lifecycle.DesiredState),
@@ -2650,12 +2673,36 @@ func (ic *IbmClusterHandler) ensureSubnetPublicGateway(subnetId, vpcId string) e
 	return nil
 }
 
-// getIBMWorkerPoolSize returns the current target size of a worker pool.
+// ibmResizeSizePerZone converts a node group size to the per-zone size that the
+// IBM resizeWorkerPool API takes. A pool that the cluster autoscaler manages is
+// refused, because the autoscaler sets the per-zone sizes of that pool itself.
+func ibmResizeSizePerZone(pool kubernetesserviceapiv1.GetWorkerPoolsDetailResponse, desired int) (int64, error) {
+	if pool.AutoscaleEnabled {
+		return 0, fmt.Errorf("the cluster autoscaler manages worker pool %s; turn autoscaling off before changing DesiredNodeSize", pool.PoolName)
+	}
+	if desired < 1 {
+		return 0, fmt.Errorf("DesiredNodeSize %d is invalid; it must be at least 1", desired)
+	}
+	zones := len(pool.Zones)
+	if zones == 0 {
+		zones = 1
+	}
+	if desired%zones != 0 {
+		return 0, fmt.Errorf("DesiredNodeSize %d must be a multiple of the %d zones of worker pool %s, because IBM sizes worker pools per zone", desired, zones, pool.PoolName)
+	}
+	return int64(desired / zones), nil
+}
+
+// getIBMWorkerPoolSize returns the current target size of a worker pool across all its zones.
+// IBM sizes worker pools per zone: the pool WorkerCount is the size of each zone.
 // With autoscaling on, IBM keeps WorkerCount at the size the pool was created with,
-// and the cluster autoscaler changes the per-zone WorkerCount instead.
+// and the cluster autoscaler changes the WorkerCount of each zone instead.
 func getIBMWorkerPoolSize(pool kubernetesserviceapiv1.GetWorkerPoolsDetailResponse) int {
-	if !pool.AutoscaleEnabled || len(pool.Zones) == 0 {
+	if len(pool.Zones) == 0 {
 		return pool.WorkerCount
+	}
+	if !pool.AutoscaleEnabled {
+		return pool.WorkerCount * len(pool.Zones)
 	}
 	size := 0
 	for _, zone := range pool.Zones {
