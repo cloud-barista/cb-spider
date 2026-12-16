@@ -285,13 +285,17 @@ func (vVPCHandler *GCPVPCHandler) WaitForRunSubnet(subnetName string, waitFound 
 // https://www.googleapis.com/compute/v1/projects/mcloud-barista2020/regions/asia-northeast3/operations/operation-1590139586815-5a6393937274c-71aebdca-1574e4d7
 // TODO: the 404 error could be used to pick global or regional automatically; move to a common util if needed
 func (vVPCHandler *GCPVPCHandler) WaitUntilComplete(resourceId string, isGlobalAction bool) error {
-	return vVPCHandler.waitUntilCompleteInRegion(vVPCHandler.Region.Region, resourceId, isGlobalAction)
+	return vVPCHandler.waitUntilCompleteInRegion(vVPCHandler.Region.Region, resourceId, isGlobalAction, nil)
 }
 
 // waitUntilCompleteInRegion waits for an operation; a regional operation is looked up in the given region.
 // The region must be the one the operation belongs to (e.g. a subnet's own region): a lookup in another
-// region returns 404, which this wait treats as already completed.
-func (vVPCHandler *GCPVPCHandler) waitUntilCompleteInRegion(region string, resourceId string, isGlobalAction bool) error {
+// region returns 404.
+// A 404 on the operation is taken as completed only when gone is nil. For a delete, gone reports whether
+// the deleted resource is really gone: a 404 on the operation then ends the wait only once gone returns
+// true, and the wait goes on (until the timeout) while the resource still exists. Up to 3 consecutive
+// gone lookup errors are tolerated.
+func (vVPCHandler *GCPVPCHandler) waitUntilCompleteInRegion(region string, resourceId string, isGlobalAction bool, gone func() (bool, error)) error {
 	//project string, operation string
 	project := vVPCHandler.Credential.ProjectID
 
@@ -300,6 +304,7 @@ func (vVPCHandler *GCPVPCHandler) waitUntilCompleteInRegion(region string, resou
 
 	var opSatus *compute.Operation
 	var err error
+	goneErrCount := 0
 
 	for {
 		//opSatus, err := vVPCHandler.Client.GlobalOperations.Get(project, resourceId).Do()
@@ -309,19 +314,38 @@ func (vVPCHandler *GCPVPCHandler) waitUntilCompleteInRegion(region string, resou
 			opSatus, err = vVPCHandler.Client.RegionOperations.Get(project, region, resourceId).Do()
 		}
 		if err != nil {
-			// Check if the operation is not found (404), which means it's already completed
-			// (only a real GCP 404: a substring match on "404" could also hit another error's text)
+			// Only a 404 on the operation is handled here (a real GCP 404: a substring match on
+			// "404" could also hit another error's text); any other lookup error is returned.
 			var gErr *googleapi.Error
-			if errors.As(err, &gErr) && gErr.Code == 404 {
+			if !errors.As(err, &gErr) || gErr.Code != 404 {
+				return err
+			}
+			if gone == nil {
 				cblogger.Infof("Operation %s not found, assuming it has already completed successfully.", resourceId)
 				return nil
 			}
-			return err
+			// the operation is not found: done only when the deleted resource is really gone
+			isGone, goneErr := gone()
+			switch {
+			case goneErr != nil:
+				goneErrCount++
+				cblogger.Warnf("Operation %s not found and the resource lookup failed (%d/3): %v", resourceId, goneErrCount, goneErr)
+				if goneErrCount >= 3 {
+					return fmt.Errorf("operation %s not found and the resource lookup failed 3 times in a row: %w", resourceId, goneErr)
+				}
+			case isGone:
+				cblogger.Infof("Operation %s not found and the resource is gone, so the delete has completed.", resourceId)
+				return nil
+			default:
+				goneErrCount = 0
+				cblogger.Infof("Operation %s not found but the resource still exists, so keep waiting.", resourceId)
+			}
+		} else {
+			cblogger.Infof("==> Status : Progress : [%d] / [%s]", opSatus.Progress, opSatus.Status)
 		}
-		cblogger.Infof("==> Status : Progress : [%d] / [%s]", opSatus.Progress, opSatus.Status)
 
 		//PENDING, RUNNING, or DONE.
-		if opSatus.Status == "DONE" {
+		if opSatus != nil && opSatus.Status == "DONE" {
 			// Check if the operation completed with errors
 			if opSatus.Error != nil {
 				if opSatus.Error.Errors != nil {
@@ -352,6 +376,35 @@ func (vVPCHandler *GCPVPCHandler) waitUntilCompleteInRegion(region string, resou
 	}
 
 	return nil
+}
+
+// subnetGoneFunc returns a gone check for waitUntilCompleteInRegion: the subnet is gone on a 404.
+func (vVPCHandler *GCPVPCHandler) subnetGoneFunc(region string, subnetName string) func() (bool, error) {
+	return func() (bool, error) {
+		_, err := vVPCHandler.Client.Subnetworks.Get(vVPCHandler.Credential.ProjectID, region, subnetName).Do()
+		return gcpResourceGone(err)
+	}
+}
+
+// networkGoneFunc returns a gone check for waitUntilCompleteInRegion: the network is gone on a 404.
+func (vVPCHandler *GCPVPCHandler) networkGoneFunc(networkName string) func() (bool, error) {
+	return func() (bool, error) {
+		_, err := vVPCHandler.Client.Networks.Get(vVPCHandler.Credential.ProjectID, networkName).Do()
+		return gcpResourceGone(err)
+	}
+}
+
+// gcpResourceGone maps the error of a resource Get to (gone, lookup error): a 404 means gone,
+// no error means the resource still exists, and any other error is a lookup error.
+func gcpResourceGone(err error) (bool, error) {
+	if err == nil {
+		return false, nil
+	}
+	var gErr *googleapi.Error
+	if errors.As(err, &gErr) && gErr.Code == 404 {
+		return true, nil
+	}
+	return false, err
 }
 
 func (vVPCHandler *GCPVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
@@ -543,7 +596,8 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 					if infoSubnet.Region != "" {
 						opRegion = extractGCPRegionFromSelfLink(infoSubnet.Region)
 					}
-					errWait := vVPCHandler.waitUntilCompleteInRegion(opRegion, strconv.FormatUint(infoSubnet.Id, 10), false)
+					errWait := vVPCHandler.waitUntilCompleteInRegion(opRegion, strconv.FormatUint(infoSubnet.Id, 10), false,
+						vVPCHandler.subnetGoneFunc(region, item.IId.NameId))
 					if errWait != nil {
 						cblogger.Errorf("[%s] Subnet deletion completion wait failed", item.IId.NameId)
 						cblogger.Error(errWait)
@@ -588,7 +642,8 @@ func (vVPCHandler *GCPVPCHandler) DeleteVPC(vpcID irs.IID) (bool, error) {
 	*/
 
 	cblogger.Infof("Waiting for [%s] VPC to be finally deleted - Resource ID: [%d]", name, info.Id)
-	errChkVpcStatus := vVPCHandler.WaitUntilComplete(strconv.FormatUint(info.Id, 10), true)
+	errChkVpcStatus := vVPCHandler.waitUntilCompleteInRegion(vVPCHandler.Region.Region, strconv.FormatUint(info.Id, 10), true,
+		vVPCHandler.networkGoneFunc(name))
 	callogger.Info(call.String(callLogInfo))
 	if errChkVpcStatus != nil {
 		callLogInfo.ErrorMSG = errChkVpcStatus.Error()
@@ -709,7 +764,8 @@ func (vVPCHandler *GCPVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs.IID
 
 	// Wait until the subnet is fully deleted
 	cblogger.Infof("[%s] Subnet deletion successful - Resource ID: [%d]", subnetIID.SystemId, infoSubnet.Id)
-	errWait := vVPCHandler.WaitUntilComplete(strconv.FormatUint(infoSubnet.Id, 10), false)
+	errWait := vVPCHandler.waitUntilCompleteInRegion(region, strconv.FormatUint(infoSubnet.Id, 10), false,
+		vVPCHandler.subnetGoneFunc(region, subnetIID.SystemId))
 	if errWait != nil {
 		cblogger.Errorf("[%s] Subnet deletion completion wait failed", subnetIID.SystemId)
 		cblogger.Error(errWait)

@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,5 +75,14 @@ func TestWaitContainerOperationsReturnOperationError(t *testing.T) {
 	succeeded := newFakeContainer(t, `{"name":"op-2","status":"DONE"}`)
 	if err := WaitContainerOperationFail(succeeded, "p", "r", "z", "op-2", GCP_CONTAINER_OPERATION_DELETE_CLUSTER); err != nil {
 		t.Fatalf("WaitContainerOperationFail() error = %v, want nil for a successful operation", err)
+	}
+}
+
+func TestWaitContainerOperationDoneTimeoutIsError(t *testing.T) {
+	InitLog()
+	running := newFakeContainer(t, `{"name":"op-3","status":"RUNNING"}`)
+	err := WaitContainerOperationDone(running, "p", "r", "z", "op-3", GCP_CONTAINER_OPERATION_DELETE_NODE_POOL, 0)
+	if !errors.Is(err, errContainerOperationTimeout) {
+		t.Fatalf("WaitContainerOperationDone() error = %v, want a timeout error", err)
 	}
 }

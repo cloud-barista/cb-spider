@@ -625,6 +625,12 @@ func (ClusterHandler *GCPClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.
 	cblogger.Debug(op)
 
 	operationErr := WaitContainerOperationDone(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_SET_NODE_POOL_MANAGEMENT, 30)
+	// Best-effort wait: this short wait only catches early failures. An operation that is
+	// still running when it ends is not an error, so a timeout is logged and not returned.
+	if errors.Is(operationErr, errContainerOperationTimeout) {
+		cblogger.Warn(operationErr)
+		operationErr = nil
+	}
 	if operationErr != nil {
 		cblogger.Error(operationErr)
 		return false, operationErr
@@ -708,6 +714,11 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 		cblogger.Debug(op)
 
 		operationErr := WaitContainerOperationDone(ClusterHandler.ContainerClient, projectID, region, zone, op.Name, GCP_CONTAINER_OPERATION_SET_NODE_POOL_MANAGEMENT, 30)
+		// Best-effort wait: see SetNodeGroupAutoScaling.
+		if errors.Is(operationErr, errContainerOperationTimeout) {
+			cblogger.Warn(operationErr)
+			operationErr = nil
+		}
 		if operationErr != nil {
 			cblogger.Error(operationErr)
 			return irs.NodeGroupInfo{}, operationErr
@@ -743,6 +754,11 @@ func (ClusterHandler *GCPClusterHandler) ChangeNodeGroupScaling(clusterIID irs.I
 		cblogger.Debug(op2)
 
 		operationErr2 := WaitContainerOperationDone(ClusterHandler.ContainerClient, projectID, region, zone, op2.Name, GCP_CONTAINER_OPERATION_SET_NODE_POOL_SIZE, 30)
+		// Best-effort wait: see SetNodeGroupAutoScaling. A resize usually runs longer than 30s.
+		if errors.Is(operationErr2, errContainerOperationTimeout) {
+			cblogger.Warn(operationErr2)
+			operationErr2 = nil
+		}
 		if operationErr2 != nil {
 			cblogger.Error(operationErr2)
 			return irs.NodeGroupInfo{}, operationErr2

@@ -654,7 +654,14 @@ func WaitContainerOperationFail(client *container.Service, project string, regio
 	return nil
 }
 
-// 20 minutes
+// errContainerOperationTimeout is returned (wrapped) by WaitContainerOperationDone when the
+// operation has not ended within maxTime. Callers that only wait on a best-effort basis can
+// detect it with errors.Is.
+var errContainerOperationTimeout = errors.New("the GKE operation did not complete in time")
+
+// WaitContainerOperationDone waits until the GKE operation ends. It returns the operation's
+// error if it failed, and an error wrapping errContainerOperationTimeout if it has not ended
+// within maxTime seconds.
 func WaitContainerOperationDone(client *container.Service, project string, region string, zone string, resourceId string, operationType int, maxTime int) error {
 	before_time := time.Now()
 
@@ -687,12 +694,11 @@ func WaitContainerOperationDone(client *container.Service, project string, regio
 		after_time := time.Now()
 		diff := after_time.Sub(before_time)
 		if int(diff.Seconds()) > maxTime {
-			cblogger.Errorf("Forcing termination of Wait because the status of resource [%s] has not completed within [%d] seconds.", resourceId, maxTime)
-			return nil
+			err := fmt.Errorf("%w: operation %s did not complete within %d seconds", errContainerOperationTimeout, resourceId, maxTime)
+			cblogger.Error(err)
+			return err
 		}
 	}
-
-	return nil
 }
 
 // Get region list

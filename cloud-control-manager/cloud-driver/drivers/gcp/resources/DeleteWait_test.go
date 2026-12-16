@@ -115,10 +115,60 @@ func TestVPCWaitUsesSubnetRegion(t *testing.T) {
 		Credential: idrv.CredentialInfo{ProjectID: "p"},
 	}
 	// in the subnet's region the failed operation is seen and reported
-	if err := h.waitUntilCompleteInRegion("other-region", "123", false); err == nil {
+	if err := h.waitUntilCompleteInRegion("other-region", "123", false, nil); err == nil {
 		t.Fatalf("waitUntilCompleteInRegion() = nil, want the operation's error (paths: %v)", paths)
 	}
 	if len(paths) == 0 || !strings.Contains(paths[len(paths)-1], "/regions/other-region/operations/123") {
 		t.Errorf("operation looked up at %v, want .../regions/other-region/operations/123", paths)
+	}
+}
+
+func TestGCPResourceGone(t *testing.T) {
+	if gone, err := gcpResourceGone(nil); gone || err != nil {
+		t.Errorf("nil: got (%v, %v), want (false, nil)", gone, err)
+	}
+	if gone, err := gcpResourceGone(fmt.Errorf("wrap: %w", &googleapi.Error{Code: 404})); !gone || err != nil {
+		t.Errorf("404: got (%v, %v), want (true, nil)", gone, err)
+	}
+	if gone, err := gcpResourceGone(&googleapi.Error{Code: 503}); gone || err == nil {
+		t.Errorf("503: got (%v, %v), want (false, error)", gone, err)
+	}
+}
+
+// TestVPCDeleteWaitConfirmsGoneOn404 checks that a 404 on a delete operation ends the wait only
+// once the resource is really gone, and that repeated lookup errors are returned.
+func TestVPCDeleteWaitConfirmsGoneOn404(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"code":404,"message":"not found"}}`))
+	}))
+	defer srv.Close()
+	svc, err := compute.NewService(context.Background(), option.WithEndpoint(srv.URL+"/"), option.WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &GCPVPCHandler{Client: svc, Region: idrv.RegionInfo{Region: "r"}, Credential: idrv.CredentialInfo{ProjectID: "p"}}
+
+	calls := 0
+	err = h.waitUntilCompleteInRegion("r", "1", false, func() (bool, error) {
+		calls++
+		return calls >= 2, nil // still exists once, then gone
+	})
+	if err != nil || calls != 2 {
+		t.Fatalf("still exists then gone: got (err=%v, calls=%d), want (nil, 2)", err, calls)
+	}
+
+	calls = 0
+	errLookup := errors.New("lookup failed")
+	err = h.waitUntilCompleteInRegion("r", "1", true, func() (bool, error) {
+		calls++
+		return false, errLookup
+	})
+	if !errors.Is(err, errLookup) || calls != 3 {
+		t.Fatalf("lookup errors: got (err=%v, calls=%d), want (lookup error, 3)", err, calls)
 	}
 }

@@ -361,34 +361,45 @@ func (DiskHandler *AwsDiskHandler) DetachDisk(diskIID irs.IID, ownerVM irs.IID) 
 }
 
 // waitUntilVolumeDetachedFrom waits (up to 5 minutes) until the volume has no attachment to the instance.
+// A volume that no longer exists counts as detached. Up to 3 lookup errors in a row are tolerated.
 func waitUntilVolumeDetachedFrom(svc *ec2.EC2, volumeID string, instanceID string) error {
 	const interval = 3 * time.Second
 	const timeout = 5 * time.Minute
 	input := &ec2.DescribeVolumesInput{VolumeIds: []*string{aws.String(volumeID)}}
 	lastState := ""
-	for deadline := time.Now().Add(timeout); ; {
+	err := waitUntilGone(fmt.Sprintf("the volume %s to be detached from %s", volumeID, instanceID), timeout, interval, func() (bool, error) {
 		out, err := svc.DescribeVolumes(input)
+		if awsErrCode(err) == "InvalidVolume.NotFound" {
+			return true, nil
+		}
 		if err != nil {
-			return fmt.Errorf("failed to describe the volume %s while waiting for the detach: %v", volumeID, err)
+			return false, err
 		}
-		if len(out.Volumes) == 0 {
-			return fmt.Errorf("the volume %s was not found while waiting for the detach", volumeID)
+		detached, state := volumeDetachedFrom(out.Volumes, instanceID)
+		if state != "" {
+			lastState = state
 		}
-		attached := false
-		for _, a := range out.Volumes[0].Attachments {
-			if a.InstanceId != nil && (instanceID == "" || *a.InstanceId == instanceID) {
-				attached = true
-				lastState = aws.StringValue(a.State)
-			}
-		}
-		if !attached {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("the volume %s was not detached from %s within %v (last state: %s)", volumeID, instanceID, timeout, lastState)
-		}
-		time.Sleep(interval)
+		return detached, nil
+	})
+	if err != nil {
+		return fmt.Errorf("%w (last attachment state: %s)", err, lastState)
 	}
+	return nil
+}
+
+// volumeDetachedFrom reports whether the described volume has no attachment to the instance
+// (any instance if instanceID is ""), and the state of a remaining attachment. An empty list
+// (the volume no longer exists) counts as detached.
+func volumeDetachedFrom(volumes []*ec2.Volume, instanceID string) (bool, string) {
+	if len(volumes) == 0 {
+		return true, ""
+	}
+	for _, a := range volumes[0].Attachments {
+		if a.InstanceId != nil && (instanceID == "" || *a.InstanceId == instanceID) {
+			return false, aws.StringValue(a.State)
+		}
+	}
+	return true, ""
 }
 
 /*
