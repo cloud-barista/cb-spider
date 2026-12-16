@@ -296,8 +296,39 @@ func (vpcHandler *NcpVpcVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	}
 	LoggingInfo(callLogInfo, callLogStart)
 
+	// NCP deletes the VPC asynchronously: wait until it is no longer listed.
+	if err := vpcHandler.waitForVpcDeleted(vpcIID.SystemId); err != nil {
+		newErr := fmt.Errorf("failed to wait for the VPC deletion: %w", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+
 	cblogger.Infof("Succeeded in Deleting the VPC!! : [%s]", vpcIID.SystemId)
 	return true, nil
+}
+
+// waitForVpcDeleted waits until the VPC is no longer listed.
+func (vpcHandler *NcpVpcVPCHandler) waitForVpcDeleted(vpcNo string) error {
+	return ncpWaitUntil("the deletion of VPC "+vpcNo, ncpDeleteWaitTimeout, ncpWaitInterval, func() (ncpWaitState, error) {
+		result, err := vpcHandler.VPCClient.V2Api.GetVpcList(&vpc.GetVpcListRequest{
+			RegionCode: &vpcHandler.RegionInfo.Region,
+			VpcNoList:  []*string{ncloud.String(vpcNo)},
+		})
+		if err != nil {
+			return ncpWaitState{}, err
+		}
+		for _, v := range result.VpcList {
+			if v != nil && ncloud.StringValue(v.VpcNo) == vpcNo {
+				status := ""
+				if v.VpcStatus != nil {
+					status = ncloud.StringValue(v.VpcStatus.Code)
+				}
+				return ncpWaitState{status: status}, nil
+			}
+		}
+		return ncpWaitState{done: true}, nil
+	})
 }
 
 // Only When any Subnet exists already(because of NetworkACLNo)

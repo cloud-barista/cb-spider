@@ -12,6 +12,7 @@ package resources
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/NaverCloudPlatform/ncloud-sdk-go-v2/ncloud"
@@ -103,12 +104,9 @@ func (h *NcpVpcPublicIPHandler) waitForPublicIPStable(systemId string) {
 		})
 		if pollErr == nil && len(pollResp.PublicIpInstanceList) > 0 {
 			pip := pollResp.PublicIpInstanceList[0]
-			statusCode := ""
-			if pip.PublicIpInstanceStatus != nil {
-				statusCode = ncloud.StringValue(pip.PublicIpInstanceStatus.Code)
-			}
+			statusCode, operation := ncpPublicIPStatus(pip)
 			statusStable := statusCode != "" && statusCode != "INIT" && statusCode != "CREAT"
-			opClear := pip.PublicIpInstanceOperation == nil || ncloud.StringValue(pip.PublicIpInstanceOperation.Code) == ""
+			opClear := operation == ""
 			if statusStable && opClear {
 				return
 			}
@@ -207,9 +205,84 @@ func (h *NcpVpcPublicIPHandler) DeletePublicIP(publicIPIID irs.IID) (bool, error
 		LoggingError(hiscallInfo, err)
 		return false, err
 	}
+
+	// NCP deletes the Public IP asynchronously: wait until it is no longer listed.
+	if err := h.waitForPublicIPDeleted(systemId); err != nil {
+		newErr := fmt.Errorf("failed to wait for the Public IP deletion: %w", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(hiscallInfo, newErr)
+		return false, newErr
+	}
 	LoggingInfo(hiscallInfo, start)
 
 	return true, nil
+}
+
+// getNcpPublicIP returns the Public IP instance, or nil if NCP no longer lists it.
+func (h *NcpVpcPublicIPHandler) getNcpPublicIP(systemId string) (*vserver.PublicIpInstance, error) {
+	resp, err := h.VMClient.V2Api.GetPublicIpInstanceList(&vserver.GetPublicIpInstanceListRequest{
+		RegionCode:             ncloud.String(h.RegionInfo.Region),
+		PublicIpInstanceNoList: []*string{ncloud.String(systemId)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, pip := range resp.PublicIpInstanceList {
+		if pip != nil && ncloud.StringValue(pip.PublicIpInstanceNo) == systemId {
+			return pip, nil
+		}
+	}
+	return nil, nil
+}
+
+// ncpPublicIPStatus returns the status code and the in-flight operation code of a Public IP.
+// NCP reports no operation as an empty code or as "NULL".
+func ncpPublicIPStatus(pip *vserver.PublicIpInstance) (status string, operation string) {
+	if pip.PublicIpInstanceStatus != nil {
+		status = ncloud.StringValue(pip.PublicIpInstanceStatus.Code)
+	}
+	if pip.PublicIpInstanceOperation != nil {
+		operation = ncloud.StringValue(pip.PublicIpInstanceOperation.Code)
+	}
+	if strings.EqualFold(operation, "NULL") {
+		operation = ""
+	}
+	return status, operation
+}
+
+// waitForPublicIPDeleted waits until the Public IP is no longer listed.
+func (h *NcpVpcPublicIPHandler) waitForPublicIPDeleted(systemId string) error {
+	return ncpWaitUntil("the deletion of Public IP "+systemId, ncpDeleteWaitTimeout, ncpWaitInterval, func() (ncpWaitState, error) {
+		pip, err := h.getNcpPublicIP(systemId)
+		if err != nil {
+			return ncpWaitState{}, err
+		}
+		if pip == nil {
+			return ncpWaitState{done: true}, nil
+		}
+		status, operation := ncpPublicIPStatus(pip)
+		return ncpWaitState{status: status + "/" + operation}, nil
+	})
+}
+
+// waitForPublicIPDisassociated waits until the Public IP has no server and no in-flight operation,
+// so that the next Associate/Delete is accepted.
+func (h *NcpVpcPublicIPHandler) waitForPublicIPDisassociated(systemId string) error {
+	return ncpWaitUntil("the disassociation of Public IP "+systemId, ncpDetachWaitTimeout, ncpWaitInterval, func() (ncpWaitState, error) {
+		pip, err := h.getNcpPublicIP(systemId)
+		if err != nil {
+			return ncpWaitState{}, err
+		}
+		if pip == nil {
+			return ncpWaitState{}, fmt.Errorf("Public IP %s is no longer listed", systemId)
+		}
+		status, operation := ncpPublicIPStatus(pip)
+		server := ncloud.StringValue(pip.ServerInstanceNo)
+		return ncpWaitState{
+			status: status + "/" + operation + " server=" + server,
+			done:   server == "" && operation == "" && status != "" && status != "INIT" && status != "CREAT",
+		}, nil
+	})
 }
 
 func (h *NcpVpcPublicIPHandler) extractPublicIPInfo(pip *vserver.PublicIpInstance) irs.PublicIPInfo {
@@ -323,8 +396,12 @@ func (h *NcpVpcPublicIPHandler) DisassociatePublicIP(publicIPIID irs.IID) (bool,
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	// Same as AssociatePublicIP: let NCP finish the disassociation before the next Associate/Delete.
-	h.waitForPublicIPStable(pipInfo.IId.SystemId)
+	// Let NCP finish the disassociation before the next Associate/Delete; report a failure if it does not.
+	if err := h.waitForPublicIPDisassociated(pipInfo.IId.SystemId); err != nil {
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return false, err
+	}
 
 	return true, nil
 }

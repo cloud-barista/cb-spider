@@ -9,6 +9,7 @@
 package resources
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -295,24 +296,74 @@ func (myImageHandler *NcpVpcMyImageHandler) DeleteMyImage(myImageIID irs.IID) (b
 	cblogger.Info("Succeeded in Deleting the Snapshot Image.")
 
 	// deleteServerImage does not auto-delete the underlying block storage snapshots; delete them explicitly.
+	// A snapshot can still be in use by the image being deleted, so a rejected delete is retried
+	// until the snapshot is gone; a snapshot left behind is reported as an error.
+	var snapErrs []error
 	for _, bsm := range result.ServerImageList[0].BlockStorageMappingList {
 		if bsm.BlockStorageSnapshotInstanceNo == nil {
 			continue
 		}
 		snapshotNoStr := strconv.Itoa(int(ncloud.Int32Value(bsm.BlockStorageSnapshotInstanceNo)))
-		delSnapReq := vserver.DeleteBlockStorageSnapshotInstancesRequest{
-			RegionCode:                         ncloud.String(myImageHandler.RegionInfo.Region),
-			BlockStorageSnapshotInstanceNoList: []*string{ncloud.String(snapshotNoStr)},
+		if err := myImageHandler.deleteSnapshotUntilGone(snapshotNoStr); err != nil {
+			snapErrs = append(snapErrs, err)
+			continue
 		}
-		_, snapErr := myImageHandler.VMClient.V2Api.DeleteBlockStorageSnapshotInstances(&delSnapReq)
-		if snapErr != nil {
-			cblogger.Warnf("Failed to Delete BlockStorageSnapshot [%s] for MyImage [%s]: [%v]", snapshotNoStr, myImageIID.SystemId, snapErr)
-		} else {
-			cblogger.Infof("Deleted BlockStorageSnapshot [%s] for MyImage [%s]", snapshotNoStr, myImageIID.SystemId)
-		}
+		cblogger.Infof("Deleted BlockStorageSnapshot [%s] for MyImage [%s]", snapshotNoStr, myImageIID.SystemId)
+	}
+	if len(snapErrs) > 0 {
+		newErr := fmt.Errorf("the MyImage [%s] is deleted, but not all of its block storage snapshots: %w", myImageIID.SystemId, errors.Join(snapErrs...))
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
 	}
 
 	return true, nil
+}
+
+// deleteSnapshotUntilGone deletes a block storage snapshot and waits until it is no longer listed.
+// The delete is retried while NCP rejects it (e.g. the snapshot is still used by an image being deleted).
+func (myImageHandler *NcpVpcMyImageHandler) deleteSnapshotUntilGone(snapshotNo string) error {
+	var lastDeleteErr error
+	err := ncpWaitUntil("the deletion of BlockStorageSnapshot "+snapshotNo, ncpDeleteWaitTimeout, ncpWaitInterval, func() (ncpWaitState, error) {
+		list, err := myImageHandler.VMClient.V2Api.GetBlockStorageSnapshotInstanceList(&vserver.GetBlockStorageSnapshotInstanceListRequest{
+			RegionCode:                         ncloud.String(myImageHandler.RegionInfo.Region),
+			BlockStorageSnapshotInstanceNoList: []*string{ncloud.String(snapshotNo)},
+		})
+		if err != nil {
+			return ncpWaitState{}, err
+		}
+		var snapshot *vserver.BlockStorageSnapshotInstance
+		for _, s := range list.BlockStorageSnapshotInstanceList {
+			if s != nil && ncloud.StringValue(s.BlockStorageSnapshotInstanceNo) == snapshotNo {
+				snapshot = s
+			}
+		}
+		if snapshot == nil {
+			return ncpWaitState{done: true}, nil
+		}
+		status, operation := "", ""
+		if snapshot.BlockStorageSnapshotInstanceStatus != nil {
+			status = ncloud.StringValue(snapshot.BlockStorageSnapshotInstanceStatus.Code)
+		}
+		if snapshot.BlockStorageSnapshotInstanceOperation != nil {
+			operation = ncloud.StringValue(snapshot.BlockStorageSnapshotInstanceOperation.Code)
+		}
+		if operation == "" || strings.EqualFold(operation, "NULL") {
+			_, delErr := myImageHandler.VMClient.V2Api.DeleteBlockStorageSnapshotInstances(&vserver.DeleteBlockStorageSnapshotInstancesRequest{
+				RegionCode:                         ncloud.String(myImageHandler.RegionInfo.Region),
+				BlockStorageSnapshotInstanceNoList: []*string{ncloud.String(snapshotNo)},
+			})
+			if delErr != nil && (lastDeleteErr == nil || lastDeleteErr.Error() != delErr.Error()) {
+				cblogger.Infof("the delete of BlockStorageSnapshot [%s] was rejected (status '%s'); retrying: %v", snapshotNo, status, delErr)
+			}
+			lastDeleteErr = delErr
+		}
+		return ncpWaitState{status: status + "/" + operation}, nil
+	})
+	if err != nil && lastDeleteErr != nil {
+		return fmt.Errorf("%w (last delete error: %v)", err, lastDeleteErr)
+	}
+	return err
 }
 
 // Waiting for up to 500 seconds during Taking a Snapshot from a VM
