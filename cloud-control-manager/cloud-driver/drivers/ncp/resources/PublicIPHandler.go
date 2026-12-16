@@ -274,7 +274,7 @@ func (h *NcpVpcPublicIPHandler) waitForPublicIPDisassociated(systemId string) er
 			return ncpWaitState{}, err
 		}
 		if pip == nil {
-			return ncpWaitState{}, fmt.Errorf("Public IP %s is no longer listed", systemId)
+			return ncpWaitState{}, fmt.Errorf("public IP %s is no longer listed", systemId)
 		}
 		status, operation := ncpPublicIPStatus(pip)
 		server := ncloud.StringValue(pip.ServerInstanceNo)
