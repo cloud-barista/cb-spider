@@ -709,22 +709,20 @@ var errNcpRDBMSNotFound = errors.New("not found")
 
 // waitForRDBMSDeleted polls until the instance disappears from the instance lists.
 // It relies on GetRDBMS returning errNcpRDBMSNotFound only for a confirmed absence;
-// other lookup errors are retried until the timeout.
+// other lookup errors are tolerated up to ncpWaitMaxConsecutiveErrors in a row.
+// The status is not checked for failure: unknown NCP statuses are mapped to Error.
 func (handler *NcpVpcRDBMSHandler) waitForRDBMSDeleted(rdbmsIID irs.IID, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	return ncpWaitUntil(fmt.Sprintf("RDBMS instance '%s' to be deleted", rdbmsIID.SystemId), timeout, 15*time.Second, func() (ncpWaitState, error) {
 		info, err := handler.GetRDBMS(rdbmsIID)
 		if err != nil {
 			if errors.Is(err, errNcpRDBMSNotFound) {
-				return nil
+				return ncpWaitState{done: true}, nil
 			}
-			cblogger.Warnf("NCP RDBMS %s: lookup failed while waiting for deletion: %v; retrying", rdbmsIID.SystemId, err)
-		} else {
-			cblogger.Infof("NCP RDBMS %s status while waiting for deletion: %s", rdbmsIID.SystemId, info.Status)
+			cblogger.Warnf("NCP RDBMS %s: lookup failed while waiting for deletion: %v", rdbmsIID.SystemId, err)
+			return ncpWaitState{}, err
 		}
-		time.Sleep(15 * time.Second)
-	}
-	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be deleted", timeout, rdbmsIID.SystemId)
+		return ncpWaitState{status: string(info.Status)}, nil
+	})
 }
 
 // ncpRDBMSMatches reports whether a listed instance is the one the IID refers to.

@@ -624,6 +624,13 @@ func (handler *OpenStackRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error
 		instanceID = foundID
 	}
 
+	// While deleting, Trove reports ERROR when the deletion fails, but an instance that was
+	// already in ERROR keeps reporting ERROR until it is gone; stop on ERROR only for the others.
+	stopOnError := false
+	if inst, getErr := instances.Get(context.TODO(), handler.DBClient, instanceID).Extract(); getErr == nil {
+		stopOnError = strings.ToUpper(inst.Status) != "ERROR"
+	}
+
 	// Trove automatically releases the floating IP for is_public instances on deletion.
 	result := instances.Delete(context.TODO(), handler.DBClient, instanceID)
 	if result.Err != nil {
@@ -636,7 +643,7 @@ func (handler *OpenStackRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error
 	// drop the metadata (and the user does not delete the network/subnet, whose ports are
 	// still in use) while the instance still exists. On a timeout an error is returned, so
 	// the metadata is kept and the deletion can be checked later.
-	if err := handler.waitForTroveDeleted(instanceID, 30*time.Minute); err != nil {
+	if err := handler.waitForTroveDeleted(instanceID, 30*time.Minute, stopOnError); err != nil {
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
 		return false, err
@@ -708,21 +715,31 @@ func joinFlavorNames(fl []computeflavors.Flavor) string {
 // waitForTroveActive polls the Trove instance status every 10 s until it
 // reaches ACTIVE (or ERROR / timeout).
 // waitForTroveDeleted polls until the Trove instance is no longer found (404).
-func (handler *OpenStackRDBMSHandler) waitForTroveDeleted(instanceID string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+// Trove reports SHUTDOWN while deleting and ERROR when the deletion fails; with stopOnError
+// the wait stops at once on ERROR. Other lookup errors are tolerated up to 3 in a row.
+func (handler *OpenStackRDBMSHandler) waitForTroveDeleted(instanceID string, timeout time.Duration, stopOnError bool) error {
+	err := pollUntil(timeout, 10*time.Second, 3, func() (bool, error) {
 		inst, err := instances.Get(context.TODO(), handler.DBClient, instanceID).Extract()
 		if err != nil {
 			if isNotFoundError(err) {
-				return nil
+				return true, nil
 			}
-			cblogger.Warnf("Trove instance %s: get failed while waiting for deletion: %v; retrying", instanceID, err)
-		} else {
-			cblogger.Infof("Trove instance %s status while waiting for deletion: %s", instanceID, inst.Status)
+			cblogger.Warnf("Trove instance %s: get failed while waiting for deletion: %v", instanceID, err)
+			return false, err
 		}
-		time.Sleep(10 * time.Second)
+		cblogger.Infof("Trove instance %s status while waiting for deletion: %s", instanceID, inst.Status)
+		if stopOnError && strings.ToUpper(inst.Status) == "ERROR" {
+			if inst.Fault != nil && inst.Fault.Message != "" {
+				return false, stopPolling(fmt.Errorf("the instance entered ERROR status: %s (%s)", inst.Fault.Message, inst.Fault.Details))
+			}
+			return false, stopPolling(errors.New("the instance entered ERROR status"))
+		}
+		return false, nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to wait for RDBMS instance '%s' to be deleted: %w", instanceID, err)
 	}
-	return fmt.Errorf("timed out after %v waiting for RDBMS instance '%s' to be deleted", timeout, instanceID)
+	return nil
 }
 
 func (handler *OpenStackRDBMSHandler) waitForTroveActive(instanceID string, timeoutSec int) error {

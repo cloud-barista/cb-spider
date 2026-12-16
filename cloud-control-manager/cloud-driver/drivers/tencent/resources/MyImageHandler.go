@@ -2,6 +2,7 @@ package resources
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
@@ -252,9 +253,14 @@ func (myImageHandler *TencentMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 	}
 
 	// Delete the snapshot
-	_, snapshotErr := myImageHandler.DeleteSnapshotById(snapshotIds)
-	if snapshotErr != nil {
-		cblogger.Error(snapshotErr)
+	if len(snapshotIds) > 0 {
+		_, snapshotErr := myImageHandler.DeleteSnapshotById(snapshotIds)
+		if snapshotErr != nil {
+			err := fmt.Errorf("the MyImage %s was deleted but its snapshots %v were not, delete them manually: %w", myImageIID.SystemId, snapshotIds, snapshotErr)
+			cblogger.Error(err)
+			LoggingError(hiscallInfo, err)
+			return false, err
+		}
 	}
 
 	return true, nil
