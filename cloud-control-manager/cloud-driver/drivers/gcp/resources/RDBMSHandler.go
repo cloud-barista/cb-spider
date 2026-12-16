@@ -616,9 +616,13 @@ func (handler *GCPRDBMSHandler) DeleteRDBMS(rdbmsIID irs.IID) (bool, error) {
 	// Disable deletion protection if needed
 	if instance.Settings != nil && instance.Settings.DeletionProtectionEnabled {
 		instance.Settings.DeletionProtectionEnabled = false
-		_, err = handler.Client.Instances.Update(projectId, rdbmsIID.SystemId, instance).Do()
+		updateOp, err := handler.Client.Instances.Update(projectId, rdbmsIID.SystemId, instance).Do()
 		if err != nil {
 			return false, fmt.Errorf("failed to disable deletion protection: %w", err)
+		}
+		// the delete is refused while the update that turns deletion protection off is still running
+		if err := handler.waitForOperation(projectId, updateOp.Name); err != nil {
+			return false, fmt.Errorf("failed waiting for deletion protection to be disabled: %w", err)
 		}
 	}
 

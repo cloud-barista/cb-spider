@@ -594,9 +594,9 @@ func (VPCHandler *AwsVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	errIgw := VPCHandler.DeleteAllIGW(vpcInfo.IId.SystemId)
 	if errIgw != nil {
 		cblogger.Error("Failed to delete all IGWs : ", errIgw)
-	} else {
-		cblogger.Info("All IGWs deleted")
+		return false, fmt.Errorf("failed to delete the IGWs of VPC %s: %w", vpcInfo.IId.SystemId, errIgw)
 	}
+	cblogger.Info("All IGWs deleted")
 
 	input := &ec2.DeleteVpcInput{
 		VpcId: aws.String(vpcInfo.IId.SystemId),
@@ -747,15 +747,33 @@ func (VPCHandler *AwsVPCHandler) DeleteAllIGW(vpcId string) error {
 	cblogger.Info(result)
 	cblogger.Debug(result)
 
-	// remove all attached IGWs so that the VPC can be deleted; errors are ignored
+	// remove all attached IGWs so that the VPC can be deleted. An IGW that is already
+	// detached or gone is fine; any other error is returned so that the IGW is not left behind.
+	var errs []error
 	for _, curIgw := range result.InternetGateways {
+		igwId := aws.StringValue(curIgw.InternetGatewayId)
 		// detach the IGW before deleting it
-		VPCHandler.DetachInternetGateway(vpcId, *curIgw.InternetGatewayId)
+		if err := ignoreIGWGoneError(VPCHandler.DetachInternetGateway(vpcId, igwId)); err != nil {
+			errs = append(errs, fmt.Errorf("failed to detach IGW %s from VPC %s: %w", igwId, vpcId, err))
+			continue
+		}
 		// delete the IGW
-		VPCHandler.DeleteIGW(*curIgw.InternetGatewayId)
+		if err := ignoreIGWGoneError(VPCHandler.DeleteIGW(igwId)); err != nil {
+			errs = append(errs, fmt.Errorf("failed to delete IGW %s: %w", igwId, err))
+		}
 	}
 
-	return nil
+	return errors.Join(errs...)
+}
+
+// ignoreIGWGoneError returns nil for an IGW detach/delete error meaning the IGW is already
+// detached or gone, and err otherwise.
+func ignoreIGWGoneError(err error) error {
+	switch awsErrCode(err) {
+	case "Gateway.NotAttached", "InvalidInternetGatewayID.NotFound":
+		return nil
+	}
+	return err
 }
 
 // DetachInternetGateway detaches the IGW from the VPC.
