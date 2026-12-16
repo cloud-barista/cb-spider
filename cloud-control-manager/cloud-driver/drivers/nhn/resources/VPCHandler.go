@@ -1631,35 +1631,21 @@ func (vpcHandler *NhnCloudVPCHandler) waitForGatewayDeletion(gatewayId string, t
 	startTime := time.Now()
 	cblogger.Infof("  ⏳ Waiting for gateway deletion to complete...")
 
-	for {
-		elapsed := time.Since(startTime)
-
-		// Check timeout
-		if elapsed > timeout {
-			return fmt.Errorf("timeout after %v waiting for gateway deletion", elapsed.Round(time.Second))
-		}
-
-		// Try to get the gateway
-		getResult := igw.Get(vpcHandler.NetworkClient, gatewayId)
-		_, err := getResult.Extract()
-
+	// 404 (or 'Not found internetgateway') means deleted; state 'error' stops the wait at once;
+	// other lookup errors are tolerated up to nhnWaitMaxConsecutiveErrors in a row.
+	err := nhnWaitUntil("gateway "+gatewayId+" deletion", timeout, checkInterval, func() (nhnWaitState, error) {
+		gw, err := igw.Get(vpcHandler.NetworkClient, gatewayId).Extract()
 		if err != nil {
-			// If 404, gateway is deleted
-			if nhnstack.ResponseCodeIs(err, 404) {
-				cblogger.Infof("  ✅ Gateway deletion verified after %v", elapsed.Round(time.Second))
-				return nil
-			} else if strings.Contains(err.Error(), "Not found internetgateway") {
-				cblogger.Infof("  ✅ Gateway deletion verified after %v", elapsed.Round(time.Second))
-				return nil
+			if nhnIsNotFound(err) || strings.Contains(err.Error(), "Not found internetgateway") {
+				return nhnWaitState{done: true, status: "not found"}, nil
 			}
-
-			// Other errors might indicate temporary issues
-			cblogger.Infof("  [%v] Error checking deletion status: %v", elapsed.Round(time.Second), err)
-		} else {
-			// Gateway still exists
-			cblogger.Infof("  [%v] Gateway still exists, continuing to wait...", elapsed.Round(time.Second))
+			return nhnWaitState{}, err
 		}
-
-		time.Sleep(checkInterval)
+		return nhnGatewayDeleteState(gw.State), nil
+	})
+	if err != nil {
+		return err
 	}
+	cblogger.Infof("  ✅ Gateway deletion verified after %v", time.Since(startTime).Round(time.Second))
+	return nil
 }

@@ -697,39 +697,35 @@ func (nlbHandler *NhnCloudNLBHandler) waitingNLBPoolActive(poolID string) (bool,
 	}
 	lbID := listener.Loadbalancers[0].ID
 
-	curRetry := 0
-	maxRetry := 360
-	for {
-		curRetry++
-
-		listener, err := nlbHandler.getRawListenerById(listenerID)
-		if err == nil {
-			if listener.DefaultPoolID == poolID {
-
-				rawLB, err := nlbHandler.getRawNLB(irs.IID{SystemId: lbID})
-				if err == nil {
-					status := fmt.Sprintf("%v", rawLB["provisioning_status"])
-					switch strings.ToUpper(status) {
-					case "ACTIVE":
-						cblogger.Infof("Listener %s successfully bound with pool %s and LB %s is ACTIVE",
-							listenerID, poolID, lbID)
-						return true, nil
-					case "ERROR":
-						return false, fmt.Errorf("loadbalancer %s provisioning ERROR", lbID)
-					}
-				}
-			} else {
-				cblogger.Infof("Listener %s still has no default_pool_id (expected %s), retry %d/%d",
-					listenerID, poolID, curRetry, maxRetry)
+	// Wait until the listener is bound with the pool and the LB is ACTIVE again.
+	// Lookup errors are tolerated up to nhnWaitMaxConsecutiveErrors in a row; ERROR stops at once.
+	err = nhnWaitUntil(fmt.Sprintf("pool %s on listener %s and LB %s to be ACTIVE", poolID, listenerID, lbID),
+		6*time.Minute, nhnWaitInterval, func() (nhnWaitState, error) {
+			listener, err := nlbHandler.getRawListenerById(listenerID)
+			if err != nil {
+				return nhnWaitState{}, err
 			}
-		}
-
-		if curRetry > maxRetry {
-			return false, fmt.Errorf("timeout: listener %s default_pool_id not set to %s after %d retries",
-				listenerID, poolID, maxRetry)
-		}
-		time.Sleep(1 * time.Second)
+			if listener.DefaultPoolID != poolID {
+				return nhnWaitState{status: "listener default_pool_id not set to " + poolID}, nil
+			}
+			rawLB, err := nlbHandler.getRawNLB(irs.IID{SystemId: lbID})
+			if err != nil {
+				return nhnWaitState{}, err
+			}
+			status := fmt.Sprintf("%v", rawLB["provisioning_status"])
+			switch strings.ToUpper(status) {
+			case "ACTIVE":
+				return nhnWaitState{done: true, status: status}, nil
+			case "ERROR":
+				return nhnWaitState{failed: true, status: status}, nil
+			}
+			return nhnWaitState{status: status}, nil
+		})
+	if err != nil {
+		return false, err
 	}
+	cblogger.Infof("Listener %s successfully bound with pool %s and LB %s is ACTIVE", listenerID, poolID, lbID)
+	return true, nil
 }
 
 func (nlbHandler *NhnCloudNLBHandler) getRawMonitorById(monitorID string) (*monitors.Monitor, error) {
@@ -1275,6 +1271,11 @@ func (nlbHandler *NhnCloudNLBHandler) detachPoolMembers(poolID string, vmIIDs []
 				if err := pools.DeleteMember(nlbHandler.NetworkClient, poolID, m.ID).ExtractErr(); err != nil {
 					return fmt.Errorf("failed to detach member %s: %v", m.ID, err)
 				}
+				// The member delete is asynchronous and the LB rejects a next change while it is
+				// PENDING_UPDATE: wait until the pool's LB is ACTIVE again.
+				if _, err := nlbHandler.waitingNLBPoolActive(poolID); err != nil {
+					return fmt.Errorf("failed waiting for pool %s to be ACTIVE after detaching member %s: %v", poolID, m.ID, err)
+				}
 			}
 		}
 	}
@@ -1522,6 +1523,23 @@ func (nlbHandler *NhnCloudNLBHandler) cleanUpNLB(nlbIID irs.IID) error {
 		loadbalancers.DeleteOpts{Cascade: true},
 	).ExtractErr(); err != nil {
 		newErr := fmt.Errorf("failed to delete loadbalancer %s: %s", lbID, err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return newErr
+	}
+
+	// The cascade delete is asynchronous: wait until the loadbalancer is gone (404 or DELETED).
+	if err := nhnWaitUntil("loadbalancer "+lbID+" to be deleted", nhnDeleteWaitTimeout, nhnWaitInterval, func() (nhnWaitState, error) {
+		lb, getErr := loadbalancers.Get(nlbHandler.NetworkClient, lbID).Extract()
+		if getErr != nil {
+			if nhnIsNotFound(getErr) {
+				return nhnWaitState{done: true, status: "not found"}, nil
+			}
+			return nhnWaitState{}, getErr
+		}
+		return nhnLBDeleteState(lb.ProvisioningStatus), nil
+	}); err != nil {
+		newErr := fmt.Errorf("failed to wait for loadbalancer %s to be deleted: %s", lbID, err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return newErr

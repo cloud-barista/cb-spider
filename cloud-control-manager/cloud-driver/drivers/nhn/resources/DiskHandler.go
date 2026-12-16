@@ -299,6 +299,24 @@ func (diskHandler *NhnCloudDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
 	}
+
+	// The volume delete is asynchronous: wait until the volume is gone (404).
+	err = nhnWaitUntil("volume "+nhnVolume.ID+" to be deleted", nhnDeleteWaitTimeout, nhnWaitInterval, func() (nhnWaitState, error) {
+		vol, getErr := volumes.Get(diskHandler.VolumeClient, nhnVolume.ID).Extract()
+		if getErr != nil {
+			if nhnIsNotFound(getErr) {
+				return nhnWaitState{done: true, status: "not found"}, nil
+			}
+			return nhnWaitState{}, getErr
+		}
+		return nhnVolumeDeleteState(vol.Status), nil
+	})
+	if err != nil {
+		newErr := fmt.Errorf("failed to wait for the disk volume to be deleted: %v", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
 	LoggingInfo(callLogInfo, start)
 
 	return true, nil
