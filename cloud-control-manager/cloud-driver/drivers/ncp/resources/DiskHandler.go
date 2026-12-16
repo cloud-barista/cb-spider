@@ -302,11 +302,39 @@ func (diskHandler *NcpVpcDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) 
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
-	} else {
-		cblogger.Info("Succeeded in Deleting the Block Storage.")
 	}
 
+	// NCP deletes the block storage asynchronously: wait until it is no longer listed.
+	if err := diskHandler.waitForDiskDeleted(diskIID.SystemId); err != nil {
+		newErr := fmt.Errorf("failed to wait for the Block Storage deletion: %w", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
+	cblogger.Info("Succeeded in Deleting the Block Storage.")
+
 	return true, nil
+}
+
+// waitForDiskDeleted waits until the block storage is no longer listed.
+// A block storage in 'error' stops the wait at once.
+func (diskHandler *NcpVpcDiskHandler) waitForDiskDeleted(diskNo string) error {
+	return ncpWaitUntil("the deletion of Block Storage "+diskNo, ncpDeleteWaitTimeout, ncpWaitInterval, func() (ncpWaitState, error) {
+		result, err := diskHandler.VMClient.V2Api.GetBlockStorageInstanceList(&vserver.GetBlockStorageInstanceListRequest{
+			RegionCode:                 ncloud.String(diskHandler.RegionInfo.Region),
+			BlockStorageInstanceNoList: []*string{ncloud.String(diskNo)},
+		})
+		if err != nil {
+			return ncpWaitState{}, err
+		}
+		for _, storage := range result.BlockStorageInstanceList {
+			if storage != nil && ncloud.StringValue(storage.BlockStorageInstanceNo) == diskNo {
+				status := ncloud.StringValue(storage.BlockStorageInstanceStatusName)
+				return ncpWaitState{status: status, failed: strings.EqualFold(status, "error")}, nil
+			}
+		}
+		return ncpWaitState{done: true}, nil
+	})
 }
 
 func (diskHandler *NcpVpcDiskHandler) AttachDisk(diskIID irs.IID, vmIID irs.IID) (irs.DiskInfo, error) {
@@ -561,38 +589,31 @@ func (diskHandler *NcpVpcDiskHandler) waitForDiskAttachment(diskIID irs.IID) (ir
 	}
 }
 
-// Waiting for up to 500 seconds during Disk Attachment
+// waitForDiskDetachment waits until the disk is no longer attached (or being attached/detached).
+// A disk in 'Error' stops the wait at once; a few lookup errors in a row are tolerated.
 func (diskHandler *NcpVpcDiskHandler) waitForDiskDetachment(diskIID irs.IID) (irs.DiskStatus, error) {
-	curRetryCnt := 0
-	maxRetryCnt := 500
-	for {
-		curStatus, err := diskHandler.GetDiskStatus(diskIID)
+	var curStatus irs.DiskStatus
+	err := ncpWaitUntil("the detachment of disk "+diskIID.SystemId, ncpDeleteWaitTimeout, ncpWaitInterval, func() (ncpWaitState, error) {
+		status, err := diskHandler.GetDiskStatus(diskIID)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Get the Disk Status : [%v] ", err)
-			cblogger.Error(newErr.Error())
-			return "Failed. ", newErr
-		} else {
-			cblogger.Infof("Succeeded in Getting the Disk Status : [%s]", curStatus)
+			return ncpWaitState{}, err
 		}
-
-		cblogger.Infof("==> Disk Status : [%s]", string(curStatus))
-
-		switch string(curStatus) {
-		case string(irs.DiskCreating), string(irs.DiskAttached), string(irs.DiskDeleting), string(irs.DiskError), "Unknown" :
-			curRetryCnt++
-			cblogger.Infof("The Disk is still [%s], so wait for a second more during the Disk 'Detachment'.", string(curStatus))
-			time.Sleep(time.Second * 2)
-			if curRetryCnt > maxRetryCnt {
-				newErr := fmt.Errorf("Despite waiting for a long time(%d sec), the Disk status is '%s', so it is forcibly finished.", maxRetryCnt, string(curStatus))
-				cblogger.Error(newErr.Error())
-				return "Failed. ", newErr
-			}
+		curStatus = status
+		switch status {
+		case irs.DiskCreating, irs.DiskAttached, irs.DiskDeleting, "Unknown":
+			return ncpWaitState{status: string(status)}, nil
+		case irs.DiskError:
+			return ncpWaitState{status: string(status), failed: true}, nil
 		default:
-			cblogger.Infof("===> ### The Disk 'Detachment' is finished, stopping the waiting.")
-			return curStatus, nil
-			//break
+			return ncpWaitState{status: string(status), done: true}, nil
 		}
+	})
+	if err != nil {
+		cblogger.Error(err.Error())
+		return "Failed. ", err
 	}
+	cblogger.Infof("===> ### The Disk 'Detachment' is finished, stopping the waiting.")
+	return curStatus, nil
 }
 
 func (diskHandler *NcpVpcDiskHandler) GetDiskStatus(diskIID irs.IID) (irs.DiskStatus, error) {
