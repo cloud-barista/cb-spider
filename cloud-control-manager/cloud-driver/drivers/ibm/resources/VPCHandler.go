@@ -346,8 +346,10 @@ func (vpcHandler *IbmVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 			// Clean up public gateway before deleting subnet
 			err := vpcHandler.cleanupSubnetPublicGateway(*subnet.ID)
 			if err != nil {
-				cblogger.Warnf("Failed to cleanup public gateway for subnet %s: %v", *subnet.ID, err)
-				// Continue with subnet deletion even if public gateway cleanup fails
+				delErr := fmt.Errorf("failed to delete VPC: failed to cleanup public gateway for subnet %s: %w", *subnet.ID, err)
+				cblogger.Error(delErr.Error())
+				LoggingError(hiscallInfo, delErr)
+				return false, delErr
 			}
 
 			options := &vpcv1.DeleteSubnetOptions{}
@@ -545,7 +547,10 @@ func (vpcHandler *IbmVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs.IID)
 			// Step 1: Delete the subnet first
 			err = vpcHandler.cleanupSubnetPublicGateway(*subnet.ID)
 			if err != nil {
-				cblogger.Warnf("Failed to cleanup public gateway for subnet %s: %v", *subnet.ID, err)
+				delErr := fmt.Errorf("failed to delete subnet: failed to cleanup public gateway for subnet %s: %w", *subnet.ID, err)
+				cblogger.Error(delErr.Error())
+				LoggingError(hiscallInfo, delErr)
+				return false, delErr
 			}
 
 			options := &vpcv1.DeleteSubnetOptions{}
@@ -1083,10 +1088,11 @@ func (vpcHandler *IbmVPCHandler) cleanupSubnetPublicGateway(subnetId string) err
 	cblogger.Infof("Successfully detached public gateway %s from subnet %s", *publicGateway.ID, subnetId)
 
 	// Check if the public gateway is used by other subnets
+	// A failure here is returned: otherwise the detached gateway could be left behind silently.
 	err = vpcHandler.cleanupUnusedPublicGateway(*publicGateway.ID, *publicGateway.VPC.ID)
 	if err != nil {
-		cblogger.Warnf("Failed to cleanup unused public gateway: %v", err)
-		// Don't return error here as the main operation (detaching) succeeded
+		cblogger.Errorf("Failed to cleanup unused public gateway: %v", err)
+		return fmt.Errorf("failed to cleanup unused public gateway %s: %w", *publicGateway.ID, err)
 	}
 
 	return nil
