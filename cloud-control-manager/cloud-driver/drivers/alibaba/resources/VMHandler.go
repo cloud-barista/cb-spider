@@ -995,6 +995,9 @@ Resuming: the VM is being resumed
 Rebooting: the VM is being rebooted
 Terminating: the VM is being terminated
 */
+// ECS has no deleting/releasing status: an instance released with DeleteInstance (Force=true) stays
+// Running until it disappears. The ECS status is reported as is (no Terminating is made up while
+// TerminateVM waits), so GetVMStatus/ListVMStatus show Running during the release.
 func (vmHandler *AlibabaVMHandler) ConvertVMStatusString(vmStatus string) (irs.VMStatus, error) {
 	var resultStatus string
 	cblogger.Infof("vmStatus : [%s]", vmStatus)
