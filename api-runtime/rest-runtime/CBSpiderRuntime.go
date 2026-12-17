@@ -576,6 +576,8 @@ func getRoutes() []route {
 		{"DELETE", "/cluster/:Name/nodegroup/:NodeGroupName", RemoveNodeGroup},
 		{"PUT", "/cluster/:Name/nodegroup/:NodeGroupName/onautoscaling", SetNodeGroupAutoScaling},
 		{"PUT", "/cluster/:Name/nodegroup/:NodeGroupName/autoscalesize", ChangeNodeGroupScaling},
+		{"GET", "/cluster/:Name/nodegroup/:NodeGroupName/labels", GetNodeGroupLabels},
+		{"PUT", "/cluster/:Name/nodegroup/:NodeGroupName/labels", SetNodeGroupLabels},
 		{"PUT", "/cluster/:Name/upgrade", UpgradeCluster},
 		//-- for Storage Driver
 		{"GET", "/cluster/:Name/storagedriver", ListStorageDriver},
