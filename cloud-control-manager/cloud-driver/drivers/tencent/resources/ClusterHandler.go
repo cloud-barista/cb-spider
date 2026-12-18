@@ -895,18 +895,7 @@ func getNodeGroupInfo(access_key, access_secret, region_id, cluster_id, node_gro
 	// The lifecycle state of the current node pool.
 	// Valid values: creating, normal, updating, deleting, and deleted.
 	health_status := derefString(nodePool.LifeState)
-	status := irs.NodeGroupActive
-	if strings.EqualFold(health_status, "normal") {
-		status = irs.NodeGroupActive
-	} else if strings.EqualFold(health_status, "creating") {
-		status = irs.NodeGroupCreating
-	} else if strings.EqualFold(health_status, "removing") {
-		status = irs.NodeGroupUpdating // removing is a kind of updating?
-	} else if strings.EqualFold(health_status, "deleting") || strings.EqualFold(health_status, "deleted") {
-		status = irs.NodeGroupDeleting
-	} else if strings.EqualFold(health_status, "updating") {
-		status = irs.NodeGroupUpdating
-	}
+	status := convertNodePoolLifeState(health_status)
 
 	auto_scale_enalbed := strings.EqualFold(derefString(nodePool.AutoscalingGroupStatus), "ENABLED")
 
@@ -1386,4 +1375,22 @@ func (clusterHandler *TencentClusterHandler) ListIID() ([]*irs.IID, error) {
 		iidList = append(iidList, &iid)
 	}
 	return iidList, nil
+}
+
+// convertNodePoolLifeState maps a Tencent node pool LifeState to a Spider NodeGroupStatus.
+// An unknown or empty state is Inactive, not Active, so that callers waiting for Active
+// (e.g., after create) do not stop before the node pool is really ready.
+func convertNodePoolLifeState(lifeState string) irs.NodeGroupStatus {
+	switch strings.ToLower(lifeState) {
+	case "normal":
+		return irs.NodeGroupActive
+	case "creating":
+		return irs.NodeGroupCreating
+	case "updating", "removing":
+		return irs.NodeGroupUpdating
+	case "deleting", "deleted":
+		return irs.NodeGroupDeleting
+	default:
+		return irs.NodeGroupInactive
+	}
 }
