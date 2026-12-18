@@ -302,6 +302,14 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 	curStatus, errStatus := vmHandler.waitToGetVMInfo(newVMIID)
 	if errStatus != nil {
 		newErr := fmt.Errorf("Failed to Wait to Get VM Info!! [%v]", errStatus)
+		if errors.Is(errStatus, errNhnVMErrorState) {
+			// Delete the failed VM, so that it is not left on NHN Cloud without a Spider record.
+			if _, termErr := vmHandler.TerminateVM(newVMIID); termErr != nil {
+				newErr = fmt.Errorf("%v, and failed to delete the failed VM [%s]: %v", newErr, newNhnVM.ID, termErr)
+			} else {
+				newErr = fmt.Errorf("%v (the failed VM [%s] is being deleted)", newErr, newNhnVM.ID)
+			}
+		}
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return irs.VMInfo{}, newErr
@@ -336,7 +344,10 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 		return irs.VMInfo{}, newErr
 	}
 
-	vmInfo := irs.VMInfo{}
+	if !strings.EqualFold(nhnVM.Status, "active") {
+		// Return the VM info anyway: an empty VMInfo would be registered in Spider without the VM's ID.
+		cblogger.Warnf("The new VM [%s] is in status [%s], not active; no public IP is associated", newNhnVM.ID, nhnVM.Status)
+	}
 	if strings.EqualFold(nhnVM.Status, "active") {
 		if vmReqInfo.AssignPublicIP == nil || *vmReqInfo.AssignPublicIP {
 			// Associate Public IP to the VM
@@ -356,15 +367,14 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 				return irs.VMInfo{}, newErr
 			}
 		}
+	}
 
-		var mappingErr error
-		vmInfo, mappingErr = vmHandler.mappingVMInfo(*nhnVM)
-		if mappingErr != nil {
-			newErr := fmt.Errorf("Failed to Map New VM Info. %s", mappingErr)
-			cblogger.Error(newErr.Error())
-			LoggingError(callLogInfo, newErr)
-			return irs.VMInfo{}, newErr
-		}
+	vmInfo, mappingErr := vmHandler.mappingVMInfo(*nhnVM)
+	if mappingErr != nil {
+		newErr := fmt.Errorf("Failed to Map New VM Info. %s", mappingErr)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return irs.VMInfo{}, newErr
 	}
 	return vmInfo, nil
 }
@@ -1167,6 +1177,9 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 	return vmInfo, nil
 }
 
+// errNhnVMErrorState means that NHN Cloud set the new VM to ERROR status.
+var errNhnVMErrorState = errors.New("the VM status is Error after creation")
+
 // Waiting for up to 500 seconds during VM creation until VM info. can be get
 func (vmHandler *NhnCloudVMHandler) waitToGetVMInfo(vmIID irs.IID) (irs.VMStatus, error) {
 	cblogger.Info("===> Since VM info. cannot be retrieved immediately after VM creation, it waits until running.")
@@ -1195,10 +1208,14 @@ func (vmHandler *NhnCloudVMHandler) waitToGetVMInfo(vmIID irs.IID) (irs.VMStatus
 				cblogger.Error(newErr.Error())
 				return irs.VMStatus("Failed. "), newErr
 			}
+		case "Error":
+			// The VM failed to be created (NHN status ERROR): it must not be reported as created.
+			newErr := fmt.Errorf("%w: VM [%s]", errNhnVMErrorState, vmIID.NameId)
+			cblogger.Error(newErr.Error())
+			return irs.Failed, newErr
 		default:
 			cblogger.Infof("===> ### The VM Creation is finished, stopping the waiting.")
 			return irs.VMStatus(curStatus), nil
-			//break
 		}
 	}
 }
