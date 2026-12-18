@@ -176,11 +176,14 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 
 	// PublicIp settings
 	// A public IP needs a charge type and bandwidth (1 Mbit/s or more)
-	// PayByTraffic (default): billed hourly by traffic (per GB)
-	// PayByBandwidth: the bandwidth fee is subscription-based and included in the ECS instance fee
+	// PayByTraffic (default): billed by outbound traffic (per GB); the bandwidth is only a cap
+	// PayByBandwidth: billed by the bandwidth for every hour the instance runs, used or not
+	// Alibaba sets the inbound bandwidth to 10 Mbit/s when the outbound one is 10 Mbit/s or less,
+	// so a low outbound value also throttles everything sent to the VM (agent uploads, package downloads).
+	// PayByTraffic with the pay-as-you-go maximum keeps an idle VM free of bandwidth fees and does not throttle it.
 	if vmReqInfo.AssignPublicIP == nil || *vmReqInfo.AssignPublicIP {
-		request.InternetChargeType = "PayByBandwidth"           // hourly PayByBandwidth billing
-		request.InternetMaxBandwidthOut = requests.Integer("5") // > 0 assigns a public IP; max outbound public bandwidth in Mbit/s (0-100)
+		request.InternetChargeType = "PayByTraffic"               // billed by outbound traffic
+		request.InternetMaxBandwidthOut = requests.Integer("100") // > 0 assigns a public IP; max outbound public bandwidth in Mbit/s (0-100)
 	}
 
 	/// 0717 ///
