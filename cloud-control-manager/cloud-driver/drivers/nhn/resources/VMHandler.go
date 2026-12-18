@@ -371,7 +371,7 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 
 	vmInfo, mappingErr := vmHandler.mappingVMInfo(*nhnVM)
 	if mappingErr != nil {
-		newErr := fmt.Errorf("Failed to Map New VM Info. %s", mappingErr)
+		newErr := fmt.Errorf("failed to map the new VM info: %v", mappingErr)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return irs.VMInfo{}, newErr
