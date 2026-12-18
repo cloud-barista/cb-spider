@@ -179,8 +179,10 @@ func extractGCPPublicIPInfo(addr *compute.Address) irs.PublicIPInfo {
 	}
 
 	if len(addr.Users) > 0 {
+		// SystemId is the instance name, as the VM's SystemId in Spider, so that the Spider name
+		// can be resolved from it; the full instance URL is kept in KeyValueList ("User").
 		vmName := extractGCPVMNameFromUser(addr.Users[0])
-		info.OwnedVM = irs.IID{NameId: vmName, SystemId: addr.Users[0]}
+		info.OwnedVM = irs.IID{NameId: vmName, SystemId: vmName}
 	}
 
 	var tagList []irs.KeyValue
@@ -194,6 +196,9 @@ func extractGCPPublicIPInfo(addr *compute.Address) irs.PublicIPInfo {
 		{Key: "AddressType", Value: addr.AddressType},
 		{Key: "NetworkTier", Value: addr.NetworkTier},
 		{Key: "Status", Value: addr.Status},
+	}
+	if len(addr.Users) > 0 {
+		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "User", Value: addr.Users[0]})
 	}
 
 	return info
