@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -1524,6 +1525,34 @@ func GetS3BucketUsage(c echo.Context) error {
 // @Failure 409 {object} S3Error "Conflict - Bucket not empty"
 // @Failure 500 {object} S3Error "Internal Server Error"
 // @Router /s3/{BucketName} [delete]
+// bucketDeleteQueryKeys are the query parameters a bucket DELETE request may carry.
+// "cors", "empty" and "force" select an operation; the others do not change it.
+var bucketDeleteQueryKeys = map[string]bool{
+	"ConnectionName": true,
+	"cors":           true,
+	"empty":          true,
+	"force":          true,
+	"format":         true,
+}
+
+// unsupportedBucketDeleteQuery returns the first query parameter that a bucket DELETE request
+// does not support, and false; it returns "", true when all parameters are supported.
+// Presigned URL parameters (X-Amz-*) are allowed.
+func unsupportedBucketDeleteQuery(query url.Values) (string, bool) {
+	keys := make([]string, 0, len(query))
+	for key := range query {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if bucketDeleteQueryKeys[key] || strings.HasPrefix(strings.ToLower(key), "x-amz-") {
+			continue
+		}
+		return key, false
+	}
+	return "", true
+}
+
 func DeleteS3Bucket(c echo.Context) error {
 	conn, _ := getConnectionName(c)
 	name := c.Param("BucketName")
@@ -1534,12 +1563,16 @@ func DeleteS3Bucket(c echo.Context) error {
 
 	// Check if this is actually a configuration delete request
 	if c.QueryParams().Has("cors") {
-		cblog.Infof("CORS delete request detected, redirecting to GetS3Bucket")
-		return GetS3Bucket(c)
+		cblog.Infof("CORS delete request detected for bucket %s", name)
+		return deleteBucketCORS(c)
 	}
-	if c.QueryParams().Has("policy") {
-		cblog.Infof("Policy delete request detected, redirecting to GetS3Bucket")
-		return GetS3Bucket(c)
+
+	// Any other sub-resource (policy, tagging, lifecycle, website, ...) is not supported. Reject it,
+	// so that the request does not fall through to the bucket deletion below and delete the bucket.
+	if subResource, ok := unsupportedBucketDeleteQuery(c.QueryParams()); !ok {
+		cblog.Warnf("DELETE ?%s is not supported for bucket %s", subResource, name)
+		return returnS3Error(c, http.StatusNotImplemented, "NotImplemented",
+			fmt.Sprintf("DELETE with the '%s' query parameter is not supported", subResource), "/"+name)
 	}
 
 	// Check for force empty
