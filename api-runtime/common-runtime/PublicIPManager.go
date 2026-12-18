@@ -314,22 +314,7 @@ func ListPublicIP(connectionName string, rsType string) ([]*cres.PublicIPInfo, e
 			continue
 		}
 		info.IId.NameId = iidInfo.NameId
-		// Resolve OwnedVM SystemId → Spider NameId
-		if info.OwnedVM.SystemId != "" && info.OwnedVM.NameId == info.OwnedVM.SystemId {
-			var vmIIdInfo VMIIDInfo
-			if lookupErr := infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnedVM.SystemId); lookupErr == nil {
-				info.OwnedVM.NameId = vmIIdInfo.NameId
-			}
-		}
-		// Resolve OwnedNIC SystemId → Spider NameId
-		if info.OwnedNIC.SystemId != "" {
-			var nicIIdInfo NICIIDInfo
-			if lookupErr := infostore.GetByContain(&nicIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnedNIC.SystemId); lookupErr == nil {
-				info.OwnedNIC.NameId = nicIIdInfo.NameId
-			} else {
-				info.OwnedNIC.NameId = info.OwnedNIC.SystemId
-			}
-		}
+		resolvePublicIPOwnerNames(connectionName, &info)
 		infoList2 = append(infoList2, &info)
 	}
 
@@ -401,14 +386,22 @@ func GetPublicIP(connectionName string, rsType string, nameID string) (*cres.Pub
 
 	// (3) set ResourceInfo(IID.NameId)
 	info.IId.NameId = iidInfo.NameId
-	// Resolve OwnedVM SystemId → Spider NameId
-	if info.OwnedVM.SystemId != "" && info.OwnedVM.NameId == info.OwnedVM.SystemId {
+	resolvePublicIPOwnerNames(connectionName, &info)
+
+	return &info, nil
+}
+
+// resolvePublicIPOwnerNames replaces the driver-level OwnedVM/OwnedNIC names with the Spider names
+// of the VM/NIC whose SystemId matches. The OwnedVM name is replaced whenever the VM is found, not
+// only when the driver set NameId to the SystemId: some drivers (GCP, NCP) put the CSP's own VM name
+// there, which is not the Spider name. If no Spider VM matches, the driver's value is kept.
+func resolvePublicIPOwnerNames(connectionName string, info *cres.PublicIPInfo) {
+	if info.OwnedVM.SystemId != "" {
 		var vmIIdInfo VMIIDInfo
 		if lookupErr := infostore.GetByContain(&vmIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnedVM.SystemId); lookupErr == nil {
 			info.OwnedVM.NameId = vmIIdInfo.NameId
 		}
 	}
-	// Resolve OwnedNIC SystemId → Spider NameId
 	if info.OwnedNIC.SystemId != "" {
 		var nicIIdInfo NICIIDInfo
 		if lookupErr := infostore.GetByContain(&nicIIdInfo, CONNECTION_NAME_COLUMN, connectionName, SYSTEM_ID_COLUMN, info.OwnedNIC.SystemId); lookupErr == nil {
@@ -417,8 +410,6 @@ func GetPublicIP(connectionName string, rsType string, nameID string) (*cres.Pub
 			info.OwnedNIC.NameId = info.OwnedNIC.SystemId
 		}
 	}
-
-	return &info, nil
 }
 
 // (1) get spiderIID
@@ -588,6 +579,7 @@ func AssociatePublicIP(connectionName string, publicIPName string, vmName string
 	info, err := handler.AssociatePublicIP(pipDriverIID, vmDriverIID, nicDriverIID, privateIP)
 	if err != nil { cblog.Error(err); return nil, err }
 	info.IId.NameId = publicIPName
+	resolvePublicIPOwnerNames(connectionName, &info)
 	return &info, nil
 }
 
