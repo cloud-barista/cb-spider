@@ -2007,6 +2007,136 @@ const docTemplate = `{
                 }
             }
         },
+        "/cluster/{Name}/nodegroup/{NodeGroupName}/labels": {
+            "get": {
+                "description": "Get the Kubernetes node labels and taints that are part of a node group's definition at the CSP, read through the CSP API. \u003cbr\u003e Unlike labels and taints set with kubectl, they stay when the CSP replaces or adds nodes. \u003cbr\u003e ApplyScope tells whether a change reaches existing nodes (AllNodes) or only nodes created later (NewNodes). \u003cbr\u003e Labels and taints that the CSP or the driver manages are not included. \u003cbr\u003e Returns 501 when the driver does not support this API.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "[Cluster Management]"
+                ],
+                "summary": "Get the Node Labels and Taints of a Node Group",
+                "operationId": "get-nodegroup-labels",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The name of the Cluster",
+                        "name": "Name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The name of the NodeGroup",
+                        "name": "NodeGroupName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The name of the Connection to use",
+                        "name": "ConnectionName",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Node labels and taints of the node group",
+                        "schema": {
+                            "$ref": "#/definitions/spider.NodeGroupLabelInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, possibly due to missing parameters",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "501": {
+                        "description": "Not Implemented for this CSP",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Replace the Kubernetes node labels and taints of a node group through the CSP API. The given lists replace the current ones; an empty list removes them all. \u003cbr\u003e Keys and values follow Kubernetes rules; the prefixes kubernetes.io and k8s.io are reserved. Taint effects: NoSchedule, PreferNoSchedule, NoExecute. \u003cbr\u003e Taints for a CSP that cannot set them (TaintsSupported=false) are rejected with 501 before anything is changed. \u003cbr\u003e The call returns after the CSP accepts the change (and finishes its update operation when it gives one).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "[Cluster Management]"
+                ],
+                "summary": "Replace the Node Labels and Taints of a Node Group",
+                "operationId": "set-nodegroup-labels",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The name of the Cluster",
+                        "name": "Name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The name of the NodeGroup",
+                        "name": "NodeGroupName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body for replacing the node labels and taints",
+                        "name": "NodeGroupLabelSetRequest",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/spider.NodeGroupLabelSetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Node labels and taints of the node group after the change",
+                        "schema": {
+                            "$ref": "#/definitions/spider.NodeGroupLabelInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, possibly due to missing parameters",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error, including invalid keys, values or effects",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    },
+                    "501": {
+                        "description": "Not Implemented for this CSP, or taints not supported",
+                        "schema": {
+                            "$ref": "#/definitions/spider.SimpleMsg"
+                        }
+                    }
+                }
+            }
+        },
         "/cluster/{Name}/nodegroup/{NodeGroupName}/onautoscaling": {
             "put": {
                 "description": "Enable or disable auto scaling for a Node Group in a Cluster.\nOnAutoScaling must be a valid boolean.",
@@ -17503,6 +17633,62 @@ const docTemplate = `{
                 }
             }
         },
+        "spider.NodeGroupLabelApplyScope": {
+            "type": "string",
+            "enum": [
+                "AllNodes",
+                "NewNodes"
+            ],
+            "x-enum-comments": {
+                "NodeGroupLabelApplyAllNodes": "existing nodes and nodes created later",
+                "NodeGroupLabelApplyNewNodes": "only nodes created after the change (e.g., NHN)"
+            },
+            "x-enum-descriptions": [
+                "existing nodes and nodes created later",
+                "only nodes created after the change (e.g., NHN)"
+            ],
+            "x-enum-varnames": [
+                "NodeGroupLabelApplyAllNodes",
+                "NodeGroupLabelApplyNewNodes"
+            ]
+        },
+        "spider.NodeGroupLabelInfo": {
+            "description": "Kubernetes Node Labels and Taints of a Node Group",
+            "type": "object",
+            "properties": {
+                "ApplyScope": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.NodeGroupLabelApplyScope"
+                        }
+                    ],
+                    "example": "AllNodes"
+                },
+                "KeyValueList": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/spider.KeyValue"
+                    }
+                },
+                "Labels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/spider.KeyValue"
+                    }
+                },
+                "Taints": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/spider.NodeTaint"
+                    }
+                },
+                "TaintsSupported": {
+                    "description": "false: the CSP API cannot set taints for this node group",
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "spider.NodeGroupStatus": {
             "type": "string",
             "enum": [
@@ -17518,6 +17704,44 @@ const docTemplate = `{
                 "NodeGroupInactive",
                 "NodeGroupUpdating",
                 "NodeGroupDeleting"
+            ]
+        },
+        "spider.NodeTaint": {
+            "type": "object",
+            "required": [
+                "Effect",
+                "Key"
+            ],
+            "properties": {
+                "Effect": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.NodeTaintEffect"
+                        }
+                    ],
+                    "example": "NoSchedule"
+                },
+                "Key": {
+                    "type": "string",
+                    "example": "dedicated"
+                },
+                "Value": {
+                    "type": "string",
+                    "example": "batch"
+                }
+            }
+        },
+        "spider.NodeTaintEffect": {
+            "type": "string",
+            "enum": [
+                "NoSchedule",
+                "PreferNoSchedule",
+                "NoExecute"
+            ],
+            "x-enum-varnames": [
+                "NodeTaintNoSchedule",
+                "NodeTaintPreferNoSchedule",
+                "NodeTaintNoExecute"
             ]
         },
         "spider.OSArchitecture": {
@@ -21155,6 +21379,36 @@ const docTemplate = `{
                         "vm-01",
                         "vm-02"
                     ]
+                }
+            }
+        },
+        "spider.NodeGroupLabelSetRequest": {
+            "type": "object",
+            "required": [
+                "ConnectionName",
+                "ReqInfo"
+            ],
+            "properties": {
+                "ConnectionName": {
+                    "type": "string",
+                    "example": "aws-connection"
+                },
+                "ReqInfo": {
+                    "type": "object",
+                    "properties": {
+                        "Labels": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/spider.KeyValue"
+                            }
+                        },
+                        "Taints": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/spider.NodeTaint"
+                            }
+                        }
+                    }
                 }
             }
         },

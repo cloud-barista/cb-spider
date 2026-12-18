@@ -1552,6 +1552,44 @@ definitions:
     - Status
     - VMSpecName
     type: object
+  spider.NodeGroupLabelApplyScope:
+    enum:
+    - AllNodes
+    - NewNodes
+    type: string
+    x-enum-comments:
+      NodeGroupLabelApplyAllNodes: existing nodes and nodes created later
+      NodeGroupLabelApplyNewNodes: only nodes created after the change (e.g., NHN)
+    x-enum-descriptions:
+    - existing nodes and nodes created later
+    - only nodes created after the change (e.g., NHN)
+    x-enum-varnames:
+    - NodeGroupLabelApplyAllNodes
+    - NodeGroupLabelApplyNewNodes
+  spider.NodeGroupLabelInfo:
+    description: Kubernetes Node Labels and Taints of a Node Group
+    properties:
+      ApplyScope:
+        allOf:
+        - $ref: '#/definitions/spider.NodeGroupLabelApplyScope'
+        example: AllNodes
+      KeyValueList:
+        items:
+          $ref: '#/definitions/spider.KeyValue'
+        type: array
+      Labels:
+        items:
+          $ref: '#/definitions/spider.KeyValue'
+        type: array
+      Taints:
+        items:
+          $ref: '#/definitions/spider.NodeTaint'
+        type: array
+      TaintsSupported:
+        description: 'false: the CSP API cannot set taints for this node group'
+        example: true
+        type: boolean
+    type: object
   spider.NodeGroupStatus:
     enum:
     - Creating
@@ -1566,6 +1604,32 @@ definitions:
     - NodeGroupInactive
     - NodeGroupUpdating
     - NodeGroupDeleting
+  spider.NodeTaint:
+    properties:
+      Effect:
+        allOf:
+        - $ref: '#/definitions/spider.NodeTaintEffect'
+        example: NoSchedule
+      Key:
+        example: dedicated
+        type: string
+      Value:
+        example: batch
+        type: string
+    required:
+    - Effect
+    - Key
+    type: object
+  spider.NodeTaintEffect:
+    enum:
+    - NoSchedule
+    - PreferNoSchedule
+    - NoExecute
+    type: string
+    x-enum-varnames:
+    - NodeTaintNoSchedule
+    - NodeTaintPreferNoSchedule
+    - NodeTaintNoExecute
   spider.OSArchitecture:
     enum:
     - arm32
@@ -4187,6 +4251,26 @@ definitions:
     required:
     - Port
     - Protocol
+    type: object
+  spider.NodeGroupLabelSetRequest:
+    properties:
+      ConnectionName:
+        example: aws-connection
+        type: string
+      ReqInfo:
+        properties:
+          Labels:
+            items:
+              $ref: '#/definitions/spider.KeyValue'
+            type: array
+          Taints:
+            items:
+              $ref: '#/definitions/spider.NodeTaint'
+            type: array
+        type: object
+    required:
+    - ConnectionName
+    - ReqInfo
     type: object
   spider.OriginalDBSpecListResponse:
     properties:
@@ -7003,6 +7087,107 @@ paths:
           schema:
             $ref: '#/definitions/spider.SimpleMsg'
       summary: Change Node Group Scaling
+      tags:
+      - '[Cluster Management]'
+  /cluster/{Name}/nodegroup/{NodeGroupName}/labels:
+    get:
+      consumes:
+      - application/json
+      description: Get the Kubernetes node labels and taints that are part of a node
+        group's definition at the CSP, read through the CSP API. <br> Unlike labels
+        and taints set with kubectl, they stay when the CSP replaces or adds nodes.
+        <br> ApplyScope tells whether a change reaches existing nodes (AllNodes) or
+        only nodes created later (NewNodes). <br> Labels and taints that the CSP or
+        the driver manages are not included. <br> Returns 501 when the driver does
+        not support this API.
+      operationId: get-nodegroup-labels
+      parameters:
+      - description: The name of the Cluster
+        in: path
+        name: Name
+        required: true
+        type: string
+      - description: The name of the NodeGroup
+        in: path
+        name: NodeGroupName
+        required: true
+        type: string
+      - description: The name of the Connection to use
+        in: query
+        name: ConnectionName
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Node labels and taints of the node group
+          schema:
+            $ref: '#/definitions/spider.NodeGroupLabelInfo'
+        "400":
+          description: Bad Request, possibly due to missing parameters
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "501":
+          description: Not Implemented for this CSP
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: Get the Node Labels and Taints of a Node Group
+      tags:
+      - '[Cluster Management]'
+    put:
+      consumes:
+      - application/json
+      description: 'Replace the Kubernetes node labels and taints of a node group
+        through the CSP API. The given lists replace the current ones; an empty list
+        removes them all. <br> Keys and values follow Kubernetes rules; the prefixes
+        kubernetes.io and k8s.io are reserved. Taint effects: NoSchedule, PreferNoSchedule,
+        NoExecute. <br> Taints for a CSP that cannot set them (TaintsSupported=false)
+        are rejected with 501 before anything is changed. <br> The call returns after
+        the CSP accepts the change (and finishes its update operation when it gives
+        one).'
+      operationId: set-nodegroup-labels
+      parameters:
+      - description: The name of the Cluster
+        in: path
+        name: Name
+        required: true
+        type: string
+      - description: The name of the NodeGroup
+        in: path
+        name: NodeGroupName
+        required: true
+        type: string
+      - description: Request body for replacing the node labels and taints
+        in: body
+        name: NodeGroupLabelSetRequest
+        required: true
+        schema:
+          $ref: '#/definitions/spider.NodeGroupLabelSetRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Node labels and taints of the node group after the change
+          schema:
+            $ref: '#/definitions/spider.NodeGroupLabelInfo'
+        "400":
+          description: Bad Request, possibly due to missing parameters
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "500":
+          description: Internal Server Error, including invalid keys, values or effects
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+        "501":
+          description: Not Implemented for this CSP, or taints not supported
+          schema:
+            $ref: '#/definitions/spider.SimpleMsg'
+      summary: Replace the Node Labels and Taints of a Node Group
       tags:
       - '[Cluster Management]'
   /cluster/{Name}/nodegroup/{NodeGroupName}/onautoscaling:
