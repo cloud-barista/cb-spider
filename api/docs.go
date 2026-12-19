@@ -12098,7 +12098,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Deletes an S3 bucket or specific bucket configuration based on query parameters.\n\n**Operations:**\n- No query params: Delete bucket (must be empty)\n- ?cors: Delete CORS configuration\n- ?empty: Force empty bucket (removes all objects)\n- ?force: Force delete bucket with all contents",
+                "description": "Deletes an S3 bucket or specific bucket configuration based on query parameters.\n\n**Operations:**\n- No query params: Delete bucket (must be empty)\n- ?cors: Delete CORS configuration\n- ?empty: Force empty bucket (removes all objects)\n- ?force: Force delete bucket with all contents\n- Any other query parameter (e.g. ?policy, ?tagging, ?lifecycle): 501 NotImplemented, the bucket is not deleted",
                 "consumes": [
                     "application/json"
                 ],
@@ -12171,6 +12171,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/spider.S3Error"
+                        }
+                    },
+                    "501": {
+                        "description": "Not Implemented - unsupported query parameter",
                         "schema": {
                             "$ref": "#/definitions/spider.S3Error"
                         }

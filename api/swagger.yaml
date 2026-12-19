@@ -13768,6 +13768,7 @@ paths:
         - ?cors: Delete CORS configuration
         - ?empty: Force empty bucket (removes all objects)
         - ?force: Force delete bucket with all contents
+        - Any other query parameter (e.g. ?policy, ?tagging, ?lifecycle): 501 NotImplemented, the bucket is not deleted
       operationId: delete-s3-bucket
       parameters:
       - description: Connection name
@@ -13813,6 +13814,10 @@ paths:
             $ref: '#/definitions/spider.S3Error'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/spider.S3Error'
+        "501":
+          description: Not Implemented - unsupported query parameter
           schema:
             $ref: '#/definitions/spider.S3Error'
       summary: Delete an S3 bucket or bucket configuration
