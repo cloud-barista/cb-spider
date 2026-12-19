@@ -82,6 +82,17 @@ func New(cloudConnectName string, rsType string, uid string) (string, error) {
 		return retUID, nil
 	}
 
+	// KT-nodegroup: MaxLength = 20 (cloudos_meta.yaml), lower, number, '-'
+	if cccInfo.ProviderName == "KT" && rsType == "nodegroup" {
+		retUID := strings.ToLower(uid)
+
+		if len(retUID) > 20 {
+			// #15 + #5 => #20
+			retUID = uid[:15] + xid.New().String()[0:5]
+		}
+		return retUID, nil
+	}
+
 	// NCP or NCP-windowvm: MaxLenth = 15, lower, number, '-'
 	if (cccInfo.ProviderName == "NCP") && (rsType == "windowsvm") {
 		retUID := strings.ToLower(uid)
@@ -162,8 +173,8 @@ func getIdMaxLength(providerName string, rsType string) int {
 	}
 
 	/*----- ref) cloud-driver-libs/cloudos_meta.yaml
-	  # idmaxlength: VPC / Subnet / SecurityGroup / KeyPair / VM / Disk / NLB / MyImage /Cluster
-	    idmaxlength: 255 / 256 / 255 / 255 / 255 / 255 / 255 / 255 / 255
+	  # idmaxlength: VPC / Subnet / SecurityGroup / KeyPair / VM / NIC / PublicIP / Disk / NLB / MyImage / Cluster / NodeGroup / FileSystem / RDBMS
+	    idmaxlength: 255 / 256 / 255 / 255 / 255 / 0 / 0 / 256 / 32 / 127 / 100 / 63 / 0 / 63
 	-----*/
 	idx := getIDXNumber(rsType)
 	if idx == -1 {
@@ -181,6 +192,8 @@ func getIdMaxLength(providerName string, rsType string) int {
 	return maxLength
 }
 
+// getIDXNumber returns the column index of rsType in the idmaxlength list of cloudos_meta.yaml.
+// Keep it in the same order as the "# idmaxlength:" comment there.
 func getIDXNumber(rsType string) int {
 	switch rsType {
 	case "vpc":
@@ -193,18 +206,24 @@ func getIDXNumber(rsType string) int {
 		return 3
 	case "vm":
 		return 4
-	case "disk":
+	case "nic":
 		return 5
-	case "nlb":
+	case "publicip":
 		return 6
-	case "myimage":
+	case "disk":
 		return 7
-	case "cluster":
+	case "nlb":
 		return 8
-	case "nodegroup":
+	case "myimage":
 		return 9
-	case "rdbms":
+	case "cluster":
 		return 10
+	case "nodegroup":
+		return 11
+	case "filesystem":
+		return 12
+	case "rdbms":
+		return 13
 	default:
 		return -1
 	}
