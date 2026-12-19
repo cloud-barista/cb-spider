@@ -1500,31 +1500,6 @@ func GetS3BucketUsage(c echo.Context) error {
 	return returnS3Response(c, http.StatusOK, usage)
 }
 
-// DeleteS3Bucket godoc
-// @ID delete-s3-bucket
-// @Summary Delete an S3 bucket or bucket configuration
-// @Description Deletes an S3 bucket or specific bucket configuration based on query parameters.
-// @Description
-// @Description **Operations:**
-// @Description - No query params: Delete bucket (must be empty)
-// @Description - ?cors: Delete CORS configuration
-// @Description - ?empty: Force empty bucket (removes all objects)
-// @Description - ?force: Force delete bucket with all contents
-// @Tags [S3 Object Storage Management]
-// @Accept  json
-// @Produce  json
-// @Param ConnectionName query string true "Connection name"
-// @Param BucketName path string true "Bucket name"
-// @Param cors query string false "Delete CORS configuration"
-// @Param empty query string false "Force empty bucket"
-// @Param force query string false "Force delete bucket with all contents"
-// @Success 200 "CORS configuration deleted"
-// @Success 204 "Bucket deleted successfully"
-// @Failure 400 {object} S3Error "Bad Request"
-// @Failure 404 {object} S3Error "Bucket not found"
-// @Failure 409 {object} S3Error "Conflict - Bucket not empty"
-// @Failure 500 {object} S3Error "Internal Server Error"
-// @Router /s3/{BucketName} [delete]
 // bucketDeleteQueryKeys are the query parameters a bucket DELETE request may carry.
 // "cors", "empty" and "force" select an operation; the others do not change it.
 var bucketDeleteQueryKeys = map[string]bool{
@@ -1553,6 +1528,33 @@ func unsupportedBucketDeleteQuery(query url.Values) (string, bool) {
 	return "", true
 }
 
+// DeleteS3Bucket godoc
+// @ID delete-s3-bucket
+// @Summary Delete an S3 bucket or bucket configuration
+// @Description Deletes an S3 bucket or specific bucket configuration based on query parameters.
+// @Description
+// @Description **Operations:**
+// @Description - No query params: Delete bucket (must be empty)
+// @Description - ?cors: Delete CORS configuration
+// @Description - ?empty: Force empty bucket (removes all objects)
+// @Description - ?force: Force delete bucket with all contents
+// @Description - Any other query parameter (e.g. ?policy, ?tagging, ?lifecycle): 501 NotImplemented, the bucket is not deleted
+// @Tags [S3 Object Storage Management]
+// @Accept  json
+// @Produce  json
+// @Param ConnectionName query string true "Connection name"
+// @Param BucketName path string true "Bucket name"
+// @Param cors query string false "Delete CORS configuration"
+// @Param empty query string false "Force empty bucket"
+// @Param force query string false "Force delete bucket with all contents"
+// @Success 200 "CORS configuration deleted"
+// @Success 204 "Bucket deleted successfully"
+// @Failure 400 {object} S3Error "Bad Request"
+// @Failure 404 {object} S3Error "Bucket not found"
+// @Failure 409 {object} S3Error "Conflict - Bucket not empty"
+// @Failure 500 {object} S3Error "Internal Server Error"
+// @Failure 501 {object} S3Error "Not Implemented - unsupported query parameter"
+// @Router /s3/{BucketName} [delete]
 func DeleteS3Bucket(c echo.Context) error {
 	conn, _ := getConnectionName(c)
 	name := c.Param("BucketName")
