@@ -66,6 +66,10 @@ func nhnBuildDBSpecInfo(region, cbEngine string, flavor nhnRDSDBFlavorInfo) *irs
 	} else {
 		info.MarkStatic("MemSizeMiB", "/v3.0/db-flavors did not return a positive ram value for this flavor")
 	}
+	// /v3.0/db-flavors has no storage range: {-1,-1} means no per-spec range
+	// (RDBMSMetaInfo.StorageSizeRangeGB holds the engine-wide range).
+	info.StorageSizeRangeGB = irs.StorageSizeRange{Min: -1, Max: -1}
+	info.MarkStatic("StorageSizeRangeGB", "/v3.0/db-flavors does not return a storage range for this flavor; see RDBMSMetaInfo.StorageSizeRangeGB instead.")
 	info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "DBFlavorId", Value: flavor.DBFlavorId})
 	return info
 }

@@ -67,11 +67,26 @@ func AddTag(connectionName string, resType cres.RSType, resName string, tag cres
 	// Check duplicate key: AddTag with an existing key is not allowed
 	resIID := getDriverIID(cres.IID{NameId: nameId, SystemId: systemId})
 	existing, getErr := handler.GetTag(resType, resIID, tag.Key)
-	if getErr == nil && existing.Key != "" {
+	if getErr != nil {
+		// Drivers report a missing key either as an empty result or as a "not found" error.
+		// Any other error means the check failed: stop, so an existing value is not overwritten.
+		if !isTagKeyNotFoundError(getErr) {
+			cblog.Error(getErr)
+			return cres.KeyValue{}, fmt.Errorf("failed to check whether tag key '%s' exists for the resource '%s': %w", tag.Key, resName, getErr)
+		}
+	} else if existing.Key != "" {
 		return cres.KeyValue{}, fmt.Errorf("tag key '%s' already exists for the resource '%s'", tag.Key, resName)
 	}
 
 	return handler.AddTag(resType, resIID, tag)
+}
+
+// isTagKeyNotFoundError reports whether a driver GetTag error means the key is not set.
+// Drivers word it differently, e.g. "tag not found" (Azure, IBM, OpenStack, KTClassic),
+// "tag with key k not found" (Tencent), "k tag key does not exist" (AWS).
+func isTagKeyNotFoundError(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not found") || strings.Contains(msg, "does not exist")
 }
 
 // ListTag lists all tags of a resource.

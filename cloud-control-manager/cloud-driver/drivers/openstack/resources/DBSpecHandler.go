@@ -83,10 +83,11 @@ func buildOpenStackDBSpecInfo(region, cbEngine string, troveFlavor dbflavors.Fla
 		VCpu:       irs.VCpuInfo{Count: "-1", ClockGHz: "-1"},
 		MemSizeMiB: "-1",
 	}
-	// StorageSizeRangeGB is intentionally left unset here (not "unknown due to an API gap"):
+	// StorageSizeRangeGB is {-1,-1} (no per-spec range) here (not "unknown due to an API gap"):
 	// Trove instances are backed by a separate Cinder volume sized via RDBMSInfo.StorageSize
 	// at creation time, not a range tied to this compute flavor. RDBMSMetaInfo.StorageSizeRangeGB
 	// (the project's Cinder volume quota) is the relevant range instead.
+	info.StorageSizeRangeGB = irs.StorageSizeRange{Min: -1, Max: -1}
 	info.MarkStatic("StorageSizeRangeGB", "OpenStack Trove instances are backed by a separate Cinder volume sized via RDBMSInfo.StorageSize at creation time, not a range tied to the compute flavor; see RDBMSMetaInfo.StorageSizeRangeGB for the project's Cinder volume size range instead.")
 
 	if novaFlavor, ok := novaByName[name]; ok {

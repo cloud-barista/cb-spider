@@ -414,7 +414,7 @@ func (tagHandler *KtCloudTagHandler) getTagValue(resType irs.RSType, resourceID 
 		return "", newErr
 	}
 	if len(result.Listtagsresponse.Tag) < 1 {
-		newErr := fmt.Errorf("Failed to Find Any Tag with the Resource ID and the Key!!")
+		newErr := fmt.Errorf("tag not found: no tag with the resource ID and the key")
 		cblogger.Debug(newErr.Error())
 		return "", newErr
 	}

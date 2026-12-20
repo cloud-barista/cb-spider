@@ -369,6 +369,8 @@ func (tagHandler *AlibabaTagHandler) ListTag(resType irs.RSType, resIID irs.IID)
 	return tagInfoList, nil
 }
 
+// GetTag returns an empty KeyValue and nil when the key is not set, and an error when the
+// lookup itself fails, so callers such as AddTag can tell the two apart.
 func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, key string) (irs.KeyValue, error) {
 	hiscallInfo := GetCallLogScheme(tagHandler.Region, call.TAG, resIID.NameId, "GetTag()")
 
@@ -386,6 +388,7 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 		if err != nil {
 			cblogger.Error(err.Error())
 			LoggingError(hiscallInfo, err)
+			return tagInfo, err
 		}
 		cblogger.Debug(response.GetHttpContentString())
 
@@ -394,7 +397,7 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 		err = json.Unmarshal([]byte(tagResponseStr), &resTags)
 		if err != nil {
 			cblogger.Error(err.Error())
-			return tagInfo, nil
+			return tagInfo, err
 		}
 
 		// extract Tag
@@ -406,7 +409,7 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 		//response, err := aliCsListTag(tagHandler.CsClient, tagHandler.Region, resType, resIID)
 		if err != nil {
 			cblogger.Error(err.Error())
-			return tagInfo, nil
+			return tagInfo, err
 		}
 
 		cblogger.Debug("aliCsTag ", response)
@@ -436,7 +439,7 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 				return tagInfo, nil
 			}
 			cblogger.Error(err.Error())
-			return tagInfo, nil
+			return tagInfo, err
 		}
 		cblogger.Debug("aliNasTag ", response)
 
@@ -455,7 +458,7 @@ func (tagHandler *AlibabaTagHandler) GetTag(resType irs.RSType, resIID irs.IID, 
 		rdsTags, err := aliRDSListTag(tagHandler.RDSClient, tagHandler.Region, resIID)
 		if err != nil {
 			cblogger.Error(err.Error())
-			return tagInfo, nil
+			return tagInfo, err
 		}
 		for _, t := range rdsTags {
 			if t.Key == key {

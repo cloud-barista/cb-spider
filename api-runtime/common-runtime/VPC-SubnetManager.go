@@ -1578,9 +1578,9 @@ func DeleteVPC(connectionName string, rsType string, nameID string, force string
 	// for Subnet list
 	_, err2 := infostore.DeleteByConditions(&SubnetIIDInfo{}, CONNECTION_NAME_COLUMN, iidInfo.ConnectionName, OWNER_VPC_NAME_COLUMN, iidInfo.NameId)
 	if err2 != nil {
-		cblog.Error(err)
+		cblog.Error(err2)
 		if force != "true" {
-			return false, err
+			return false, err2
 		}
 	}
 	return result, nil

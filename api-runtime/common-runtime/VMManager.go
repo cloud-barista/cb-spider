@@ -1053,7 +1053,12 @@ func StartVM(connectionName string, rsType string, reqInfo cres.VMReqInfo, IDTra
 	/////////////////////////////////
 	// set NameId for info by reqInfo
 	/////////////////////////////////
-	setNameId(connectionName, &info, &reqInfo)
+	// The VM itself is created, so a failure here does not fail the request
+	// (same rule as the post-create checks): setNameId finishes the remaining
+	// steps and returns all errors, which are logged as a warning.
+	if err := setNameId(connectionName, &info, &reqInfo); err != nil {
+		cblog.Warnf("VM '%s' was created, but setting the names of some related resources failed: %v", reqInfo.IId.NameId, err)
+	}
 
 	if isWindowsOS {
 		info.VMUserId = reqInfo.VMUserId
@@ -1403,6 +1408,10 @@ cHMCgYBmdhIjJnWbqU5oHVQHN7sVCiRAScAUyTqlUCqB/qSpweZfR+aQ72thnx7C
 	return false
 }
 
+// ErrInvalidVMRequest marks a VM create request that is invalid (client error).
+// The REST layer returns 400 for errors that wrap it.
+var ErrInvalidVMRequest = errors.New("invalid VM request")
+
 func translateRootDiskSetupInfo(providerName string, reqInfo *cres.VMReqInfo) error {
 
 	// get Provider's Meta Info
@@ -1420,8 +1429,14 @@ func translateRootDiskSetupInfo(providerName string, reqInfo *cres.VMReqInfo) er
 		// TYPE2, ...
 		if strings.Contains(strings.ToUpper(reqInfo.RootDiskType), "TYPE") {
 			strType := strings.ToUpper(reqInfo.RootDiskType)
-			typeNum, _ := strconv.Atoi(strings.Replace(strType, "TYPE", "", -1)) // "TYPE2" => "2" => 2
+			typeNum, convErr := strconv.Atoi(strings.ReplaceAll(strType, "TYPE", "")) // "TYPE2" => "2" => 2
+			if convErr != nil || typeNum < 1 {
+				return fmt.Errorf("%w: RootDiskType '%s' is not valid: use TYPE1, TYPE2, ..., DEFAULT or a disk type of the CSP", ErrInvalidVMRequest, reqInfo.RootDiskType)
+			}
 			typeMax := len(cloudOSMetaInfo.RootDiskType)
+			if typeMax == 0 {
+				return fmt.Errorf("%w: RootDiskType '%s' is not valid: %s has no root disk types; use DEFAULT", ErrInvalidVMRequest, reqInfo.RootDiskType, providerName)
+			}
 			if typeNum > typeMax {
 				typeNum = typeMax
 			}
@@ -1438,7 +1453,7 @@ func translateRootDiskSetupInfo(providerName string, reqInfo *cres.VMReqInfo) er
 		if err != nil {
 			errMSG := reqInfo.RootDiskSize + " is not a valid Root Disk Size: " + err.Error() + "!"
 			cblog.Error(errMSG)
-			return fmt.Errorf(errMSG)
+			return fmt.Errorf("%w: %s", ErrInvalidVMRequest, errMSG)
 		}
 	}
 	return nil
@@ -1450,6 +1465,8 @@ func validateRootDiskSize(strSize string) error {
 }
 
 func setNameId(ConnectionName string, vmInfo *cres.VMInfo, reqInfo *cres.VMReqInfo) error {
+	// An error in one item does not stop the others; all errors are returned together.
+	var errs []error
 
 	// set Image Type & NameId (CSP dosen't return ImageType)
 	if reqInfo.ImageType != "" {
@@ -1477,12 +1494,14 @@ func setNameId(ConnectionName string, vmInfo *cres.VMInfo, reqInfo *cres.VMReqIn
 			err := getAuthIIDInfoList(ConnectionName, &iidInfoList)
 			if err != nil {
 				cblog.Error(err)
-				return err
+				errs = append(errs, err)
+				continue
 			}
 			castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, sgIID.SystemId)
 			if err != nil {
 				cblog.Error(err)
-				return err
+				errs = append(errs, err)
+				continue
 			}
 			iidInfo = *castedIIDInfo.(*SGIIDInfo)
 		} else {
@@ -1490,7 +1509,8 @@ func setNameId(ConnectionName string, vmInfo *cres.VMInfo, reqInfo *cres.VMReqIn
 				OWNER_VPC_NAME_COLUMN, reqInfo.VpcIID.NameId, SYSTEM_ID_COLUMN, sgIID.SystemId)
 			if err != nil {
 				cblog.Error(err)
-				return err
+				errs = append(errs, err)
+				continue
 			}
 		}
 		vmInfo.SecurityGroupIIds[i].NameId = iidInfo.NameId
@@ -1506,13 +1526,15 @@ func setNameId(ConnectionName string, vmInfo *cres.VMInfo, reqInfo *cres.VMReqIn
 				err := getAuthIIDInfoList(ConnectionName, &iidInfoList)
 				if err != nil {
 					cblog.Error(err)
-					return err
+					errs = append(errs, err)
+					continue
 				}
 				castedIIDInfo, err := getAuthIIDInfoBySystemIdContain(&iidInfoList, diskIID.SystemId)
 				if err != nil {
 					if !checkNotFoundError(err) { // not found: local disks of the ECS i2.xlarge instance type, or a disk not in Spider's metadb - skip
 						cblog.Error(err)
-						return err
+						errs = append(errs, err)
+						continue
 					} else {
 						cblog.Info(err)
 						continue
@@ -1524,7 +1546,8 @@ func setNameId(ConnectionName string, vmInfo *cres.VMInfo, reqInfo *cres.VMReqIn
 				if err != nil {
 					if !checkNotFoundError(err) { // not found: local disks of the ECS i2.xlarge instance type, or a disk not in Spider's metadb - skip
 						cblog.Error(err)
-						return err
+						errs = append(errs, err)
+						continue
 					} else {
 						cblog.Info(err)
 						continue
@@ -1542,7 +1565,8 @@ func setNameId(ConnectionName string, vmInfo *cres.VMInfo, reqInfo *cres.VMReqIn
 			diskInfo, err := RegisterDisk(ConnectionName, vmInfo.Region.Zone, diskIID)
 			if err != nil {
 				cblog.Error(err)
-				return err
+				errs = append(errs, err)
+				continue
 			}
 			vmInfo.DataDiskIIDs[i].NameId = diskInfo.IId.NameId
 		}
@@ -1553,7 +1577,7 @@ func setNameId(ConnectionName string, vmInfo *cres.VMInfo, reqInfo *cres.VMReqIn
 		vmInfo.KeyPairIId.NameId = reqInfo.KeyPairIID.NameId
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 type ResultVMInfo struct {

@@ -902,41 +902,62 @@ func (handler *NhnCloudRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 			cblogger.Warnf("[NHN RDS] ListRDBMS: response header error (non-fatal): %v", err)
 			continue
 		}
-
-		// NHN list endpoint omits storage/network/backup details.
-		// Fetch each instance individually to get full field data.
-		for _, listInst := range result.DBInstances {
-			var detail nhnRDSGetInstanceResponse
-			if err := handler.getRDSWithEndpoint(ctx, endpointFn, "/v3.0/db-instances/"+listInst.DBInstanceId, &detail); err != nil {
-				newErr := fmt.Errorf("failed to get details for NHN Cloud RDS instance '%s': %w", listInst.DBInstanceId, err)
-				LoggingError(callLogInfo, newErr)
-				return nil, newErr
-			}
-			if err := checkRDSResponseHeader(detail.Header); err != nil {
-				LoggingError(callLogInfo, err)
-				return nil, err
-			}
-			enrichment, err := handler.fetchRDBMSEnrichmentWithEndpoint(ctx, endpointFn, listInst.DBInstanceId, detail.DBFlavorId)
-			if err != nil {
-				LoggingError(callLogInfo, err)
-				return nil, err
-			}
-			info := convertNhnRDSInstanceToRDBMSInfo(detail.nhnRDSDBInstance, "", enrichment)
-			// Set engine based on DBVersion prefix for MariaDB
-			if strings.HasPrefix(strings.ToUpper(detail.DBVersion), "MARIADB_") {
-				info.DBEngine = "mariadb"
-			}
-			// See the matching comment in GetRDBMS: re-derive live from the
-			// attached SG's description tag.
-			if autoSGIds := handler.collectAutoCBSpiderSGIdsWithEndpoint(ctx, endpointFn, detail.DBSecurityGroupIds); len(autoSGIds) > 0 {
-				info.NHNAutoOpenDBSecurityGroup = true
-			}
-			rdbmsList = append(rdbmsList, &info)
-		}
+		rdbmsList = append(rdbmsList, handler.buildRDBMSInfoList(ctx, endpointFn, result.DBInstances)...)
 	}
 
 	LoggingInfo(callLogInfo, start)
 	return rdbmsList, nil
+}
+
+// rdbmsLookupErrorKey is the KeyValueList key that ListRDBMS sets on an instance whose
+// details could not be fetched completely. Its value is the error message.
+const rdbmsLookupErrorKey = "LookupError"
+
+// buildRDBMSInfoList fetches the details of each listed instance from one endpoint.
+// NHN's list endpoint omits storage/network/backup details.
+func (handler *NhnCloudRDBMSHandler) buildRDBMSInfoList(ctx context.Context, endpointFn func() (string, error), instances []nhnRDSDBInstance) []*irs.RDBMSInfo {
+	rdbmsList := make([]*irs.RDBMSInfo, 0, len(instances))
+	// A lookup failure for one instance (e.g. NHN returns 500 for an instance being
+	// deleted) must not fail the whole list: keep the instance with the fields fetched
+	// so far, and report the failure in its KeyValueList (key rdbmsLookupErrorKey).
+	for _, listInst := range instances {
+		var lookupErr error
+		inst := listInst
+		var detail nhnRDSGetInstanceResponse
+		detailErr := handler.getRDSWithEndpoint(ctx, endpointFn, "/v3.0/db-instances/"+listInst.DBInstanceId, &detail)
+		if detailErr == nil {
+			detailErr = checkRDSResponseHeader(detail.Header)
+		}
+		var enrichment nhnRDSEnrichmentData
+		if detailErr != nil {
+			cblogger.Warnf("[NHN RDS] ListRDBMS: failed to get details for instance '%s'; using the list fields only: %v", listInst.DBInstanceId, detailErr)
+			lookupErr = fmt.Errorf("failed to get instance details: %w", detailErr)
+		} else {
+			inst = detail.nhnRDSDBInstance
+			var err error
+			enrichment, err = handler.fetchRDBMSEnrichmentWithEndpoint(ctx, endpointFn, listInst.DBInstanceId, detail.DBFlavorId)
+			if err != nil {
+				// enrichment keeps the fields fetched before the failure.
+				cblogger.Warnf("[NHN RDS] ListRDBMS: failed to get network/storage/backup details for instance '%s'; leaving the rest empty: %v", listInst.DBInstanceId, err)
+				lookupErr = err
+			}
+		}
+		info := convertNhnRDSInstanceToRDBMSInfo(inst, "", enrichment)
+		// Set engine based on DBVersion prefix for MariaDB
+		if strings.HasPrefix(strings.ToUpper(inst.DBVersion), "MARIADB_") {
+			info.DBEngine = "mariadb"
+		}
+		// See the matching comment in GetRDBMS: re-derive live from the
+		// attached SG's description tag.
+		if autoSGIds := handler.collectAutoCBSpiderSGIdsWithEndpoint(ctx, endpointFn, inst.DBSecurityGroupIds); len(autoSGIds) > 0 {
+			info.NHNAutoOpenDBSecurityGroup = true
+		}
+		if lookupErr != nil {
+			info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: rdbmsLookupErrorKey, Value: lookupErr.Error()})
+		}
+		rdbmsList = append(rdbmsList, &info)
+	}
+	return rdbmsList
 }
 
 // GetRDBMS retrieves a specific RDBMS instance from the NHN native RDS API.

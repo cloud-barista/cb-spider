@@ -17,6 +17,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -242,6 +243,9 @@ func StartVM(c echo.Context) error {
 	// Call common-runtime API
 	result, err := cmrt.StartVM(req.ConnectionName, VM, reqInfo, req.IDTransformMode, req.ReqInfo.WindowsType)
 	if err != nil {
+		if errors.Is(err, cmrt.ErrInvalidVMRequest) {
+			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
