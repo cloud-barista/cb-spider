@@ -380,7 +380,7 @@ func getSubnetOwnerVPC(connectionName string, subnetName string) (string, string
 	}
 	switch len(infos) {
 	case 0:
-		return "", "", fmt.Errorf("Subnet '%s' does not exist in connection '%s'", subnetName, connectionName)
+		return "", "", fmt.Errorf("subnet '%s' does not exist in connection '%s'", subnetName, connectionName)
 	case 1:
 		return infos[0].OwnerVPCName, infos[0].ConnectionName, nil
 	default:
@@ -388,7 +388,7 @@ func getSubnetOwnerVPC(connectionName string, subnetName string) (string, string
 		for _, info := range infos {
 			vpcs = append(vpcs, info.OwnerVPCName)
 		}
-		return "", "", fmt.Errorf("Subnet name '%s' is used in several VPCs %v in connection '%s'; the target Subnet is ambiguous",
+		return "", "", fmt.Errorf("subnet name '%s' is used in several VPCs %v in connection '%s'; the target Subnet is ambiguous",
 			subnetName, vpcs, connectionName)
 	}
 }
