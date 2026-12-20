@@ -23,16 +23,16 @@ func TestBuildRDBMSInfoListKeepsInstancesOnLookupFailure(t *testing.T) {
 		switch r.URL.Path {
 		case "/v3.0/db-instances/db-ok", "/v3.0/db-instances/db-netfail":
 			id := r.URL.Path[len("/v3.0/db-instances/"):]
-			fmt.Fprintf(w, `{%s,"dbInstanceId":"%s","dbInstanceName":"%s","dbInstanceStatus":"AVAILABLE","dbVersion":"MYSQL_V8408"}`, okHeader, id, id)
+			_, _ = fmt.Fprintf(w, `{%s,"dbInstanceId":"%s","dbInstanceName":"%s","dbInstanceStatus":"AVAILABLE","dbVersion":"MYSQL_V8408"}`, okHeader, id, id)
 		case "/v3.0/db-instances/db-ok/network-info":
-			fmt.Fprintf(w, `{%s,"subnet":{"subnetId":"subnet-1"},"endPoints":[]}`, okHeader)
+			_, _ = fmt.Fprintf(w, `{%s,"subnet":{"subnetId":"subnet-1"},"endPoints":[]}`, okHeader)
 		case "/v3.0/db-instances/db-netfail/network-info":
-			fmt.Fprint(w, `{"header":{"resultCode":500,"resultMessage":"Internal Server Error","isSuccessful":false}}`)
+			_, _ = fmt.Fprint(w, `{"header":{"resultCode":500,"resultMessage":"Internal Server Error","isSuccessful":false}}`)
 		case "/v3.0/db-instances/db-gone":
 			http.Error(w, "internal error", http.StatusInternalServerError)
 		default:
 			// storage-info, backup-info, db-flavors: not needed for this test
-			fmt.Fprintf(w, `{%s}`, okHeader)
+			_, _ = fmt.Fprintf(w, `{%s}`, okHeader)
 		}
 	}))
 	defer srv.Close()

@@ -1429,7 +1429,7 @@ func translateRootDiskSetupInfo(providerName string, reqInfo *cres.VMReqInfo) er
 		// TYPE2, ...
 		if strings.Contains(strings.ToUpper(reqInfo.RootDiskType), "TYPE") {
 			strType := strings.ToUpper(reqInfo.RootDiskType)
-			typeNum, convErr := strconv.Atoi(strings.Replace(strType, "TYPE", "", -1)) // "TYPE2" => "2" => 2
+			typeNum, convErr := strconv.Atoi(strings.ReplaceAll(strType, "TYPE", "")) // "TYPE2" => "2" => 2
 			if convErr != nil || typeNum < 1 {
 				return fmt.Errorf("%w: RootDiskType '%s' is not valid: use TYPE1, TYPE2, ..., DEFAULT or a disk type of the CSP", ErrInvalidVMRequest, reqInfo.RootDiskType)
 			}
