@@ -211,6 +211,20 @@ func isJSONResponse(c echo.Context) bool {
 	return false
 }
 
+// isS3AccessDenied reports whether a CSP error message means access denied.
+// CSPs word it differently: "AccessDenied" (code), "access denied", "Access Denied." (NHN).
+func isS3AccessDenied(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "access denied") || strings.Contains(lower, "accessdenied")
+}
+
+// isS3NoSuchBucket reports whether an error message means the bucket does not exist,
+// in Spider metadata ("does not exist") or in the CSP ("not found", "NoSuchBucket").
+func isS3NoSuchBucket(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "not found") || strings.Contains(lower, "does not exist") || strings.Contains(lower, "nosuchbucket")
+}
+
 func returnS3Error(c echo.Context, statusCode int, errorCode string, message string, resource string) error {
 	requestId := fmt.Sprintf("%d", time.Now().Unix())
 	c.Response().Header().Set("x-amz-request-id", requestId)
@@ -1084,6 +1098,9 @@ func CreateS3Bucket(c echo.Context) error {
 		} else if strings.Contains(errMsg, "already owned") {
 			errorCode = "BucketAlreadyOwnedByYou"
 			statusCode = http.StatusConflict
+		} else if isS3AccessDenied(errMsg) {
+			errorCode = "AccessDenied"
+			statusCode = http.StatusForbidden
 		}
 
 		return returnS3Error(c, statusCode, errorCode, errMsg, "/"+bucketName)
@@ -1380,10 +1397,15 @@ func GetS3Bucket(c echo.Context) error {
 		cblog.Infof("HEAD request for bucket: %s", name)
 		_, err := cmrt.GetS3Bucket(conn, name)
 		if err != nil {
-			if strings.Contains(err.Error(), "not found") {
+			// HEAD has no body, so the status code is the only signal (S3 HeadBucket):
+			// 404 no such bucket, 403 access denied, 500 anything else.
+			if isS3NoSuchBucket(err.Error()) {
 				return c.NoContent(http.StatusNotFound)
 			}
-			return c.NoContent(http.StatusForbidden)
+			if isS3AccessDenied(err.Error()) {
+				return c.NoContent(http.StatusForbidden)
+			}
+			return c.NoContent(http.StatusInternalServerError)
 		}
 		addS3Headers(c)
 		return c.NoContent(http.StatusOK)
@@ -1680,7 +1702,7 @@ func DeleteS3Bucket(c echo.Context) error {
 		} else if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "NoSuchBucket") {
 			errorCode = "NoSuchBucket"
 			statusCode = http.StatusNotFound
-		} else if strings.Contains(err.Error(), "access denied") || strings.Contains(err.Error(), "AccessDenied") {
+		} else if isS3AccessDenied(err.Error()) {
 			errorCode = "AccessDenied"
 			statusCode = http.StatusForbidden
 		} else if strings.Contains(err.Error(), "versioning") || strings.Contains(err.Error(), "delete marker") {
@@ -2837,8 +2859,7 @@ func deleteMultipleObjects(c echo.Context) error {
 			if strings.Contains(result.Error, "not found") ||
 				strings.Contains(result.Error, "NoSuchKey") {
 				errorCode = "NoSuchKey"
-			} else if strings.Contains(result.Error, "access denied") ||
-				strings.Contains(result.Error, "AccessDenied") {
+			} else if isS3AccessDenied(result.Error) {
 				errorCode = "AccessDenied"
 			} else if strings.Contains(result.Error, "not implemented") {
 				errorCode = "NotImplemented"
@@ -3063,7 +3084,7 @@ func ForceDeleteS3Bucket(c echo.Context) error {
 		} else if strings.Contains(err.Error(), "not empty") {
 			errorCode = "BucketNotEmpty"
 			statusCode = http.StatusConflict
-		} else if strings.Contains(err.Error(), "access denied") {
+		} else if isS3AccessDenied(err.Error()) {
 			errorCode = "AccessDenied"
 			statusCode = http.StatusForbidden
 		}
