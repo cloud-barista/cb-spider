@@ -62,3 +62,29 @@ func TestIsTagKeyNotFoundError(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterSubnetsOfVPCs(t *testing.T) {
+	vpcs := []*VPCIIDInfo{
+		{ConnectionName: "conn-a", NameId: "vpc-1"},
+		{ConnectionName: "conn-b", NameId: "vpc-2"},
+	}
+	subnets := []*SubnetIIDInfo{
+		{ConnectionName: "conn-a", NameId: "subnet-01", OwnerVPCName: "vpc-1"}, // accessible VPC
+		{ConnectionName: "conn-b", NameId: "subnet-01", OwnerVPCName: "vpc-2"}, // accessible VPC of another connection
+		{ConnectionName: "conn-b", NameId: "subnet-01", OwnerVPCName: "vpc-1"}, // same VPC name, other connection
+		{ConnectionName: "conn-c", NameId: "subnet-01", OwnerVPCName: "vpc-3"}, // not accessible
+	}
+
+	got := filterSubnetsOfVPCs(subnets, vpcs)
+	if len(got) != 2 {
+		t.Fatalf("filterSubnetsOfVPCs() returned %d subnets, want 2: %+v", len(got), got)
+	}
+	if got[0].ConnectionName != "conn-a" || got[0].OwnerVPCName != "vpc-1" ||
+		got[1].ConnectionName != "conn-b" || got[1].OwnerVPCName != "vpc-2" {
+		t.Fatalf("filterSubnetsOfVPCs() = %+v, want subnets of conn-a/vpc-1 and conn-b/vpc-2", got)
+	}
+
+	if got := filterSubnetsOfVPCs(subnets, nil); len(got) != 0 {
+		t.Fatalf("filterSubnetsOfVPCs() with no accessible VPC returned %d subnets, want 0", len(got))
+	}
+}

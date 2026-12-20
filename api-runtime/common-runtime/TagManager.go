@@ -10,6 +10,7 @@ package commonruntime
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	splock "github.com/cloud-barista/cb-spider/api-runtime/common-runtime/sp-lock"
@@ -301,12 +302,13 @@ func lockTagTarget(connectionName string, resType cres.RSType, resName string, f
 	var spLock *splock.SPLOCK
 	lockId := resName
 	ownerVPC := ""
+	subnetConnection := ""
 
 	switch resType {
 	case cres.VPC:
 		spLock = vpcSPLock
 	case cres.SUBNET:
-		ownerVPC, err = getSubnetOwnerVPC(connectionName, resName)
+		ownerVPC, subnetConnection, err = getSubnetOwnerVPC(connectionName, resName)
 		if err != nil {
 			return "", "", nil, err
 		}
@@ -347,7 +349,7 @@ func lockTagTarget(connectionName string, resType cres.RSType, resName string, f
 		spLock.RUnlock(connectionName, lockId)
 	}
 
-	nameId, systemId, err := getIIDInfoByResourceType(connectionName, resType, resName, ownerVPC)
+	nameId, systemId, err := getIIDInfoByResourceType(connectionName, resType, resName, ownerVPC, subnetConnection)
 	if err != nil {
 		unlock()
 		return "", "", nil, err
@@ -355,30 +357,131 @@ func lockTagTarget(connectionName string, resType cres.RSType, resName string, f
 	return nameId, systemId, unlock, nil
 }
 
-// getSubnetOwnerVPC returns the owner VPC name of a Subnet name in the connection.
-func getSubnetOwnerVPC(connectionName string, subnetName string) (string, error) {
+// getSubnetOwnerVPC returns the owner VPC name of a Subnet name and the connection name the Subnet is
+// stored with. In PERMISSION_BASED_CONTROL_MODE the Subnet may belong to a VPC created with another
+// connection: only Subnets of the VPCs that this connection can access (getAuthIIDInfoList) are searched,
+// and the Subnet's connection is the VPC's connection (as AddSubnet stores it).
+func getSubnetOwnerVPC(connectionName string, subnetName string) (string, string, error) {
 	var infos []*SubnetIIDInfo
-	if err := infostore.ListByConditions(&infos, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, subnetName); err != nil {
-		return "", err
+	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
+		var vpcInfos []*VPCIIDInfo
+		if err := getAuthIIDInfoList(connectionName, &vpcInfos); err != nil {
+			return "", "", err
+		}
+		var candidates []*SubnetIIDInfo
+		if err := infostore.ListByCondition(&candidates, NAME_ID_COLUMN, subnetName); err != nil {
+			return "", "", err
+		}
+		infos = filterSubnetsOfVPCs(candidates, vpcInfos)
+	} else {
+		if err := infostore.ListByConditions(&infos, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, subnetName); err != nil {
+			return "", "", err
+		}
 	}
 	switch len(infos) {
 	case 0:
-		return "", fmt.Errorf("Subnet '%s' does not exist in connection '%s'", subnetName, connectionName)
+		return "", "", fmt.Errorf("subnet '%s' does not exist in connection '%s'", subnetName, connectionName)
 	case 1:
-		return infos[0].OwnerVPCName, nil
+		return infos[0].OwnerVPCName, infos[0].ConnectionName, nil
 	default:
 		vpcs := make([]string, 0, len(infos))
 		for _, info := range infos {
 			vpcs = append(vpcs, info.OwnerVPCName)
 		}
-		return "", fmt.Errorf("Subnet name '%s' is used in several VPCs %v in connection '%s'; the target Subnet is ambiguous",
+		return "", "", fmt.Errorf("subnet name '%s' is used in several VPCs %v in connection '%s'; the target Subnet is ambiguous",
 			subnetName, vpcs, connectionName)
 	}
 }
 
+// filterSubnetsOfVPCs keeps the Subnets whose owner VPC (connection name and VPC name) is in vpcInfos.
+func filterSubnetsOfVPCs(subnets []*SubnetIIDInfo, vpcInfos []*VPCIIDInfo) []*SubnetIIDInfo {
+	var result []*SubnetIIDInfo
+	for _, subnet := range subnets {
+		for _, vpc := range vpcInfos {
+			if subnet.ConnectionName == vpc.ConnectionName && subnet.OwnerVPCName == vpc.NameId {
+				result = append(result, subnet)
+				break
+			}
+		}
+	}
+	return result
+}
+
+// getAuthTagTargetIID gets the IID info of a tag target in PERMISSION_BASED_CONTROL_MODE, where the
+// resource may have been created with another connection that shares the same CSP account.
+// It searches the resources this connection can access (getAuthIIDInfoList), as the other Managers do.
+// ok is false for a type without that support (Subnet is handled by the caller; FileSystem has no
+// getAuthIIDInfoList support yet), and the caller then uses the connection-scoped lookup.
+func getAuthTagTargetIID(connectionName string, resType cres.RSType, resName string) (nameId string, systemId string, ok bool, err error) {
+	lookup := func(list interface{}) (interface{}, error) {
+		if err := getAuthIIDInfoList(connectionName, list); err != nil {
+			return nil, err
+		}
+		return getAuthIIDInfo(list, resName)
+	}
+
+	var found interface{}
+	switch resType {
+	case cres.VPC:
+		found, err = lookup(&[]*VPCIIDInfo{})
+	case cres.SG:
+		found, err = lookup(&[]*SGIIDInfo{})
+	case cres.KEY:
+		found, err = lookup(&[]*KeyIIDInfo{})
+	case cres.VM:
+		found, err = lookup(&[]*VMIIDInfo{})
+	case cres.NLB:
+		found, err = lookup(&[]*NLBIIDInfo{})
+	case cres.DISK:
+		found, err = lookup(&[]*DiskIIDInfo{})
+	case cres.MYIMAGE:
+		found, err = lookup(&[]*MyImageIIDInfo{})
+	case cres.CLUSTER:
+		found, err = lookup(&[]*ClusterIIDInfo{})
+	case cres.RDBMS:
+		found, err = lookup(&[]*RDBMSIIDInfo{})
+	default:
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", true, err
+	}
+
+	switch info := found.(type) {
+	case *VPCIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *SGIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *KeyIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *VMIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *NLBIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *DiskIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *MyImageIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *ClusterIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	case *RDBMSIIDInfo:
+		return info.NameId, info.SystemId, true, nil
+	default:
+		return "", "", true, fmt.Errorf("unexpected IID info type %T for %s '%s'", found, resType, resName)
+	}
+}
+
 // getIIDInfoByResourceType gets the IID info for a given resource type and resource name.
-// ownerVPC is used only for a Subnet.
-func getIIDInfoByResourceType(connectionName string, resType cres.RSType, resName string, ownerVPC string) (string, string, error) {
+// ownerVPC and subnetConnection (the connection the Subnet is stored with) are used only for a Subnet.
+func getIIDInfoByResourceType(connectionName string, resType cres.RSType, resName string, ownerVPC string, subnetConnection string) (string, string, error) {
+	if os.Getenv("PERMISSION_BASED_CONTROL_MODE") != "" {
+		if nameId, systemId, ok, err := getAuthTagTargetIID(connectionName, resType, resName); ok {
+			return nameId, systemId, err
+		}
+	}
+	if subnetConnection == "" {
+		subnetConnection = connectionName
+	}
 
 	switch resType {
 	case cres.VPC:
@@ -390,7 +493,7 @@ func getIIDInfoByResourceType(connectionName string, resType cres.RSType, resNam
 		return info.NameId, info.SystemId, nil
 	case cres.SUBNET:
 		var info SubnetIIDInfo
-		err := infostore.GetBy3Conditions(&info, CONNECTION_NAME_COLUMN, connectionName, NAME_ID_COLUMN, resName,
+		err := infostore.GetBy3Conditions(&info, CONNECTION_NAME_COLUMN, subnetConnection, NAME_ID_COLUMN, resName,
 			OWNER_VPC_NAME_COLUMN, ownerVPC)
 		if err != nil {
 			return "", "", err

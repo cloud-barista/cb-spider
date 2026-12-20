@@ -2,6 +2,7 @@ package resources
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -25,10 +26,14 @@ const (
 	Disk_Status_ToRecycle  = "TORECYCLE" // terminated and moved to the recycle bin
 )
 
+const (
+	diskCreateWaitTimeout  = 3 * time.Minute
+	diskCreateWaitInterval = 2 * time.Second
+)
+
 /*
-After CreateDisk, DescribeDisks returns UNATTACHED or ATTACHED once the disk is created.
-Creation is asynchronous, but the status is available right after the call,
-so there is no WaitForXXX function.
+CreateDisks is asynchronous: DescribeDisks may not list the new disk for a short time.
+CreateDisk waits until the disk is listed as UNATTACHED or ATTACHED (waitForDiskCreated).
 */
 func (DiskHandler *TencentDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.DiskInfo, error) {
 	hiscallInfo := GetCallLogScheme(DiskHandler.Region, call.DISK, diskReqInfo.IId.NameId, "CreateDisk()")
@@ -89,7 +94,12 @@ func (DiskHandler *TencentDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs
 	newDiskId := *response.Response.DiskIdSet[0]
 	cblogger.Debug(newDiskId)
 
-	time.Sleep(1 * time.Second)
+	if err := DiskHandler.waitForDiskCreated(newDiskId); err != nil {
+		newErr := fmt.Errorf("disk %s was requested but is not available yet: %w", newDiskId, err)
+		cblogger.Error(newErr)
+		DiskHandler.terminateDiskAfterFailedCreate(newDiskId)
+		return irs.DiskInfo{}, newErr
+	}
 
 	diskInfo, diskInfoErr := DiskHandler.GetDisk(irs.IID{SystemId: newDiskId})
 	if diskInfoErr != nil {
@@ -211,6 +221,50 @@ func (DiskHandler *TencentDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error)
 	}
 
 	return true, nil
+}
+
+// waitForDiskCreated polls DescribeDisks until the new disk is listed as UNATTACHED or ATTACHED.
+func (DiskHandler *TencentDiskHandler) waitForDiskCreated(diskId string) error {
+	return waitUntil("the creation of the disk "+diskId, diskCreateWaitTimeout, diskCreateWaitInterval, func() (bool, error) {
+		disks, err := DescribeDisks(DiskHandler.Client, []irs.IID{{SystemId: diskId}})
+		if err != nil {
+			if isTencentNotFoundError(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		return isDiskCreated(disks, diskId)
+	})
+}
+
+// isDiskCreated reports whether the disk is listed as UNATTACHED or ATTACHED.
+// A disk not listed yet, or in a transitional state, is not created yet.
+// A disk already in the recycle bin ends the wait with an error.
+func isDiskCreated(disks []*cbs.Disk, diskId string) (bool, error) {
+	for _, disk := range disks {
+		if disk == nil || disk.DiskId == nil || *disk.DiskId != diskId || disk.DiskState == nil {
+			continue
+		}
+		switch *disk.DiskState {
+		case Disk_Status_Unattached, Disk_Status_Attached:
+			return true, nil
+		case Disk_Status_ToRecycle:
+			return false, stopWaiting(fmt.Errorf("disk %s is in the recycle bin (%s)", diskId, Disk_Status_ToRecycle))
+		}
+	}
+	return false, nil
+}
+
+// terminateDiskAfterFailedCreate tries once to terminate a disk that CreateDisk is reporting as
+// failed, so that it is not left behind. A failure is only logged: the disk may not be listed yet.
+func (DiskHandler *TencentDiskHandler) terminateDiskAfterFailedCreate(diskId string) {
+	request := cbs.NewTerminateDisksRequest()
+	request.DiskIds = common.StringPtrs([]string{diskId})
+	if _, err := DiskHandler.Client.TerminateDisks(request); err != nil {
+		cblogger.Warnf("failed to terminate disk %s after a failed CreateDisk; check and delete it manually: %v", diskId, err)
+		return
+	}
+	cblogger.Infof("terminated disk %s after a failed CreateDisk", diskId)
 }
 
 // waitForDiskTerminated polls DescribeDisks until the disk is no longer listed or is TORECYCLE.
