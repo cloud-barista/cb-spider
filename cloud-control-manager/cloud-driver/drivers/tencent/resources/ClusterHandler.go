@@ -184,6 +184,13 @@ func (clusterHandler *TencentClusterHandler) DeleteCluster(clusterIID irs.IID) (
 	if listErr != nil {
 		cblogger.Warnf("Could not list the nodes of Cluster %s; the delete will not wait for them: %v", clusterIID.SystemId, listErr)
 	}
+	// TKE also deletes the CLBs it created for the cluster (e.g. the API server CLB) only later: about
+	// 20 minutes after the cluster delete (observed 2026-12-20). Until then they keep the security group
+	// and the VPC in use. Remember them now, so the delete can wait for them below.
+	lbIds, lbListErr := tencent.ListClusterLoadBalancerIds(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
+	if lbListErr != nil {
+		cblogger.Warnf("Could not list the CLBs of Cluster %s; the delete will not wait for them: %v", clusterIID.SystemId, lbListErr)
+	}
 
 	start := call.Start()
 	res, err := tencent.DeleteCluster(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
@@ -208,6 +215,15 @@ func (clusterHandler *TencentClusterHandler) DeleteCluster(clusterIID irs.IID) (
 			cblogger.Warnf("Cluster %s was deleted, but its nodes are not yet terminated: %v", clusterIID.SystemId, err)
 		}
 	}
+	// The delete was accepted, so a timeout is only logged, as for the nodes.
+	if len(lbIds) > 0 {
+		cblogger.Infof("Waiting for the CLBs %v of Cluster %s to be deleted by TKE", lbIds, clusterIID.SystemId)
+		if err := waitUntilLoadBalancersGone(lbIds, tkeClbDeleteTimeout, tkeClbDeleteInterval, func(ids []string) (int, error) {
+			return tencent.CountLoadBalancers(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, ids)
+		}); err != nil {
+			cblogger.Warnf("Cluster %s was deleted, but its CLBs are not yet deleted: %v", clusterIID.SystemId, err)
+		}
+	}
 
 	return true, nil
 }
@@ -215,6 +231,8 @@ func (clusterHandler *TencentClusterHandler) DeleteCluster(clusterIID irs.IID) (
 var (
 	tkeNodeTerminateTimeout  = 5 * time.Minute
 	tkeNodeTerminateInterval = 10 * time.Second
+	tkeClbDeleteTimeout      = 30 * time.Minute
+	tkeClbDeleteInterval     = 30 * time.Second
 )
 
 // listNodePoolScalingGroupIds returns the auto scaling group IDs of the cluster's node pools.
@@ -234,6 +252,17 @@ func (clusterHandler *TencentClusterHandler) listNodePoolScalingGroupIds(cluster
 
 // waitUntilInstancesGone polls count until no instance of the groups exists or the timeout passes.
 func waitUntilInstancesGone(ids []string, timeout, interval time.Duration, count func([]string) (int, error)) error {
+	return waitUntilAllGone("nodes of the auto scaling groups", ids, timeout, interval, count)
+}
+
+// waitUntilLoadBalancersGone polls until none of the CLBs exists, or the timeout.
+func waitUntilLoadBalancersGone(ids []string, timeout, interval time.Duration, count func([]string) (int, error)) error {
+	return waitUntilAllGone("CLBs", ids, timeout, interval, count)
+}
+
+// waitUntilAllGone polls count until it reports 0 remaining resources, or the timeout.
+// what names the resources in the timeout error.
+func waitUntilAllGone(what string, ids []string, timeout, interval time.Duration, count func([]string) (int, error)) error {
 	deadline := time.Now().Add(timeout)
 	for {
 		remaining, err := count(ids)
@@ -242,9 +271,9 @@ func waitUntilInstancesGone(ids []string, timeout, interval time.Duration, count
 		}
 		if time.Now().After(deadline) {
 			if err != nil {
-				return fmt.Errorf("failed to look up the nodes of the auto scaling groups %v: %w", ids, err)
+				return fmt.Errorf("failed to look up the %s %v: %w", what, ids, err)
 			}
-			return fmt.Errorf("%d nodes of the auto scaling groups %v still exist after %v", remaining, ids, timeout)
+			return fmt.Errorf("%d of the %s %v still exist after %v", remaining, what, ids, timeout)
 		}
 		time.Sleep(interval)
 	}

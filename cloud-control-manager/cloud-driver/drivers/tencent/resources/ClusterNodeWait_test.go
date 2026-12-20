@@ -41,3 +41,22 @@ func TestWaitUntilInstancesGone(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitUntilLoadBalancersGone(t *testing.T) {
+	ids := []string{"lb-1"}
+	calls := 0
+	if err := waitUntilLoadBalancersGone(ids, time.Minute, time.Millisecond, func([]string) (int, error) {
+		calls++
+		if calls < 3 {
+			return 1, nil
+		}
+		return 0, nil
+	}); err != nil || calls != 3 {
+		t.Fatalf("waitUntilLoadBalancersGone() = %v after %d calls, want nil after 3", err, calls)
+	}
+
+	err := waitUntilLoadBalancersGone(ids, 0, time.Millisecond, func([]string) (int, error) { return 1, nil })
+	if err == nil || !strings.Contains(err.Error(), "1 of the CLBs [lb-1] still exist") {
+		t.Fatalf("waitUntilLoadBalancersGone() at the timeout = %v, want a \"still exist\" error naming the CLBs", err)
+	}
+}
