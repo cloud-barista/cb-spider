@@ -58,7 +58,9 @@ func init() {
 
 	DB_ENGINE, DB_DSN, dbConfigErr = resolveMetaDBConfig()
 	if dbConfigErr != nil {
-		cblog.Errorf("[MSDB] %v", dbConfigErr)
+		// A PostgreSQL MetaDB was requested but its settings are wrong. Stop with a clear
+		// error: it is never replaced by SQLite, whose performance differs.
+		cblog.Fatalf("[MSDB] %v", dbConfigErr)
 	}
 
 	if DB_ENGINE == dbEngineSQLite {
@@ -70,6 +72,14 @@ func init() {
 				cblog.Fatal(err)
 				return
 			}
+		}
+	}
+
+	if IsPostgres() {
+		// Check the connection now, before the packages that use the MetaDB start,
+		// so a configured but unreachable PostgreSQL stops the process with a clear error.
+		if err := Ping(); err != nil {
+			cblog.Fatalf("[MSDB] cannot use the PostgreSQL MetaDB: %v", err)
 		}
 	}
 

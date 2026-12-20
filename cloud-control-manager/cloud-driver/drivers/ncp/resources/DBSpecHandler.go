@@ -84,10 +84,11 @@ func ncpBuildDBSpecInfo(region string, p *vmysql.CloudDbProduct) *irs.DBSpecInfo
 	} else {
 		info.MarkStatic("MemSizeMiB", "GetCloudMysqlProductList did not return MemorySize for this product")
 	}
-	// StorageSizeRangeGB is intentionally left unset: GetCloudMysqlProductList does not return
+	// StorageSizeRangeGB is {-1,-1} (no per-spec range): GetCloudMysqlProductList does not return
 	// a min/max range for this product (BaseBlockStorageSize, when present, is a single
 	// starting size that auto-scales in increments, not a range) — see
 	// RDBMSMetaInfo.StorageSizeRangeGB's static 10-6000GB approximation instead.
+	info.StorageSizeRangeGB = irs.StorageSizeRange{Min: -1, Max: -1}
 	info.MarkStatic("StorageSizeRangeGB", "GetCloudMysqlProductList does not return a min/max storage range for this product; NCP G3 storage starts at a base size (see KeyValueList.BaseBlockStorageSizeGB when available) and auto-scales in increments rather than a fixed range. See RDBMSMetaInfo.StorageSizeRangeGB for the broader static approximation instead.")
 	if p.BaseBlockStorageSize != nil && *p.BaseBlockStorageSize > 0 {
 		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "BaseBlockStorageSizeGB", Value: strconv.FormatInt(irs.BytesToGB(*p.BaseBlockStorageSize), 10)})

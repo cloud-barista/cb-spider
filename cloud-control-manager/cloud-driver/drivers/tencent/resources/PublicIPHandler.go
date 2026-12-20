@@ -13,6 +13,7 @@ package resources
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
@@ -81,11 +82,17 @@ func (h *TencentPublicIPHandler) CreatePublicIP(reqInfo irs.PublicIPInfo) (irs.P
 	}
 	req.Tags = tags
 
+	requestedAt := time.Now()
 	resp, err := h.VPCClient.AllocateAddresses(req)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
 		cblogger.Error(err)
 		LoggingError(hiscallInfo, err)
+		// Tencent can allocate the EIP even when the call fails (e.g. InternalError).
+		// Release any EIP this request created, so it is not left behind unmanaged.
+		if cleanupErr := h.releaseEipsCreatedByFailedAllocate(reqInfo.IId.NameId, requestedAt); cleanupErr != nil {
+			return irs.PublicIPInfo{}, fmt.Errorf("%v; also failed to release an EIP created by the failed request: %v", err, cleanupErr)
+		}
 		return irs.PublicIPInfo{}, err
 	}
 	LoggingInfo(hiscallInfo, start)
@@ -105,6 +112,72 @@ func (h *TencentPublicIPHandler) CreatePublicIP(reqInfo irs.PublicIPInfo) (irs.P
 		time.Sleep(2 * time.Second)
 	}
 	return h.GetPublicIP(irs.IID{NameId: reqInfo.IId.NameId, SystemId: allocID})
+}
+
+// releaseEipsCreatedByFailedAllocate finds an EIP that a failed AllocateAddresses call
+// created anyway and releases it. An EIP counts only if its Name tag equals nameId,
+// it is not bound, and it was created at or after the request (with clock skew allowed),
+// so an existing EIP with the same Name tag is never touched. The Name tag shows up in
+// DescribeAddresses about 10 seconds after the EIP is created, so the lookup is retried.
+func (h *TencentPublicIPHandler) releaseEipsCreatedByFailedAllocate(nameId string, requestedAt time.Time) error {
+	const (
+		lookups        = 8
+		lookupInterval = 10 * time.Second
+		clockSkew      = 2 * time.Minute
+	)
+	for i := 0; i < lookups; i++ {
+		if i > 0 {
+			time.Sleep(lookupInterval)
+		}
+		req := tencentvpc.NewDescribeAddressesRequest()
+		req.Filters = []*tencentvpc.Filter{
+			{Name: common.StringPtr("tag:Name"), Values: []*string{common.StringPtr(nameId)}},
+		}
+		resp, err := h.VPCClient.DescribeAddresses(req)
+		if err != nil {
+			cblogger.Warnf("lookup %d/%d of EIPs named %s after a failed AllocateAddresses failed: %v", i+1, lookups, nameId, err)
+			continue
+		}
+		if resp.Response == nil {
+			continue
+		}
+		var errs []string
+		released := 0
+		for _, eip := range resp.Response.AddressSet {
+			id := derefTencentStr(eip.AddressId)
+			if id == "" || !isEipCreatedByRequest(eip, requestedAt, clockSkew) {
+				continue
+			}
+			cblogger.Warnf("AllocateAddresses failed but created EIP %s (Name %s); releasing it", id, nameId)
+			if _, err := h.DeletePublicIP(irs.IID{NameId: nameId, SystemId: id}); err != nil {
+				errs = append(errs, fmt.Sprintf("%s: %v", id, err))
+				continue
+			}
+			released++
+		}
+		if len(errs) > 0 {
+			return fmt.Errorf("%s", strings.Join(errs, "; "))
+		}
+		if released > 0 {
+			// The request asks for one EIP (AddressCount=1).
+			return nil
+		}
+	}
+	return nil
+}
+
+// isEipCreatedByRequest reports whether eip is unbound and was created at or after
+// requestedAt minus clockSkew. An EIP without a parsable creation time is not counted.
+func isEipCreatedByRequest(eip *tencentvpc.Address, requestedAt time.Time, clockSkew time.Duration) bool {
+	switch derefTencentStr(eip.AddressStatus) {
+	case "BIND", "BINDING", "BIND_ENI":
+		return false
+	}
+	created, err := time.Parse(time.RFC3339, derefTencentStr(eip.CreatedTime))
+	if err != nil {
+		return false
+	}
+	return !created.Before(requestedAt.Add(-clockSkew))
 }
 
 // Fix 9: ListPublicIP - pagination loop using Offset/Limit.

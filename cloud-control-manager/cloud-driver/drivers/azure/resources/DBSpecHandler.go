@@ -139,10 +139,11 @@ func azureBuildDBSpecInfo(region, cbEngine string, d azureSkuDetail) *irs.DBSpec
 	if d.SupportedIops > 0 {
 		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "SupportedIops", Value: strconv.FormatInt(d.SupportedIops, 10)})
 	}
-	// StorageSizeRangeGB is intentionally left unset: the capabilitySets response's
+	// StorageSizeRangeGB is {-1,-1} (no per-spec range): the capabilitySets response's
 	// per-SKU supportedSkus entries carry no storage-range field (storage size for Azure
 	// Database for MySQL Flexible Server is a single engine-wide range, not tied to a
 	// specific SKU) — see RDBMSMetaInfo.StorageSizeRangeGB for that range instead.
+	info.StorageSizeRangeGB = irs.StorageSizeRange{Min: -1, Max: -1}
 	info.MarkStatic("StorageSizeRangeGB", "The capabilitySets response's per-SKU details carry no storage-range field; storage size is a single engine-wide range for this CSP, not tied to a specific SKU. See RDBMSMetaInfo.StorageSizeRangeGB instead.")
 	return info
 }
