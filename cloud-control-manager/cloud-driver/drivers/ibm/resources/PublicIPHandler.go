@@ -328,10 +328,7 @@ func (h *IbmPublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID irs.II
 
 	// Fix 3: If nicIID is provided, use UpdateFloatingIP to bind directly to that NIC/VNI.
 	if nicIID.SystemId != "" || nicIID.NameId != "" {
-		targetNICId := nicIID.SystemId
-		if targetNICId == "" {
-			targetNICId = nicIID.NameId
-		}
+		targetNICId := h.resolveFloatingIPTargetID(nicIID)
 		patch := &vpcv1.FloatingIPPatch{
 			Target: &vpcv1.FloatingIPTargetPatch{
 				ID: &targetNICId,
@@ -536,4 +533,59 @@ func (h *IbmPublicIPHandler) waitForFloatingIPAvailable(floatingIPId string, tim
 		return fmt.Errorf("failed to wait for floating IP %s to be disassociated: %w", floatingIPId, err)
 	}
 	return nil
+}
+
+// resolveFloatingIPTargetID returns the ID to use as the floating IP target for the given NIC.
+// A Spider NIC passes the VNI ID, but the VM's NetworkInterface value is the VNI name, which
+// the runtime passes as is; IBM accepts only an ID there ("Unable to determine the target for
+// the floating IP"). So a value that is not a VNI ID is looked up as a VNI name. If no VNI has
+// that name, the value is used as is (e.g. the ID of a classic instance network interface).
+func (h *IbmPublicIPHandler) resolveFloatingIPTargetID(nicIID irs.IID) string {
+	value := nicIID.SystemId
+	if value == "" {
+		value = nicIID.NameId
+	}
+	if _, _, err := h.VpcService.GetVirtualNetworkInterfaceWithContext(h.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{ID: &value}); err == nil {
+		return value
+	}
+
+	names := []string{nicIID.NameId}
+	if nicIID.SystemId != "" && nicIID.SystemId != nicIID.NameId {
+		names = append(names, nicIID.SystemId)
+	}
+	opts := &vpcv1.ListVirtualNetworkInterfacesOptions{}
+	for {
+		result, _, err := h.VpcService.ListVirtualNetworkInterfacesWithContext(h.Ctx, opts)
+		if err != nil {
+			cblogger.Warnf("failed to list VNIs to resolve NIC %s; using it as is: %v", value, err)
+			return value
+		}
+		if id := findVNIIDByName(result.VirtualNetworkInterfaces, names); id != "" {
+			return id
+		}
+		if result.Next == nil || result.Next.Href == nil {
+			break
+		}
+		next, err := core.GetQueryParam(result.Next.Href, "start")
+		if err != nil || next == nil {
+			break
+		}
+		opts.Start = next
+	}
+	return value
+}
+
+// findVNIIDByName returns the ID of the first VNI whose name is one of names, or "".
+func findVNIIDByName(vnis []vpcv1.VirtualNetworkInterface, names []string) string {
+	for _, vni := range vnis {
+		if vni.Name == nil || vni.ID == nil {
+			continue
+		}
+		for _, name := range names {
+			if name != "" && *vni.Name == name {
+				return *vni.ID
+			}
+		}
+	}
+	return ""
 }
