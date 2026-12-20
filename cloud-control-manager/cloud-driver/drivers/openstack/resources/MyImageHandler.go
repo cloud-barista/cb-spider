@@ -431,6 +431,35 @@ func countVolumeSnapshots(volumeClient *gophercloud.ServiceClient, volumeID stri
 	return len(list), err
 }
 
+const (
+	leftoverVolumeWaitTimeout  = 2 * time.Minute
+	leftoverVolumeWaitInterval = 3 * time.Second
+)
+
+// sourceVMState tells from a lookup of the MyImage source VM whether the VM is gone, and if not,
+// whether to look again: a VM in DELETED state is still being removed by Nova. Any other state
+// (e.g. SOFT_DELETED, which can be restored) or lookup error keeps the volume.
+func sourceVMState(getErr error, status string) (gone, wait bool) {
+	if getErr != nil {
+		return isNotFoundError(getErr), false
+	}
+	return false, strings.EqualFold(status, "deleted")
+}
+
+// leftoverVolumeState tells whether the volume is a leftover boot volume to delete (no name,
+// available, no attachments), and if not, whether to look again because it is still detaching.
+// A named volume is a user or Spider disk and is never deleted.
+func leftoverVolumeState(vol leftoverVolume) (deleteIt, wait bool) {
+	if vol.Name != "" {
+		return false, false
+	}
+	status := strings.ToLower(vol.Status)
+	if status == "available" && vol.Attachments == 0 {
+		return true, false
+	}
+	return false, status == "in-use" || status == "detaching" || (status == "available" && vol.Attachments > 0)
+}
+
 type leftoverVolume struct {
 	Name        string
 	Status      string
@@ -467,9 +496,24 @@ func cleanupLeftoverSourceVolume(volumeClient, computeClient *gophercloud.Servic
 		cblogger.Infof("MyImage source volume %s: the source VM is unknown; keeping the volume", volumeID)
 		return
 	}
-	if _, err := servers.Get(context.TODO(), computeClient, vmID).Extract(); err == nil || !isNotFoundError(err) {
-		cblogger.Infof("MyImage source volume %s: the source VM %s still exists or cannot be checked (%v); keeping the volume", volumeID, vmID, err)
-		return
+	// TerminateVM returns once Nova shows the VM as DELETED, but Nova still returns the VM for a
+	// short while after that. So a VM in DELETED state is waited for until it is gone (404).
+	vmDeadline := time.Now().Add(leftoverVolumeWaitTimeout)
+	for {
+		status := ""
+		server, err := servers.Get(context.TODO(), computeClient, vmID).Extract()
+		if err == nil {
+			status = server.Status
+		}
+		gone, wait := sourceVMState(err, status)
+		if gone {
+			break
+		}
+		if !wait || time.Now().After(vmDeadline) {
+			cblogger.Infof("MyImage source volume %s: the source VM %s still exists or cannot be checked (status=%q, err=%v); keeping the volume", volumeID, vmID, status, err)
+			return
+		}
+		time.Sleep(leftoverVolumeWaitInterval)
 	}
 
 	// Snapshot deletion is asynchronous; wait until no snapshot depends on the volume.
@@ -490,19 +534,29 @@ func cleanupLeftoverSourceVolume(volumeClient, computeClient *gophercloud.Servic
 		time.Sleep(3 * time.Second)
 	}
 
-	vol, err := getLeftoverVolume(volumeClient, volumeID)
-	if err != nil {
-		if !isNotFoundError(err) {
-			cblogger.Warnf("MyImage source volume %s: failed to get it: %v; keeping the volume", volumeID, err)
+	// Right after the VM is gone, Cinder may still be detaching its boot volume: wait for that.
+	volDeadline := time.Now().Add(leftoverVolumeWaitTimeout)
+	for {
+		vol, err := getLeftoverVolume(volumeClient, volumeID)
+		if err != nil {
+			if !isNotFoundError(err) {
+				cblogger.Warnf("MyImage source volume %s: failed to get it: %v; keeping the volume", volumeID, err)
+			}
+			return
 		}
-		return
-	}
-	if vol.Name != "" || strings.ToLower(vol.Status) != "available" || vol.Attachments > 0 {
-		cblogger.Infof("MyImage source volume %s: not a leftover boot volume (name=%q, status=%s, attachments=%d); keeping the volume",
-			volumeID, vol.Name, vol.Status, vol.Attachments)
-		return
+		deleteIt, wait := leftoverVolumeState(vol)
+		if deleteIt {
+			break
+		}
+		if !wait || time.Now().After(volDeadline) {
+			cblogger.Infof("MyImage source volume %s: not a leftover boot volume (name=%q, status=%s, attachments=%d); keeping the volume",
+				volumeID, vol.Name, vol.Status, vol.Attachments)
+			return
+		}
+		time.Sleep(leftoverVolumeWaitInterval)
 	}
 
+	var err error
 	if volumeClient.Type == VolumeV2 {
 		err = volumes2.Delete(context.TODO(), volumeClient, volumeID, volumes2.DeleteOpts{}).ExtractErr()
 	} else {
