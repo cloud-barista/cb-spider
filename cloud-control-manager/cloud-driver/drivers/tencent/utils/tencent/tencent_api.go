@@ -14,6 +14,7 @@ import (
 	"regexp"
 
 	as "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/as/v20180419"
+	clb "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb/v20180317"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common/profile"
 	cvm "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm/v20170312"
@@ -378,6 +379,73 @@ func CountScalingGroupInstances(secret_id string, secret_key string, region_id s
 		if response.Response.TotalCount != nil {
 			count += int(*response.Response.TotalCount)
 		}
+	}
+	return count, nil
+}
+
+// ListClusterLoadBalancerIds returns the IDs of the CLBs that TKE created and owns for the cluster
+// (e.g. the API server CLB "<cluster-id>_default_kubernetes-extranet"). TKE tags them with
+// tke-clusterId=<cluster-id> and tke-lifecycle-owner=tke, and deletes them itself after the cluster.
+func ListClusterLoadBalancerIds(secret_id string, secret_key string, region_id string, cluster_id string) ([]string, error) {
+	if cluster_id == "" {
+		return nil, nil
+	}
+	credential := common.NewCredential(secret_id, secret_key)
+	cpf := profile.NewClientProfile()
+	cpf.HttpProfile.Endpoint = "clb.tencentcloudapi.com"
+	client, _ := clb.NewClient(credential, region_id, cpf)
+
+	var ids []string
+	const limit = 100
+	for offset := int64(0); ; offset += limit {
+		request := clb.NewDescribeLoadBalancersRequest()
+		request.Filters = clusterLoadBalancerFilters(cluster_id)
+		request.Offset = common.Int64Ptr(offset)
+		request.Limit = common.Int64Ptr(limit)
+		response, err := client.DescribeLoadBalancers(request)
+		if err != nil {
+			return nil, err
+		}
+		for _, lb := range response.Response.LoadBalancerSet {
+			if lb != nil && lb.LoadBalancerId != nil {
+				ids = append(ids, *lb.LoadBalancerId)
+			}
+		}
+		if len(response.Response.LoadBalancerSet) < limit {
+			return ids, nil
+		}
+	}
+}
+
+// clusterLoadBalancerFilters returns the DescribeLoadBalancers filters for the CLBs that TKE owns for the cluster.
+func clusterLoadBalancerFilters(cluster_id string) []*clb.Filter {
+	return []*clb.Filter{
+		{Name: common.StringPtr("tag:tke-clusterId"), Values: common.StringPtrs([]string{cluster_id})},
+		{Name: common.StringPtr("tag:tke-lifecycle-owner"), Values: common.StringPtrs([]string{"tke"})},
+	}
+}
+
+// CountLoadBalancers returns how many of the given CLBs still exist.
+func CountLoadBalancers(secret_id string, secret_key string, region_id string, load_balancer_ids []string) (int, error) {
+	credential := common.NewCredential(secret_id, secret_key)
+	cpf := profile.NewClientProfile()
+	cpf.HttpProfile.Endpoint = "clb.tencentcloudapi.com"
+	client, _ := clb.NewClient(credential, region_id, cpf)
+
+	count := 0
+	for start := 0; start < len(load_balancer_ids); start += 20 { // at most 20 IDs per request
+		end := start + 20
+		if end > len(load_balancer_ids) {
+			end = len(load_balancer_ids)
+		}
+		request := clb.NewDescribeLoadBalancersRequest()
+		request.LoadBalancerIds = common.StringPtrs(load_balancer_ids[start:end])
+		request.Limit = common.Int64Ptr(20)
+		response, err := client.DescribeLoadBalancers(request)
+		if err != nil {
+			return 0, err
+		}
+		count += len(response.Response.LoadBalancerSet)
 	}
 	return count, nil
 }
