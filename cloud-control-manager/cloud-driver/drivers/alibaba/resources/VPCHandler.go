@@ -526,7 +526,7 @@ func (VPCHandler *AlibabaVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		callogger.Info(call.String(callLogInfo))
 		cblogger.Infof("[%s] VPC Delete fail", vpcIID.SystemId)
 		cblogger.Error(err.Error())
-		return false, err
+		return false, wrapRDSDependencyError("VPC", vpcIID.SystemId, err)
 	}
 
 	if err := VPCHandler.WaitForVPCDeleted(vpcIID.SystemId); err != nil {
@@ -568,7 +568,7 @@ func (VPCHandler *AlibabaVPCHandler) DeleteSubnet(subnetIID irs.IID) (bool, erro
 		callogger.Info(call.String(callLogInfo))
 		cblogger.Infof("[%s] VSwitch Delete fail", subnetIID.SystemId)
 		cblogger.Error(err.Error())
-		return false, err
+		return false, wrapRDSDependencyError("Subnet(VSwitch)", subnetIID.SystemId, err)
 	}
 
 	if err := VPCHandler.WaitForSubnetDeleted(subnetIID.SystemId); err != nil {
@@ -581,6 +581,22 @@ func (VPCHandler *AlibabaVPCHandler) DeleteSubnet(subnetIID irs.IID) (bool, erro
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	callogger.Info(call.String(callLogInfo))
 	return true, nil
+}
+
+// rdsDependencyErrorCode is returned by DeleteVSwitch/DeleteVpc while an RDS instance still uses the network.
+const rdsDependencyErrorCode = "DependencyViolation.Rds"
+
+// wrapRDSDependencyError explains a DependencyViolation.Rds error, so the user knows the delete can be retried.
+// Alibaba keeps the RDS dependency of the VSwitch for several minutes after the RDS instance is deleted
+// (about 6.5 minutes observed on 2026-12-20, after DeleteRDBMS had already waited until the instance was gone).
+// Other errors are returned unchanged.
+func wrapRDSDependencyError(resource, id string, err error) error {
+	if err == nil || !strings.Contains(err.Error(), rdsDependencyErrorCode) {
+		return err
+	}
+	return fmt.Errorf("%s %s is still in use by an RDS instance (%s). If the RDS instance was deleted just now, "+
+		"Alibaba Cloud can keep this dependency for several minutes after the deletion; retry the delete in a few minutes: %w",
+		resource, id, rdsDependencyErrorCode, err)
 }
 
 // Extract the Subnet (VSwitch) info
