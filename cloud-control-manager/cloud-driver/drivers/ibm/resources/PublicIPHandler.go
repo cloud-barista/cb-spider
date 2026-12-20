@@ -13,6 +13,7 @@ package resources
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -114,6 +115,7 @@ func (h *IbmPublicIPHandler) ListPublicIP() ([]*irs.PublicIPInfo, error) {
 		}
 		for _, fip := range result.FloatingIps {
 			info := extractIbmPublicIPInfo(&fip)
+			h.fillOwnedVM(&info)
 			infoList = append(infoList, &info)
 		}
 		next, err := result.GetNextStart()
@@ -182,6 +184,7 @@ func (h *IbmPublicIPHandler) GetPublicIP(publicIPIID irs.IID) (irs.PublicIPInfo,
 	LoggingInfo(hiscallInfo, start)
 
 	info := extractIbmPublicIPInfo(fip)
+	h.fillOwnedVM(&info)
 	if publicIPIID.NameId != "" {
 		info.IId.NameId = publicIPIID.NameId
 	}
@@ -258,10 +261,12 @@ func extractIbmPublicIPInfo(fip *vpcv1.FloatingIP) irs.PublicIPInfo {
 	// IBM SDK may deserialize the target as the base *FloatingIPTarget struct (not a concrete subtype).
 	// All concrete types (NetworkInterfaceReference, VirtualNetworkInterfaceReference) share the same
 	// fields (ID, Name, PrimaryIP) in the base struct, so we handle *FloatingIPTarget directly.
+	var gateway irs.IID
 	if fip.Target != nil {
 		switch t := fip.Target.(type) {
 		case *vpcv1.FloatingIPTargetNetworkInterfaceReference:
 			info.OwnedNIC = irs.IID{NameId: ibmDerefStr(t.Name), SystemId: ibmDerefStr(t.ID)}
+			info.OwnedVM = ownedVMFromHref(ibmDerefStr(t.Href))
 			if t.PrimaryIP != nil && t.PrimaryIP.Address != nil {
 				info.OwnedPrivateIP = *t.PrimaryIP.Address
 			}
@@ -271,18 +276,22 @@ func extractIbmPublicIPInfo(fip *vpcv1.FloatingIP) irs.PublicIPInfo {
 				info.OwnedPrivateIP = *t.PrimaryIP.Address
 			}
 		case *vpcv1.FloatingIPTargetPublicGatewayReference:
-			info.OwnedVM = irs.IID{NameId: ibmDerefStr(t.Name), SystemId: ibmDerefStr(t.ID)}
+			// A public gateway is neither a VM nor a NIC: report it only in KeyValueList.
+			gateway = irs.IID{NameId: ibmDerefStr(t.Name), SystemId: ibmDerefStr(t.ID)}
 		case *vpcv1.FloatingIPTarget:
 			// Base struct returned when SDK cannot determine concrete subtype.
 			// ResourceType: "network_interface" (classic NIC), "virtual_network_interface" (VNI), "public_gateway"
 			resType := ibmDerefStr(t.ResourceType)
 			if resType == "network_interface" || resType == "virtual_network_interface" || resType == "" {
 				info.OwnedNIC = irs.IID{NameId: ibmDerefStr(t.Name), SystemId: ibmDerefStr(t.ID)}
+				if resType == "network_interface" {
+					info.OwnedVM = ownedVMFromHref(ibmDerefStr(t.Href))
+				}
 				if t.PrimaryIP != nil && t.PrimaryIP.Address != nil {
 					info.OwnedPrivateIP = *t.PrimaryIP.Address
 				}
 			} else if resType == "public_gateway" {
-				info.OwnedVM = irs.IID{NameId: ibmDerefStr(t.Name), SystemId: ibmDerefStr(t.ID)}
+				gateway = irs.IID{NameId: ibmDerefStr(t.Name), SystemId: ibmDerefStr(t.ID)}
 			}
 		}
 	}
@@ -302,6 +311,13 @@ func extractIbmPublicIPInfo(fip *vpcv1.FloatingIP) irs.PublicIPInfo {
 		{Key: "CRN", Value: ibmDerefStr(fip.CRN)},
 		{Key: "Href", Value: ibmDerefStr(fip.Href)},
 		{Key: "IBMStatus", Value: ibmStatus},
+	}
+	if gateway.SystemId != "" {
+		info.KeyValueList = append(info.KeyValueList,
+			irs.KeyValue{Key: "TargetResourceType", Value: "public_gateway"},
+			irs.KeyValue{Key: "TargetName", Value: gateway.NameId},
+			irs.KeyValue{Key: "TargetId", Value: gateway.SystemId},
+		)
 	}
 
 	return info
@@ -350,7 +366,9 @@ func (h *IbmPublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID irs.II
 			return irs.PublicIPInfo{}, updateErr
 		}
 		LoggingInfo(hiscallInfo, start)
-		return extractIbmPublicIPInfo(fip), nil
+		info := extractIbmPublicIPInfo(fip)
+		h.fillOwnedVM(&info)
+		return info, nil
 	}
 
 	// Bind to the VM's primary VNI via VNI model (UpdateFloatingIP).
@@ -433,7 +451,9 @@ func (h *IbmPublicIPHandler) AssociatePublicIP(publicIPIID irs.IID, vmIID irs.II
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	return extractIbmPublicIPInfo(fip), nil
+	info := extractIbmPublicIPInfo(fip)
+	h.fillOwnedVM(&info)
+	return info, nil
 }
 
 // DisassociatePublicIP disassociates a floating IP from its target VNI using the VNI model.
@@ -588,4 +608,43 @@ func findVNIIDByName(vnis []vpcv1.VirtualNetworkInterface, names []string) strin
 		}
 	}
 	return ""
+}
+
+// instanceHrefPattern finds the instance ID in the href of an instance network interface
+// (/instances/<id>/network_interfaces/<id>) or network attachment (/instances/<id>/network_attachments/<id>).
+var instanceHrefPattern = regexp.MustCompile(`/instances/([^/]+)/network_(?:interfaces|attachments)/`)
+
+// ownedVMFromHref returns the IID of the instance in the given href, or an empty IID.
+// NameId is set to the instance ID; the runtime replaces it with the Spider VM name.
+func ownedVMFromHref(href string) irs.IID {
+	m := instanceHrefPattern.FindStringSubmatch(href)
+	if m == nil {
+		return irs.IID{}
+	}
+	return irs.IID{NameId: m[1], SystemId: m[1]}
+}
+
+// fillOwnedVM sets OwnedVM of a floating IP bound to a VNI. The floating IP target names only the
+// VNI, so the VNI is read to find the instance network attachment it belongs to.
+// A failed lookup only leaves OwnedVM empty.
+func (h *IbmPublicIPHandler) fillOwnedVM(info *irs.PublicIPInfo) {
+	if info.Status != irs.PublicIPAssociated || info.OwnedVM.SystemId != "" || info.OwnedNIC.SystemId == "" {
+		return
+	}
+	vniID := info.OwnedNIC.SystemId
+	vni, _, err := h.VpcService.GetVirtualNetworkInterfaceWithContext(h.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{ID: &vniID})
+	if err != nil || vni == nil || vni.Target == nil {
+		if err != nil {
+			cblogger.Warnf("failed to get VNI %s to find the VM of PublicIP %s: %v", vniID, info.IId.SystemId, err)
+		}
+		return
+	}
+	href := ""
+	switch t := vni.Target.(type) {
+	case *vpcv1.VirtualNetworkInterfaceTargetInstanceNetworkAttachmentReferenceVirtualNetworkInterfaceContext:
+		href = ibmDerefStr(t.Href)
+	case *vpcv1.VirtualNetworkInterfaceTarget:
+		href = ibmDerefStr(t.Href)
+	}
+	info.OwnedVM = ownedVMFromHref(href)
 }
