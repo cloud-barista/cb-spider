@@ -194,9 +194,91 @@ func (nvch *NcpVpcClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) 
 		return emptyClusterInfo, createErr
 	}
 
+	// The NKS create API takes no node pool autoscaling, so apply it once the node pools run.
+	if autoscaleNodeGroups := nodeGroupsWithAutoScaling(clusterReqInfo.NodeGroupList); len(autoscaleNodeGroups) > 0 {
+		go nvch.applyNodePoolAutoscaleAfterCreate(clusterId, autoscaleNodeGroups)
+	}
+
 	LoggingInfo(hiscallInfo, start)
 	cblogger.Infof("Creating Cluster(name=%s, id=%s)", clusterInfo.IId.NameId, clusterInfo.IId.SystemId)
 	return clusterInfo, nil
+}
+
+const (
+	createAutoscaleApplyInterval = 30 * time.Second
+	createAutoscaleApplyTimeout  = 90 * time.Minute
+)
+
+// nodeGroupsWithAutoScaling returns the node groups whose autoscaling was requested at cluster creation.
+func nodeGroupsWithAutoScaling(nodeGroups []irs.NodeGroupInfo) []irs.NodeGroupInfo {
+	var result []irs.NodeGroupInfo
+	for _, ng := range nodeGroups {
+		if ng.OnAutoScaling {
+			result = append(result, ng)
+		}
+	}
+	return result
+}
+
+// applyNodePoolAutoscaleAfterCreate sets the requested autoscaling (min/max) on the node pools of a
+// new cluster. A node pool can be updated only after it runs, so this polls until each one is RUN
+// and its update is accepted (the update is refused while the cluster is busy), or until the
+// timeout or the cluster is gone. Until then the node group reports autoscaling as off.
+func (nvch *NcpVpcClusterHandler) applyNodePoolAutoscaleAfterCreate(clusterId string, nodeGroups []irs.NodeGroupInfo) {
+	defer func() {
+		if r := recover(); r != nil {
+			cblogger.Errorf("PANIC while applying node pool autoscaling to cluster %s: %v\n%s", clusterId, r, string(debug.Stack()))
+		}
+	}()
+
+	pending := map[string]irs.NodeGroupInfo{}
+	for _, ng := range nodeGroups {
+		pending[ng.IId.NameId] = ng
+	}
+	deadline := time.Now().Add(createAutoscaleApplyTimeout)
+	for len(pending) > 0 && time.Now().Before(deadline) {
+		time.Sleep(createAutoscaleApplyInterval)
+
+		response, err := nvch.ClusterClient.V2Api.ClustersUuidNodePoolGet(nvch.Ctx, ncloud.String(clusterId))
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "not found") {
+				cblogger.Warnf("cluster %s is gone; node pool autoscaling was not applied", clusterId)
+				return
+			}
+			cblogger.Debugf("cannot list node pools of cluster %s yet: %v", clusterId, err)
+			continue
+		}
+		if response == nil {
+			continue
+		}
+		for _, nodePool := range response.NodePool {
+			if nodePool == nil || nodePool.InstanceNo == nil {
+				continue
+			}
+			ng, ok := pending[ncloud.StringValue(nodePool.Name)]
+			if !ok || ncloud.StringValue(nodePool.Status) != ncpNodePoolStatusRun {
+				continue
+			}
+			body, err := ncpNodePoolScalingUpdate(nodePool, true, ng.DesiredNodeSize, int32(ng.MinNodeSize), int32(ng.MaxNodeSize))
+			if err != nil {
+				cblogger.Errorf("cannot apply autoscaling to node pool %s of cluster %s: %v", ng.IId.NameId, clusterId, err)
+				delete(pending, ng.IId.NameId)
+				continue
+			}
+			err = nvch.ClusterClient.V2Api.ClustersUuidNodePoolInstanceNoPatch(nvch.Ctx, body,
+				ncloud.String(clusterId), ncloud.String(fmt.Sprint(*nodePool.InstanceNo)))
+			if err != nil {
+				cblogger.Debugf("node pool %s of cluster %s is not ready for the autoscaling update yet: %v", ng.IId.NameId, clusterId, err)
+				continue
+			}
+			cblogger.Infof("applied autoscaling (min=%d, max=%d) to node pool %s of cluster %s",
+				ng.MinNodeSize, ng.MaxNodeSize, ng.IId.NameId, clusterId)
+			delete(pending, ng.IId.NameId)
+		}
+	}
+	for name := range pending {
+		cblogger.Errorf("timed out applying autoscaling to node pool %s of cluster %s; use SetNodeGroupAutoScaling and ChangeNodeGroupScaling", name, clusterId)
+	}
 }
 
 func (nvch *NcpVpcClusterHandler) getSupportedK8sVersions() ([]string, error) {

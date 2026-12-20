@@ -1886,6 +1886,13 @@ func changeNodeGroupScaling(cluster armcontainerservice.ManagedCluster, nodeGrou
 	}
 }
 
+// autoScalingAlreadySet reports whether the agent pool's autoscaling is already in the requested state.
+func autoScalingAlreadySet(agentPool *armcontainerservice.AgentPool, on bool) bool {
+	current := agentPool != nil && agentPool.Properties != nil &&
+		agentPool.Properties.EnableAutoScaling != nil && *agentPool.Properties.EnableAutoScaling
+	return current == on
+}
+
 func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID irs.IID, autoScalingSet bool, agentPoolsClient *armcontainerservice.AgentPoolsClient, region idrv.RegionInfo, ctx context.Context) error {
 	// exist Check
 	if nodeGroupIID.NameId == "" && nodeGroupIID.SystemId == "" {
@@ -1922,9 +1929,10 @@ func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID 
 	if targetAgentPool == nil {
 		return errors.New("failed autoScalingChange agentPool err = not Exist NodeGroup")
 	}
-	currentAutoScaling := targetAgentPool.Properties.EnableAutoScaling != nil && *targetAgentPool.Properties.EnableAutoScaling
-	if currentAutoScaling == autoScalingSet {
-		return errors.New("failed autoScalingChange agentPool err = already autoScaling status Equal")
+	if autoScalingAlreadySet(targetAgentPool, autoScalingSet) {
+		// Already in the requested state: nothing to change. Other CSP drivers also succeed here.
+		cblogger.Infof("Agent Pool %s already has autoscaling %t; nothing to change", *targetAgentPool.Name, autoScalingSet)
+		return nil
 	}
 	updateAgentPool := *targetAgentPool
 	if *updateAgentPool.Properties.ProvisioningState != "Succeeded" {
