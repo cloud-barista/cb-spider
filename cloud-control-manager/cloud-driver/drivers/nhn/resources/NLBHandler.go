@@ -209,7 +209,7 @@ func (nlbHandler *NhnCloudNLBHandler) createLoadBalancer(nlbReqInfo irs.NLBInfo)
 		return nil, fmt.Errorf("already exist NLB Name %s", nlbReqInfo.IId.NameId)
 	}
 
-	subnetID, _, err := nlbHandler.getFirstSubnetAndNetworkId(nlbReqInfo.VpcIID.NameId)
+	subnetID, _, err := nlbHandler.getFirstSubnetAndNetworkId(nlbReqInfo.VpcIID)
 	if err != nil {
 		return nil, err
 	}
@@ -1332,8 +1332,17 @@ func (nlbHandler *NhnCloudNLBHandler) GetNLB(iid irs.IID) (irs.NLBInfo, error) {
 	return nlbHandler.setterNLB(rawNLB)
 }
 
-func (nlbHandler *NhnCloudNLBHandler) getFirstSubnetAndNetworkId(vpcName string) (string, string, error) {
-	listOpts := networks.ListOpts{Name: vpcName}
+// getFirstSubnetAndNetworkId finds the VPC (network) by its CSP ID in vpcIID.SystemId, which holds the
+// CSP ID for both VPCs created by Spider and VPCs registered from the CSP. For a registered VPC, NameId
+// also holds the CSP ID, not the CSP name, so a lookup by name fails there. The name is used only when
+// no SystemId is given.
+func (nlbHandler *NhnCloudNLBHandler) getFirstSubnetAndNetworkId(vpcIID irs.IID) (string, string, error) {
+	listOpts := networks.ListOpts{ID: vpcIID.SystemId}
+	vpcName := vpcIID.SystemId
+	if vpcIID.SystemId == "" {
+		listOpts = networks.ListOpts{Name: vpcIID.NameId}
+		vpcName = vpcIID.NameId
+	}
 	allPages, err := networks.List(nlbHandler.NetworkClient, listOpts).AllPages()
 	if err != nil {
 		return "", "", fmt.Errorf("failed to list networks: %v", err)

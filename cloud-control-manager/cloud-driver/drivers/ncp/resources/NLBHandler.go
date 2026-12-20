@@ -110,7 +110,7 @@ func (nlbHandler *NcpVpcNLBHandler) CreateNLB(nlbReqInfo irs.NLBInfo) (createNLB
 		lbNetType = NcpInternalLbType
 	}
 
-	ncpVPCInfo, err := nlbHandler.getNcpVpcInfoWithName(nlbReqInfo.VpcIID.NameId)
+	ncpVPCInfo, err := nlbHandler.getNcpVpcInfo(nlbReqInfo.VpcIID)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get the NPC VPC Info : [%v]", err)
 		cblogger.Error(newErr.Error())
@@ -1138,6 +1138,34 @@ func (nlbHandler *NcpVpcNLBHandler) getNcpTargetVMList(targetGroupId string) ([]
 	}
 
 	return result.TargetList, nil
+}
+
+// getNcpVpcInfo finds the VPC by its CSP ID (vpcNo) in vpcIID.SystemId, which holds the CSP ID for
+// both VPCs created by Spider and VPCs registered from the CSP. For a registered VPC, NameId also
+// holds the CSP ID, not the CSP name, so a lookup by name fails there. The name is used only when
+// no SystemId is given.
+func (nlbHandler *NcpVpcNLBHandler) getNcpVpcInfo(vpcIID irs.IID) (*vpc.Vpc, error) {
+	if vpcIID.SystemId == "" {
+		return nlbHandler.getNcpVpcInfoWithName(vpcIID.NameId)
+	}
+	callLogInfo := GetCallLogScheme(nlbHandler.RegionInfo.Region, "NETWORKLOADBALANCE", vpcIID.SystemId, "GetVpcDetail()")
+	vpcInfoReq := vpc.GetVpcDetailRequest{
+		RegionCode: &nlbHandler.RegionInfo.Region,
+		VpcNo:      &vpcIID.SystemId,
+	}
+	callLogStart := call.Start()
+	result, err := nlbHandler.VPCClient.V2Api.GetVpcDetail(&vpcInfoReq)
+	if err != nil {
+		newErr := fmt.Errorf("failed to get the VPC %s from NCP: %w", vpcIID.SystemId, err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return nil, newErr
+	}
+	LoggingInfo(callLogInfo, callLogStart)
+	if len(result.VpcList) < 1 {
+		return nil, fmt.Errorf("VPC %s not found", vpcIID.SystemId)
+	}
+	return result.VpcList[0], nil
 }
 
 func (nlbHandler *NcpVpcNLBHandler) getNcpVpcInfoWithName(vpcName string) (*vpc.Vpc, error) {
