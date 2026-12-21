@@ -225,16 +225,49 @@ func (diskHandler *NcpVpcDiskHandler) ChangeDiskSize(diskIID irs.IID, size strin
 		return false, newErr
 	}
 
-	intSize, _ := strconv.Atoi(size)
+	intSize, err := strconv.Atoi(size)
+	if err != nil || intSize < 1 {
+		newErr := fmt.Errorf("invalid disk size %q: it must be a positive number of GB", size)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
 	int32Size := int32(intSize)
-	changeReq := vserver.ChangeBlockStorageVolumeSizeRequest	{
-		RegionCode: 			ncloud.String(diskHandler.RegionInfo.Region),
-		BlockStorageInstanceNo: ncloud.String(diskIID.SystemId),
-		BlockStorageSize: 		&int32Size,
+
+	disk, err := diskHandler.getNcpDiskInfo(diskIID)
+	if err != nil {
+		newErr := fmt.Errorf("Failed to Change the Block Storage Volume Size : %v", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
 	}
 
+	// NCP has a resize API per hypervisor: changeBlockStorageVolumeSize rejects KVM block storage
+	// ("Hypervisor not supported"), so KVM (3rd generation) disks use changeBlockStorageInstance.
 	callLogStart := call.Start()
-	result, err := diskHandler.VMClient.V2Api.ChangeBlockStorageVolumeSize(&changeReq)
+	var returnMessage string
+	var resized []*vserver.BlockStorageInstance
+	if isKvmBlockStorage(disk) {
+		result, changeErr := diskHandler.VMClient.V2Api.ChangeBlockStorageInstance(&vserver.ChangeBlockStorageInstanceRequest{
+			RegionCode:             ncloud.String(diskHandler.RegionInfo.Region),
+			BlockStorageInstanceNo: ncloud.String(diskIID.SystemId),
+			BlockStorageSize:       &int32Size,
+		})
+		err = changeErr
+		if result != nil {
+			returnMessage, resized = ncloud.StringValue(result.ReturnMessage), result.BlockStorageInstanceList
+		}
+	} else {
+		result, changeErr := diskHandler.VMClient.V2Api.ChangeBlockStorageVolumeSize(&vserver.ChangeBlockStorageVolumeSizeRequest{
+			RegionCode:             ncloud.String(diskHandler.RegionInfo.Region),
+			BlockStorageInstanceNo: ncloud.String(diskIID.SystemId),
+			BlockStorageSize:       &int32Size,
+		})
+		err = changeErr
+		if result != nil {
+			returnMessage, resized = ncloud.StringValue(result.ReturnMessage), result.BlockStorageInstanceList
+		}
+	}
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Change the Block Storage Volume Size : %v", err)
 		cblogger.Error(newErr.Error())
@@ -243,7 +276,7 @@ func (diskHandler *NcpVpcDiskHandler) ChangeDiskSize(diskIID irs.IID, size strin
 	}
 	LoggingInfo(callLogInfo, callLogStart)
 
-	if !strings.EqualFold(*result.ReturnMessage, "success") {
+	if !strings.EqualFold(returnMessage, "success") {
 		newErr := fmt.Errorf("Failed to Change the Block Storage Volume Size!!")
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
@@ -251,9 +284,61 @@ func (diskHandler *NcpVpcDiskHandler) ChangeDiskSize(diskIID irs.IID, size strin
 	} else {
 		cblogger.Info("Succeeded in Changing the Block Storage Volume Size.")
 	}
-	cblogger.Infof("\n# Chaneged Size : [%s](GB)", strconv.FormatInt(*result.BlockStorageInstanceList[0].BlockStorageSize/(1024*1024*1024), 10))	
+	if len(resized) > 0 && resized[0] != nil && resized[0].BlockStorageSize != nil {
+		cblogger.Infof("Changed size: [%d](GB)", *resized[0].BlockStorageSize/(1024*1024*1024))
+	}
+
+	// NCP rejects the next change of the disk ("The previous attempt is still in progress") until
+	// the resize is done, so return only after that.
+	if err := diskHandler.waitForDiskResize(diskIID); err != nil {
+		newErr := fmt.Errorf("the disk size was changed, but %v", err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return false, newErr
+	}
 
 	return true, nil
+}
+
+const (
+	diskResizeWaitTimeout  = 10 * time.Minute
+	diskResizeWaitInterval = 2 * time.Second
+)
+
+// waitForDiskResize waits until the disk is Available or Attached again after a size change.
+func (diskHandler *NcpVpcDiskHandler) waitForDiskResize(diskIID irs.IID) error {
+	deadline := time.Now().Add(diskResizeWaitTimeout)
+	for {
+		disk, err := diskHandler.getNcpDiskInfo(diskIID)
+		if err != nil {
+			return fmt.Errorf("failed to get the disk status: %v", err)
+		}
+		rawStatus := ncloud.StringValue(disk.BlockStorageInstanceStatusName)
+		status := convertDiskStatus(rawStatus)
+		if status == irs.DiskAvailable || status == irs.DiskAttached {
+			return nil
+		}
+		if status == irs.DiskError {
+			return fmt.Errorf("the disk status is %s", rawStatus)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the disk is still %s after %v", rawStatus, diskResizeWaitTimeout)
+		}
+		cblogger.Infof("waiting for the resize of disk %s to finish (status: %s)", diskIID.SystemId, rawStatus)
+		time.Sleep(diskResizeWaitInterval)
+	}
+}
+
+// isKvmBlockStorage reports whether the block storage is KVM (3rd generation) storage. XEN storage
+// has no volume type (FB1, CB1, ...), so that is used when the hypervisor type is not reported.
+func isKvmBlockStorage(disk *vserver.BlockStorageInstance) bool {
+	if disk == nil {
+		return false
+	}
+	if disk.HypervisorType != nil && disk.HypervisorType.Code != nil {
+		return strings.EqualFold(*disk.HypervisorType.Code, "KVM")
+	}
+	return disk.BlockStorageVolumeType != nil && disk.BlockStorageVolumeType.Code != nil
 }
 
 func (diskHandler *NcpVpcDiskHandler) DeleteDisk(diskIID irs.IID) (bool, error) {
