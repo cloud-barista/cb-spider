@@ -1452,8 +1452,24 @@ func (nvch *NcpVpcClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, no
 		LoggingError(hiscallInfo, err)
 		return false, err
 	}
-	body, err := ncpNodePoolScalingUpdate(nodePool, on, int(ncloud.Int32Value(nodePool.NodeCount)),
-		ncloud.Int32Value(nodePool.Autoscale.Min), ncloud.Int32Value(nodePool.Autoscale.Max))
+	enabled := ncloud.BoolValue(nodePool.Autoscale.Enabled)
+	min, max := ncloud.Int32Value(nodePool.Autoscale.Min), ncloud.Int32Value(nodePool.Autoscale.Max)
+	restored := false
+	switch {
+	case !on && enabled:
+		// NCP clears the range when autoscaling is turned off, so keep it in the node pool's
+		// labels to restore it when autoscaling is turned on again.
+		if labels, ok := ncpLabelsWithAutoscaleRange(nodePool.Labels, min, max); ok {
+			if err := nvch.putNodePoolLabels(clusterIID.SystemId, nodeGroupIID.SystemId, labels); err != nil {
+				cblogger.Warnf("cannot keep the autoscaling range of node pool %s; it will not be restored: %v", nodeGroupIID.SystemId, err)
+			}
+		}
+	case on && !enabled:
+		if savedMin, savedMax, ok := ncpSavedAutoscaleRange(nodePool.Labels); ok {
+			min, max, restored = savedMin, savedMax, true
+		}
+	}
+	body, err := ncpNodePoolScalingUpdate(nodePool, on, int(ncloud.Int32Value(nodePool.NodeCount)), min, max)
 	if err == nil {
 		err = nvch.ClusterClient.V2Api.ClustersUuidNodePoolInstanceNoPatch(nvch.Ctx, body,
 			ncloud.String(clusterIID.SystemId), ncloud.String(nodeGroupIID.SystemId))
@@ -1463,8 +1479,128 @@ func (nvch *NcpVpcClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, no
 		LoggingError(hiscallInfo, err)
 		return false, err
 	}
+	if restored {
+		go nvch.removeSavedAutoscaleRange(clusterIID.SystemId, nodeGroupIID.SystemId)
+	}
 	LoggingInfo(hiscallInfo, start)
 	return true, nil
+}
+
+// Node pool labels that keep the autoscaling range while autoscaling is off.
+const (
+	ncpAutoscaleMinLabel        = "cb-spider-autoscale-min"
+	ncpAutoscaleMaxLabel        = "cb-spider-autoscale-max"
+	ncpNodePoolRunWaitTimeout   = 10 * time.Minute
+	ncpNodePoolRunWaitInterval  = 5 * time.Second
+	ncpMaxNodePoolAutoscaleSize = 250
+)
+
+// ncpLabelsWithAutoscaleRange returns the labels with the autoscaling range set, and false if the
+// range is not valid.
+func ncpLabelsWithAutoscaleRange(labels []*vnks.NodePoolLabel, min, max int32) ([]*vnks.NodePoolLabel, bool) {
+	if min < 1 || max < min || max > ncpMaxNodePoolAutoscaleSize {
+		return nil, false
+	}
+	result := ncpLabelsWithoutAutoscaleRange(labels)
+	result = append(result,
+		&vnks.NodePoolLabel{Key: ncloud.String(ncpAutoscaleMinLabel), Value: ncloud.String(strconv.Itoa(int(min)))},
+		&vnks.NodePoolLabel{Key: ncloud.String(ncpAutoscaleMaxLabel), Value: ncloud.String(strconv.Itoa(int(max)))},
+	)
+	return result, true
+}
+
+// ncpLabelsWithoutAutoscaleRange returns the labels without the saved autoscaling range.
+func ncpLabelsWithoutAutoscaleRange(labels []*vnks.NodePoolLabel) []*vnks.NodePoolLabel {
+	result := []*vnks.NodePoolLabel{}
+	for _, label := range labels {
+		if label == nil {
+			continue
+		}
+		key := ncloud.StringValue(label.Key)
+		if key == ncpAutoscaleMinLabel || key == ncpAutoscaleMaxLabel {
+			continue
+		}
+		result = append(result, label)
+	}
+	return result
+}
+
+// ncpSavedAutoscaleRange reads the autoscaling range kept in the node pool's labels.
+func ncpSavedAutoscaleRange(labels []*vnks.NodePoolLabel) (int32, int32, bool) {
+	var minStr, maxStr string
+	for _, label := range labels {
+		if label == nil {
+			continue
+		}
+		switch ncloud.StringValue(label.Key) {
+		case ncpAutoscaleMinLabel:
+			minStr = ncloud.StringValue(label.Value)
+		case ncpAutoscaleMaxLabel:
+			maxStr = ncloud.StringValue(label.Value)
+		}
+	}
+	min, minErr := strconv.Atoi(minStr)
+	max, maxErr := strconv.Atoi(maxStr)
+	if minErr != nil || maxErr != nil || min < 1 || max < min || max > ncpMaxNodePoolAutoscaleSize {
+		return 0, 0, false
+	}
+	return int32(min), int32(max), true
+}
+
+// putNodePoolLabels replaces the node pool's labels and waits until the node pool runs again, so
+// that the next update of the node pool is accepted.
+func (nvch *NcpVpcClusterHandler) putNodePoolLabels(clusterId, instanceNo string, labels []*vnks.NodePoolLabel) error {
+	if err := nvch.waitNodePoolRun(clusterId, instanceNo); err != nil {
+		return err
+	}
+	_, err := nvch.ClusterClient.V2Api.ClustersUuidNodePoolInstanceNoLabelsPut(nvch.Ctx,
+		&vnks.UpdateNodepoolLabelDto{Labels: labels}, ncloud.String(clusterId), ncloud.String(instanceNo))
+	if err != nil {
+		return err
+	}
+	return nvch.waitNodePoolRun(clusterId, instanceNo)
+}
+
+// removeSavedAutoscaleRange removes the saved autoscaling range from the node pool's labels once
+// it has been restored.
+func (nvch *NcpVpcClusterHandler) removeSavedAutoscaleRange(clusterId, instanceNo string) {
+	defer func() {
+		if r := recover(); r != nil {
+			cblogger.Errorf("PANIC while removing the saved autoscaling range of node pool %s: %v\n%s", instanceNo, r, string(debug.Stack()))
+		}
+	}()
+	if err := nvch.waitNodePoolRun(clusterId, instanceNo); err != nil {
+		cblogger.Warnf("cannot remove the saved autoscaling range of node pool %s: %v", instanceNo, err)
+		return
+	}
+	nodePool, err := nvch.getScalingNodePool(irs.IID{SystemId: clusterId}, irs.IID{SystemId: instanceNo})
+	if err != nil {
+		cblogger.Warnf("cannot remove the saved autoscaling range of node pool %s: %v", instanceNo, err)
+		return
+	}
+	if err := nvch.putNodePoolLabels(clusterId, instanceNo, ncpLabelsWithoutAutoscaleRange(nodePool.Labels)); err != nil {
+		cblogger.Warnf("cannot remove the saved autoscaling range of node pool %s: %v", instanceNo, err)
+	}
+}
+
+// waitNodePoolRun waits until the node pool's status is RUN.
+func (nvch *NcpVpcClusterHandler) waitNodePoolRun(clusterId, instanceNo string) error {
+	deadline := time.Now().Add(ncpNodePoolRunWaitTimeout)
+	status := ""
+	for {
+		nodePool, err := nvch.getScalingNodePool(irs.IID{SystemId: clusterId}, irs.IID{SystemId: instanceNo})
+		if err != nil {
+			return err
+		}
+		status = ncloud.StringValue(nodePool.Status)
+		if status == ncpNodePoolStatusRun {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("node pool %s is still %s after %v", instanceNo, status, ncpNodePoolRunWaitTimeout)
+		}
+		time.Sleep(ncpNodePoolRunWaitInterval)
+	}
 }
 
 func (nvch *NcpVpcClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID,
