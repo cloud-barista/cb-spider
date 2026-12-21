@@ -1886,6 +1886,75 @@ func changeNodeGroupScaling(cluster armcontainerservice.ManagedCluster, nodeGrou
 	}
 }
 
+// Agent pool tags that keep the autoscaling range while autoscaling is off.
+const (
+	autoScaleMinTagKey = "cb-spider-autoscale-min"
+	autoScaleMaxTagKey = "cb-spider-autoscale-max"
+)
+
+// saveAutoScaleRange returns a copy of tags with the current autoscaling range added. Without a
+// valid range, tags are returned unchanged.
+func saveAutoScaleRange(tags map[string]*string, minCount *int32, maxCount *int32) map[string]*string {
+	if minCount == nil || maxCount == nil || *minCount < 0 || *maxCount < 1 || *minCount > *maxCount {
+		return tags
+	}
+	saved := make(map[string]*string, len(tags)+2)
+	for k, v := range tags {
+		saved[k] = v
+	}
+	saved[autoScaleMinTagKey] = toStrPtr(strconv.Itoa(int(*minCount)))
+	saved[autoScaleMaxTagKey] = toStrPtr(strconv.Itoa(int(*maxCount)))
+	return saved
+}
+
+// removeAutoScaleRange returns a copy of tags without the saved autoscaling range.
+func removeAutoScaleRange(tags map[string]*string) map[string]*string {
+	if tags == nil {
+		return nil
+	}
+	cleaned := make(map[string]*string, len(tags))
+	for k, v := range tags {
+		if k != autoScaleMinTagKey && k != autoScaleMaxTagKey {
+			cleaned[k] = v
+		}
+	}
+	return cleaned
+}
+
+// autoScaleRangeForEnable returns the MinCount, MaxCount and Count to use when autoscaling is
+// turned on: the range saved when it was turned off, or 1 to the current count if none was saved.
+// The count is moved into the range, as Azure requires.
+func autoScaleRangeForEnable(tags map[string]*string, count int32) (int32, int32, int32) {
+	minCount, maxCount := int32(1), count
+	if savedMin, savedMax, ok := savedAutoScaleRange(tags); ok {
+		minCount, maxCount = savedMin, savedMax
+	}
+	if maxCount < minCount {
+		maxCount = minCount
+	}
+	if count < minCount {
+		count = minCount
+	}
+	if count > maxCount {
+		count = maxCount
+	}
+	return minCount, maxCount, count
+}
+
+// savedAutoScaleRange reads the autoscaling range kept in the agent pool's tags.
+func savedAutoScaleRange(tags map[string]*string) (int32, int32, bool) {
+	minStr, maxStr := tags[autoScaleMinTagKey], tags[autoScaleMaxTagKey]
+	if minStr == nil || maxStr == nil {
+		return 0, 0, false
+	}
+	minCount, minErr := strconv.Atoi(*minStr)
+	maxCount, maxErr := strconv.Atoi(*maxStr)
+	if minErr != nil || maxErr != nil || minCount < 0 || maxCount < 1 || minCount > maxCount {
+		return 0, 0, false
+	}
+	return int32(minCount), int32(maxCount), true
+}
+
 // autoScalingAlreadySet reports whether the agent pool's autoscaling is already in the requested state.
 func autoScalingAlreadySet(agentPool *armcontainerservice.AgentPool, on bool) bool {
 	current := agentPool != nil && agentPool.Properties != nil &&
@@ -1939,14 +2008,21 @@ func autoScalingChange(cluster armcontainerservice.ManagedCluster, nodeGroupIID 
 		return fmt.Errorf("failed autoScalingChange agentPool err = The status of the Agent Pool is currently %s. You cannot change the Agent Pool at this time", *updateAgentPool.Properties.ProvisioningState)
 	}
 	if !autoScalingSet {
-		// False
+		// Azure requires MinCount/MaxCount to be empty when autoscaling is off, so keep them in
+		// the agent pool's tags to restore them when autoscaling is turned on again.
+		updateAgentPool.Properties.Tags = saveAutoScaleRange(updateAgentPool.Properties.Tags, updateAgentPool.Properties.MinCount, updateAgentPool.Properties.MaxCount)
 		updateAgentPool.Properties.MinCount = nil
 		updateAgentPool.Properties.MaxCount = nil
 	} else {
-		// TODO: Min and Max values are required when autoScale is enabled
-		minCount := int32(1)
+		var count int32
+		if updateAgentPool.Properties.Count != nil {
+			count = *updateAgentPool.Properties.Count
+		}
+		minCount, maxCount, newCount := autoScaleRangeForEnable(updateAgentPool.Properties.Tags, count)
 		updateAgentPool.Properties.MinCount = &minCount
-		updateAgentPool.Properties.MaxCount = updateAgentPool.Properties.Count
+		updateAgentPool.Properties.MaxCount = &maxCount
+		updateAgentPool.Properties.Count = &newCount
+		updateAgentPool.Properties.Tags = removeAutoScaleRange(updateAgentPool.Properties.Tags)
 	}
 	updateAgentPool.Properties.EnableAutoScaling = &autoScalingSet
 	_, err := agentPoolsClient.BeginCreateOrUpdate(ctx, region.Region, *cluster.Name, *targetAgentPool.Name, updateAgentPool, nil)
