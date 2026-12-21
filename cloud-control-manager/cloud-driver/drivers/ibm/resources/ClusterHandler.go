@@ -1543,6 +1543,28 @@ func (ic *IbmClusterHandler) applyAutoScalerOptions(clusterReqInfo irs.ClusterIn
 	return nil
 }
 
+const (
+	applyAutoScalerOptionsRetry    = 30
+	applyAutoScalerOptionsInterval = 30 * time.Second
+	autoscalerHealthPollsPerMinute = 6
+)
+
+// applyAutoScalerOptionsWithRetry writes the node groups' autoscaling options to the autoscaler
+// config map, retrying while the map does not exist yet or the write fails. If it never succeeds,
+// it logs the error: the options can still be set with ChangeNodeGroupScaling.
+func (ic *IbmClusterHandler) applyAutoScalerOptionsWithRetry(clusterReqInfo irs.ClusterInfo, clusterId string, resourceGroupId string) {
+	var err error
+	for i := 0; i < applyAutoScalerOptionsRetry; i++ {
+		if err = ic.applyAutoScalerOptions(clusterReqInfo, clusterId, resourceGroupId); err == nil {
+			cblogger.Infof("applied the node group autoscaling options of cluster %s", clusterId)
+			return
+		}
+		cblogger.Debugf("cannot apply the node group autoscaling options of cluster %s yet: %v", clusterId, err)
+		time.Sleep(applyAutoScalerOptionsInterval)
+	}
+	cblogger.Errorf("failed to apply the node group autoscaling options of cluster %s: %v; use ChangeNodeGroupScaling", clusterId, err)
+}
+
 func (ic *IbmClusterHandler) manageStatusTag(crn string, tag string, status string) {
 	var deleteTargets *[]string
 	switch tag {
@@ -1717,6 +1739,28 @@ func (ic *IbmClusterHandler) autoscalerStatusTag(crn string) string {
 		}
 	}
 	return ""
+}
+
+// autoscalerCreatePending reports whether a new cluster's autoscaler is still being installed by
+// CreateCluster: its status tag is WAITING or DEPLOYING and the addon is not healthy yet. The node
+// group autoscaling options requested at creation are written only after the addon is healthy, so
+// the cluster is reported Creating until then. An upgrade (UPGRADE-DEPLOYING) does not count. The
+// addon health check keeps a stale tag (e.g. after a server restart) from holding the cluster forever.
+func autoscalerCreatePending(statusTag string, addonHealthy bool) bool {
+	if addonHealthy {
+		return false
+	}
+	return compareTag(statusTag, AutoScalerStatus, WAITING) || compareTag(statusTag, AutoScalerStatus, DEPLOYING)
+}
+
+// autoscalerAddonHealthy reports whether the cluster-autoscaler addon is listed and healthy.
+func autoscalerAddonHealthy(addons irs.AddonsInfo) bool {
+	for _, addon := range addons.KeyValueList {
+		if addon.Key == AutoscalerAddon && strings.Contains(addon.Value, "\"healthState\":\"normal\"") {
+			return true
+		}
+	}
+	return false
 }
 
 // hasClusterAddon reports whether the cluster's addon list has the named addon.
@@ -1994,19 +2038,19 @@ func (ic *IbmClusterHandler) installAutoScalerAddon(clusterReqInfo irs.ClusterIn
 			}
 
 			go func() {
-				cnt = 0
-				for cnt < EnableAutoScalerRetry {
+				// poll often: the cluster is reported Active once the addon is healthy, so the
+				// options should be written soon after that
+				for cnt = 0; cnt < EnableAutoScalerRetry*autoscalerHealthPollsPerMinute; cnt++ {
 					addonsInfo, _ := ic.getAddonInfo(clusterId, resourceGroupId)
-					for _, addon := range addonsInfo.KeyValueList {
-						if addon.Key == AutoscalerAddon && strings.Contains(addon.Value, "\"healthState\":\"normal\"") {
-							ic.manageStatusTag(clusterCrn, AutoScalerStatus, ACTIVE)
-							ic.applyAutoScalerOptions(clusterReqInfo, clusterId, resourceGroupId)
-							return
-						}
+					if autoscalerAddonHealthy(addonsInfo) {
+						// The addon creates its config map some time after it turns healthy, and the
+						// options can be written only once the map exists. Retry until they are, and mark
+						// the autoscaler ACTIVE only afterwards.
+						ic.applyAutoScalerOptionsWithRetry(clusterReqInfo, clusterId, resourceGroupId)
+						ic.manageStatusTag(clusterCrn, AutoScalerStatus, ACTIVE)
+						return
 					}
-
-					time.Sleep(time.Minute)
-					cnt++
+					time.Sleep(time.Minute / autoscalerHealthPollsPerMinute)
 				}
 				ic.manageStatusTag(clusterCrn, AutoScalerStatus, FAILED)
 				if !isUpdating {
@@ -2191,11 +2235,18 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	// get cluster status
 	clusterStatus := ic.getClusterStatusFromString(rawCluster.State)
 	autoscalerExpected := false
-	if clusterStatus == irs.ClusterActive && autoscalerConfigMapMissing {
+	addonHealthy := autoscalerAddonHealthy(clusterAddons)
+	if clusterStatus == irs.ClusterActive && (autoscalerConfigMapMissing || !addonHealthy) {
 		// the addon is enabled asynchronously after CreateCluster returns (see installAutoScalerAddon),
 		// so right after the cluster becomes normal it may not be listed yet: its status tag tells
 		// that Spider is still installing it
-		autoscalerExpected = hasClusterAddon(clusterAddons, AutoscalerAddon) || autoscalerInstallPending(ic.autoscalerStatusTag(rawCluster.Crn))
+		statusTag := ic.autoscalerStatusTag(rawCluster.Crn)
+		if autoscalerCreatePending(statusTag, addonHealthy) {
+			cblogger.Infof("cluster %s is %s on IBM, but its autoscaler is still being installed (%s); reporting %s", rawCluster.Name, rawCluster.State, statusTag, irs.ClusterCreating)
+			clusterStatus = irs.ClusterCreating
+		} else if autoscalerConfigMapMissing {
+			autoscalerExpected = hasClusterAddon(clusterAddons, AutoscalerAddon) || autoscalerInstallPending(statusTag)
+		}
 	}
 	if held := holdActiveUntilAutoscalerReady(clusterStatus, autoscalerExpected, autoscalerConfigMapMissing); held != clusterStatus {
 		cblogger.Infof("cluster %s is %s on IBM, but its autoscaler config map %s does not exist yet; reporting %s", rawCluster.Name, rawCluster.State, AutoscalerConfigMap, held)
