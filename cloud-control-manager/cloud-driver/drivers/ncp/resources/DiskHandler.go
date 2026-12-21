@@ -236,7 +236,7 @@ func (diskHandler *NcpVpcDiskHandler) ChangeDiskSize(diskIID irs.IID, size strin
 
 	disk, err := diskHandler.getNcpDiskInfo(diskIID)
 	if err != nil {
-		newErr := fmt.Errorf("Failed to Change the Block Storage Volume Size : %v", err)
+		newErr := fmt.Errorf("failed to change the block storage volume size: %v", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
 		return false, newErr
