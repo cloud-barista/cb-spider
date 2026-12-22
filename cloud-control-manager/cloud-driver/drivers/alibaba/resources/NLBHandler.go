@@ -272,6 +272,7 @@ func (NLBHandler *AlibabaNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 
 	return nlbInfoList, nil
 }
+
 // nlbLookupErrorKey is the KeyValueList key that ListNLB sets on an NLB whose details could not be read.
 const nlbLookupErrorKey = "LookupError"
 
