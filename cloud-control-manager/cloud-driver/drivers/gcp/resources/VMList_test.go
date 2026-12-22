@@ -32,24 +32,24 @@ func fakeGCPZones(t *testing.T, failZoneB bool) (*GCPVMHandler, *[]string) {
 		p := r.URL.Path
 		switch {
 		case strings.HasSuffix(p, "/projects/p/regions/r"):
-			w.Write([]byte(`{"name":"r","selfLink":"https://x/projects/p/regions/r"}`))
+			_, _ = w.Write([]byte(`{"name":"r","selfLink":"https://x/projects/p/regions/r"}`))
 		case strings.HasSuffix(p, "/projects/p/zones"):
-			w.Write([]byte(`{"items":[{"name":"r-a","status":"UP"},{"name":"r-b","status":"UP"}]}`))
+			_, _ = w.Write([]byte(`{"items":[{"name":"r-a","status":"UP"},{"name":"r-b","status":"UP"}]}`))
 		case strings.HasSuffix(p, "/zones/r-a/instances"):
-			w.Write([]byte(`{"items":[]}`))
+			_, _ = w.Write([]byte(`{"items":[]}`))
 		case strings.HasSuffix(p, "/zones/r-b/instances"):
 			if failZoneB {
 				w.WriteHeader(http.StatusInternalServerError)
-				w.Write([]byte(`{"error":{"code":500,"message":"backend error"}}`))
+				_, _ = w.Write([]byte(`{"error":{"code":500,"message":"backend error"}}`))
 				return
 			}
-			w.Write([]byte(`{"items":[{"name":"vm-b","status":"RUNNING","zone":"https://x/projects/p/zones/r-b"}]}`))
+			_, _ = w.Write([]byte(`{"items":[{"name":"vm-b","status":"RUNNING","zone":"https://x/projects/p/zones/r-b"}]}`))
 		case strings.Contains(p, "/instances/"):
 			mu.Lock()
 			gets = append(gets, p)
 			mu.Unlock()
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(`{"error":{"code":404,"message":"not found"}}`))
+			_, _ = w.Write([]byte(`{"error":{"code":404,"message":"not found"}}`))
 		default:
 			t.Errorf("unexpected request %s", p)
 			w.WriteHeader(http.StatusNotFound)
@@ -112,13 +112,13 @@ func TestListVMReadsBootDiskInVMZone(t *testing.T) {
 			p := r.URL.Path
 			switch {
 			case strings.HasSuffix(p, "/projects/p/regions/r"):
-				w.Write([]byte(`{"name":"r","selfLink":"https://x/projects/p/regions/r"}`))
+				_, _ = w.Write([]byte(`{"name":"r","selfLink":"https://x/projects/p/regions/r"}`))
 			case strings.HasSuffix(p, "/projects/p/zones"):
-				w.Write([]byte(`{"items":[{"name":"r-a","status":"UP"},{"name":"r-b","status":"UP"}]}`))
+				_, _ = w.Write([]byte(`{"items":[{"name":"r-a","status":"UP"},{"name":"r-b","status":"UP"}]}`))
 			case strings.HasSuffix(p, "/zones/r-a/instances"):
-				w.Write([]byte(`{"items":[]}`))
+				_, _ = w.Write([]byte(`{"items":[]}`))
 			case strings.HasSuffix(p, "/zones/r-b/instances"):
-				w.Write([]byte(`{"items":[{"name":"vm-b","status":"RUNNING","zone":"https://x/projects/p/zones/r-b",` +
+				_, _ = w.Write([]byte(`{"items":[{"name":"vm-b","status":"RUNNING","zone":"https://x/projects/p/zones/r-b",` +
 					`"machineType":"https://x/projects/p/zones/r-b/machineTypes/e2-small",` +
 					`"networkInterfaces":[{"name":"nic0","network":"https://x/projects/p/global/networks/n","subnetwork":"https://x/projects/p/regions/r/subnetworks/s"}],` +
 					`"disks":[{"boot":true,"source":"https://x/projects/p/zones/r-b/disks/d1"}]}]}`))
@@ -128,13 +128,13 @@ func TestListVMReadsBootDiskInVMZone(t *testing.T) {
 				mu.Unlock()
 				if !diskOK || !strings.Contains(p, "/zones/r-b/disks/d1") {
 					w.WriteHeader(http.StatusNotFound)
-					w.Write([]byte(`{"error":{"code":404,"message":"disk not found"}}`))
+					_, _ = w.Write([]byte(`{"error":{"code":404,"message":"disk not found"}}`))
 					return
 				}
-				w.Write([]byte(`{"name":"d1","sizeGb":"10","type":"https://x/projects/p/zones/r-b/diskTypes/pd-standard"}`))
+				_, _ = w.Write([]byte(`{"name":"d1","sizeGb":"10","type":"https://x/projects/p/zones/r-b/diskTypes/pd-standard"}`))
 			default:
 				w.WriteHeader(http.StatusNotFound)
-				w.Write([]byte(`{"error":{"code":404,"message":"not found"}}`))
+				_, _ = w.Write([]byte(`{"error":{"code":404,"message":"not found"}}`))
 			}
 		}))
 		svc, err := compute.NewService(context.Background(), option.WithEndpoint(srv.URL+"/"), option.WithHTTPClient(srv.Client()))
