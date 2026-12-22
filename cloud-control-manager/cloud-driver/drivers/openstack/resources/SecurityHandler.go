@@ -126,7 +126,7 @@ func (securityHandler *OpenStackSecurityHandler) CreateSecurity(securityReqInfo 
 
 	securityDefaultInfo, err := securityHandler.setterSeg(*group)
 	if err != nil {
-		createErr := fmt.Errorf("Failed to Create Security. err = %s", err.Error())
+		createErr := fmt.Errorf("failed to Create Security. err = %s", err.Error())
 		cblogger.Error(createErr.Error())
 		LoggingError(hiscallInfo, createErr)
 		return irs.SecurityInfo{}, createErr
@@ -250,7 +250,7 @@ func (securityHandler *OpenStackSecurityHandler) GetSecurity(securityIID irs.IID
 
 	securityInfo, err := securityHandler.setterSeg(*securityGroup)
 	if err != nil {
-		getErr := fmt.Errorf("Failed to Get Security. err = %s", err.Error())
+		getErr := fmt.Errorf("failed to Get Security. err = %s", err.Error())
 		cblogger.Error(getErr.Error())
 		LoggingError(hiscallInfo, getErr)
 		return irs.SecurityInfo{}, getErr
@@ -297,7 +297,7 @@ func (securityHandler *OpenStackSecurityHandler) AddRules(sgIID irs.IID, securit
 
 	securityInfo, err := securityHandler.setterSeg(*securityGroup)
 	if err != nil {
-		getErr := fmt.Errorf("Failed to Add SecurityGroup Rules. err = %s", err.Error())
+		getErr := fmt.Errorf("failed to Add SecurityGroup Rules. err = %s", err.Error())
 		cblogger.Error(getErr.Error())
 		LoggingError(hiscallInfo, getErr)
 		return irs.SecurityInfo{}, getErr
@@ -350,7 +350,7 @@ func (securityHandler *OpenStackSecurityHandler) AddRules(sgIID irs.IID, securit
 
 	updatedSecurityInfo, err := securityHandler.setterSeg(*updatedSecurity)
 	if err != nil {
-		getErr := fmt.Errorf("Failed to Add SecurityGroup Rules. err = %s", err.Error())
+		getErr := fmt.Errorf("failed to Add SecurityGroup Rules. err = %s", err.Error())
 		cblogger.Error(getErr.Error())
 		LoggingError(hiscallInfo, getErr)
 		return irs.SecurityInfo{}, getErr
