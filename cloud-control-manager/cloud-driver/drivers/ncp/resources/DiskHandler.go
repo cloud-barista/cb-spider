@@ -53,16 +53,11 @@ func (diskHandler *NcpVpcDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.
 	reqDiskType := diskReqInfo.DiskType  // Option : 'default', 'SSD' or 'HDD'
 	reqDiskSizeGbStr := diskReqInfo.DiskSize
 
-	var reqDiskTypeKVM string
-	// In case, Volume Type is not specified.
-	if strings.EqualFold(reqDiskType, "") || strings.EqualFold(reqDiskType, "default") {
-		reqDiskTypeKVM = "FB1"
-	} else if strings.EqualFold(reqDiskType, "SSD") {
-		reqDiskTypeKVM = "FB1"
-	} else if strings.EqualFold(reqDiskType, "HDD") {
-		reqDiskTypeKVM = "CB1"
-	} else {
-		reqDiskTypeKVM = reqDiskType
+	reqDiskTypeKVM, err := ncpKvmVolumeType(reqDiskType, false)
+	if err != nil {
+		cblogger.Error(err.Error())
+		LoggingError(callLogInfo, err)
+		return irs.DiskInfo{}, err
 	}
 
 	if strings.EqualFold(reqDiskSizeGbStr, "") || strings.EqualFold(reqDiskSizeGbStr, "default") {
@@ -736,13 +731,7 @@ func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStora
 		return irs.DiskInfo{}, newErr
 	}
 
-	// ### The API return value is incorrect. (because HDD and SSD are reversed)
-	var diskType string
-	if strings.EqualFold(ncloud.StringValue(storage.BlockStorageDiskDetailType.Code), "HDD") {
-		diskType = "SSD"
-	} else if strings.EqualFold(ncloud.StringValue(storage.BlockStorageDiskDetailType.Code), "SSD") {
-		diskType = "HDD"
-	}	
+	diskType := ncpDiskType(storage.BlockStorageVolumeType, storage.BlockStorageDiskDetailType)
 
 	diskInfo := irs.DiskInfo{
 		IId: irs.IID{
@@ -890,4 +879,55 @@ func (diskHandler *NcpVpcDiskHandler) ListIID() ([]*irs.IID, error) {
 		}
 	}
 	return iidList, nil
+}
+
+// NCP KVM block storage volume types (NCP server spec): FB1/FB2 (Fixed Block Storage) are HDD and
+// CB1/CB2 (Common Block Storage) are SSD. FB1/FB2 cannot be a boot disk.
+const (
+	ncpHddVolumeType = "FB1"
+	ncpSsdVolumeType = "CB1"
+)
+
+// ncpKvmVolumeType maps the Spider disk type to the NCP KVM volume type to request. A data disk
+// defaults to FB1 (HDD) and a root disk to CB1 (SSD). Other values (e.g. CB2) are passed as they are.
+func ncpKvmVolumeType(diskType string, rootDisk bool) (string, error) {
+	switch strings.ToUpper(diskType) {
+	case "", "DEFAULT":
+		if rootDisk {
+			return KVMRootDiskType, nil
+		}
+		return ncpHddVolumeType, nil
+	case "SSD":
+		return ncpSsdVolumeType, nil
+	case "HDD":
+		if rootDisk {
+			return "", fmt.Errorf("NCP KVM servers do not support an HDD (FB1/FB2) root disk; use SSD or default")
+		}
+		return ncpHddVolumeType, nil
+	default:
+		return diskType, nil
+	}
+}
+
+// ncpDiskType maps a block storage's type codes to the Spider disk type (HDD or SSD). KVM storage
+// is identified by its volume type; XEN storage has none, so its disk detail type is used.
+func ncpDiskType(volumeType *vserver.CommonCode, detailType *vserver.CommonCode) string {
+	if volumeType != nil {
+		code := strings.ToUpper(ncloud.StringValue(volumeType.Code))
+		switch {
+		case strings.HasPrefix(code, "FB"), code == "HDD":
+			return "HDD"
+		case strings.HasPrefix(code, "CB"), code == "SSD":
+			return "SSD"
+		}
+	}
+	if detailType != nil {
+		switch strings.ToUpper(ncloud.StringValue(detailType.Code)) {
+		case "HDD":
+			return "HDD"
+		case "SSD":
+			return "SSD"
+		}
+	}
+	return ""
 }

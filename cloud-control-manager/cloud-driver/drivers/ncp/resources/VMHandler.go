@@ -48,7 +48,7 @@ const (
 	winCloudInitFilePath    string = "/cloud-driver-libs/.cloud-init-ncp/cloud-init-windows"
 	LnxTypeOs               string = "LNX" // LNX (LINUX)
 	WinTypeOS               string = "WND" // WND (WINDOWS)
-	KVMRootDiskType         string = "CB1" // Default root disk type for KVM-based VMs
+	KVMRootDiskType         string = "CB1" // Default root disk type for KVM-based VMs (SSD; FB1/FB2 cannot be a boot disk)
 )
 
 func init() {
@@ -134,13 +134,11 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 			}
 		}
 
-		var reqDiskType string
-		if strings.EqualFold(vmReqInfo.RootDiskType, "default") || strings.EqualFold(vmReqInfo.RootDiskType, "HDD") {
-			reqDiskType = KVMRootDiskType
-		} else if strings.EqualFold(vmReqInfo.RootDiskType, "SSD") {
-			reqDiskType = "FB1"
-		} else {
-			reqDiskType = vmReqInfo.RootDiskType
+		reqDiskType, diskTypeErr := ncpKvmVolumeType(vmReqInfo.RootDiskType, true)
+		if diskTypeErr != nil {
+			cblogger.Error(diskTypeErr.Error())
+			LoggingError(callLogInfo, diskTypeErr)
+			return irs.VMInfo{}, diskTypeErr
 		}
 
 		instanceReq = vserver.CreateServerInstancesRequest{
@@ -1084,9 +1082,7 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 		if strings.EqualFold(ncloud.StringValue(disk.BlockStorageType.Code), "BASIC") {
 			vmInfo.RootDiskSize = strconv.FormatFloat(float64(ncloud.Int64Value(disk.BlockStorageSize))/(1024*1024*1024), 'f', 0, 64)
 			vmInfo.RootDeviceName = ncloud.StringValue(disk.DeviceName)
-			// Must round-trip through StartVM, which sends the volume type (HDD -> CB1, SSD -> FB1).
-			// NCP labels CB1 disks with detail type "SSD", so decide by the volume type first.
-			vmInfo.RootDiskType = ncpRootDiskType(disk.BlockStorageVolumeType, disk.BlockStorageDiskDetailType)
+			vmInfo.RootDiskType = ncpDiskType(disk.BlockStorageVolumeType, disk.BlockStorageDiskDetailType)
 		} else {
 			vmInfo.DataDiskIIDs = append(vmInfo.DataDiskIIDs, irs.IID{NameId: ncloud.StringValue(disk.BlockStorageName), SystemId: ncloud.StringValue(disk.BlockStorageInstanceNo)})
 		}
@@ -1575,7 +1571,7 @@ func (vmHandler *NcpVpcVMHandler) getVmRootDiskInfo(vmId *string) (*string, *str
 			storageInstanceNo = disk.BlockStorageInstanceNo
 			storageSize = strconv.FormatFloat(float64(*disk.BlockStorageSize)/(1024*1024*1024), 'f', 0, 64)
 			deviceName = disk.DeviceName
-			diskType = ncpRootDiskType(disk.BlockStorageVolumeType, disk.BlockStorageDiskDetailType)
+			diskType = ncpDiskType(disk.BlockStorageVolumeType, disk.BlockStorageDiskDetailType)
 			break
 		}
 	}
@@ -1761,22 +1757,6 @@ func (vmHandler *NcpVpcVMHandler) ListIID() ([]*irs.IID, error) {
 		}
 	}
 	return iidList, nil
-}
-
-// ncpRootDiskType maps a block storage's type codes to the Spider-level HDD/SSD that StartVM
-// accepts back: volume type FB1 is SSD and CB1/CB2 are HDD (StartVM maps HDD -> CB1, SSD -> FB1).
-// Older (XEN) disks have no volume type, so fall back to the disk detail type.
-func ncpRootDiskType(volumeType *vserver.CommonCode, detailType *vserver.CommonCode) string {
-	if volumeType != nil && volumeType.Code != nil {
-		if strings.EqualFold(*volumeType.Code, "FB1") {
-			return "SSD"
-		}
-		return "HDD"
-	}
-	if detailType != nil && strings.EqualFold(ncloud.StringValue(detailType.CodeName), "SSD") {
-		return "SSD"
-	}
-	return "HDD"
 }
 
 // detachDataDisks detaches the given data disks (added block storages) from the VM and waits for each

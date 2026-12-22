@@ -125,8 +125,9 @@ ssh -i /private_key_경로/private_key_파일명(~~.pem) cb-user@VM의_public_ip
   ​O NCP VPC driver를 이용해 VM 생성시 Root disk에 대해 다음 사항을 참고
 	
    - KVM 기반 VM 생성시는 option으로 RootDiskType / RootDiskSize 지정 기능을 지원
-     - 단, 현재 RootDiskType은 'HDD' type만 지원함.
-       - 참고) 'HDD' type은 NCP 내부적으로 'CB1'/'CB2' type(Common BlockStorage 1, Common BlockStorage 2 type)을 지칭하며, CB-Spider에 'HDD' type을 지정할 경우 드라이버에서 내부적으로 'CB1'이 지정됨.
+     - 단, RootDiskType은 'SSD'('default'와 같음)만 지원함.
+       - 참고) NCP KVM storage는 'CB1'/'CB2'(Common Block Storage)가 SSD, 'FB1'/'FB2'(Fixed Block Storage)가 HDD이며, FB type은 기본(boot) storage로 사용할 수 없음.
+       - CB-Spider에 'SSD' 또는 'default'를 지정하면 드라이버에서 내부적으로 'CB1'이 지정되고, 'HDD'를 지정하면 오류를 반환함.
      - RootDiskSize는 10~2000GB 범위 내에서 지정 가능함.
             
    - XEN 기반 VM 생성시는 option으로 RootDiskType / RootDiskSize 지정 기능은 지원하지 않음.
@@ -148,7 +149,7 @@ ssh -i /private_key_경로/private_key_파일명(~~.pem) cb-user@VM의_public_ip
        - NCP는 data disk가 attach된 상태의 VM 삭제를 허용하지 않음.(1101040 "Please return the added storage and try again.")
      - 그 data disk를 삭제할 경우에는, VM에 attach된 상태에서는 삭제할 수 없고 detach 한 후에 삭제할 수 있음.
    - Disk Voulme 생성시 option으로 DiskType과 DiskSize를 다음과 같이 지정할 수 있음.
-     - DiskType : 'default', 'SSD' or 'HDD' ('default'로 지정하면 'SSD'로 생성됨.)
+     - DiskType : 'default', 'SSD' or 'HDD' ('SSD'는 'CB1', 'HDD'는 'FB1'로 생성되며, 'default'로 지정하면 'HDD'('FB1')로 생성됨.)
      - DiskSize : 'default' or 100~16380(GB)의 범위(10GB 단위)로 숫자만 기입. ('default'로 지정하면 100GB가 생성됨.)
 
   O NCP VPC driver를 이용해 LoadBalancer 생성시 다음 사항을 참고('Network' Type LoadBalancer 기준임)
