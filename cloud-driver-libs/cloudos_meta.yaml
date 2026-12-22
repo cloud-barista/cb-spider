@@ -103,10 +103,10 @@ NCP:
   region: Region / Zone
   credential: ClientId / ClientSecret
   credentialcsp: ncloud_access_key / ncloud_secret_key
-  rootdisktype: HDD
-  rootdisksize: HDD|10|2000|GB
+  rootdisktype: SSD
+  rootdisksize: SSD|10|2000|GB
   disktype: SSD / HDD
-  disksize: SSD|100|16380|GB / HDD|100|16380|GB
+  disksize: SSD|10|16380|GB / HDD|100|16380|GB
   # idmaxlength: VPC / Subnet / SecurityGroup / KeyPair / VM / NIC / PublicIP / Disk / NLB / MyImage / Cluster / NodeGroup / FileSystem / RDBMS
   idmaxlength: 30 / 30 / 30 / 30 / 30 / 30 / 0 / 30 / 30 / 30 / 20 / 20 / 20 / 30
 
