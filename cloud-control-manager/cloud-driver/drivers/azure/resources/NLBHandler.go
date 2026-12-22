@@ -1275,8 +1275,8 @@ func (nlbHandler *AzureNLBHandler) setterNLB(nlb *armnetwork.LoadBalancer) (*irs
 		// TODO: Deliver multiple backendPools in the future
 		cbOnlyOneBackendPool := nlb.Properties.BackendAddressPools[0]
 		// VPC information can be retrieved from backend addresses if they exist
-		if len(cbOnlyOneBackendPool.Properties.LoadBalancerBackendAddresses) > 0 {
-			vpcID = *cbOnlyOneBackendPool.Properties.LoadBalancerBackendAddresses[0].Properties.VirtualNetwork.ID
+		if cbOnlyOneBackendPool != nil && cbOnlyOneBackendPool.Properties != nil {
+			vpcID = azureBackendAddressVNetID(cbOnlyOneBackendPool.Properties.LoadBalancerBackendAddresses)
 		}
 	}
 
@@ -1313,7 +1313,8 @@ func (nlbHandler *AzureNLBHandler) setterNLB(nlb *armnetwork.LoadBalancer) (*irs
 	if err == nil {
 		nlbInfo.Type = string(nlbType)
 	}
-	if *nlb.SKU.Tier == armnetwork.LoadBalancerSKUTierRegional {
+	// A load balancer without a SKU tier is regional (the Azure default).
+	if nlb.SKU == nil || nlb.SKU.Tier == nil || *nlb.SKU.Tier == armnetwork.LoadBalancerSKUTierRegional {
 		nlbInfo.Scope = string(NLBRegionType)
 	} else {
 		nlbInfo.Scope = string(NLBGlobalType)
@@ -1483,8 +1484,8 @@ func (nlbHandler *AzureNLBHandler) getLoadBalancingRuleInfoByNLB(nlb *armnetwork
 		nlbHandler.Ctx, nlbHandler.Region.Region, *nlb.Name, backendPoolName, nil)
 	if poolErr == nil &&
 		poolResp.BackendAddressPool.Properties != nil &&
-		len(poolResp.BackendAddressPool.Properties.LoadBalancerBackendAddresses) > 0 {
-		vpcID := *poolResp.BackendAddressPool.Properties.LoadBalancerBackendAddresses[0].Properties.VirtualNetwork.ID
+		azureBackendAddressVNetID(poolResp.Properties.LoadBalancerBackendAddresses) != "" {
+		vpcID := azureBackendAddressVNetID(poolResp.Properties.LoadBalancerBackendAddresses)
 		var err error
 		vmIIds, err = nlbHandler.getVMIIDsByLoadBalancerBackendAddresses(
 			vpcID, poolResp.BackendAddressPool.Properties.LoadBalancerBackendAddresses)
@@ -2119,4 +2120,15 @@ func (nlbHandler *AzureNLBHandler) ListIID() ([]*irs.IID, error) {
 	LoggingInfo(hiscallInfo, start)
 
 	return iidList, nil
+}
+
+// azureBackendAddressVNetID returns the virtual network ID of the first backend address
+// that has one. An address that refers to a NIC IP configuration has no virtual network.
+func azureBackendAddressVNetID(addresses []*armnetwork.LoadBalancerBackendAddress) string {
+	for _, address := range addresses {
+		if address != nil && address.Properties != nil && address.Properties.VirtualNetwork != nil && address.Properties.VirtualNetwork.ID != nil {
+			return *address.Properties.VirtualNetwork.ID
+		}
+	}
+	return ""
 }

@@ -268,11 +268,8 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 		var privateIP string
 		for _, subnet := range vmResult.Addresses {
 			// Get PrivateIP Info
-			for _, addr := range subnet.([]interface{}) {
-				addrMap := addr.(map[string]interface{})
-				if addrMap["OS-EXT-IPS:type"] == "fixed" {
-					privateIP = addrMap["addr"].(string)
-				}
+			if ip := ktFixedIP(subnet); ip != "" {
+				privateIP = ip
 			}
 		}
 		cblogger.Infof("# PrivateIP of New VM : [%s]", privateIP)
@@ -1204,11 +1201,8 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 		// VPC Info
 		vmInfo.SubnetIID.NameId = key
 		// Get PrivateIP Info
-		for _, addr := range subnet.([]interface{}) {
-			addrMap := addr.(map[string]interface{})
-			if addrMap["OS-EXT-IPS:type"] == "fixed" {
-				vmInfo.PrivateIP = addrMap["addr"].(string)
-			}
+		if ip := ktFixedIP(subnet); ip != "" {
+			vmInfo.PrivateIP = ip
 		}
 	}
 
@@ -2052,11 +2046,8 @@ func (vmHandler *KTVpcVMHandler) getVmIdAndPrivateIPWithName(vmName string) (str
 
 			for _, subnet := range vm.Addresses {
 				// Get PrivateIP Info
-				for _, addr := range subnet.([]interface{}) {
-					addrMap := addr.(map[string]interface{})
-					if addrMap["OS-EXT-IPS:type"] == "fixed" {
-						vmPrivateIP = addrMap["addr"].(string)
-					}
+				if ip := ktFixedIP(subnet); ip != "" {
+					vmPrivateIP = ip
 				}
 			}
 			break
@@ -2122,11 +2113,8 @@ func (vmHandler *KTVpcVMHandler) getPublicIPWithVMId(vmId string) (string, error
 		// VPC Info
 		subnetNameId = key
 		// Get PrivateIP Info
-		for _, addr := range subnet.([]interface{}) {
-			addrMap := addr.(map[string]interface{})
-			if addrMap["OS-EXT-IPS:type"] == "fixed" {
-				privateIP = addrMap["addr"].(string)
-			}
+		if ip := ktFixedIP(subnet); ip != "" {
+			privateIP = ip
 		}
 	}
 	cblogger.Infof("Subnet NameId and Private IP : [%s], [%s]", subnetNameId, privateIP)
@@ -2168,11 +2156,8 @@ func (vmHandler *KTVpcVMHandler) getVmPrivateIpAndNetIdWithVMId(vmId string) (st
 	for key, subnet := range ktVM.Addresses {
 		subnetName = key
 		// Get PrivateIP Info
-		for _, addr := range subnet.([]interface{}) {
-			addrMap := addr.(map[string]interface{})
-			if addrMap["OS-EXT-IPS:type"] == "fixed" {
-				privateIP = addrMap["addr"].(string)
-			}
+		if ip := ktFixedIP(subnet); ip != "" {
+			privateIP = ip
 		}
 	}
 	cblogger.Infof("Subnet Name and Private IP : [%s], [%s]", subnetName, privateIP)
@@ -2476,4 +2461,24 @@ func (vmHandler *KTVpcVMHandler) attachDataDisksOnStart(vmIID irs.IID, dataDisks
 		}
 	}
 	return nil
+}
+
+// ktFixedIP returns the last fixed (private) IP in one network entry of a server's Addresses,
+// or "" when there is none. It does not panic on an unexpected entry shape.
+func ktFixedIP(networkAddrs interface{}) string {
+	addrs, ok := networkAddrs.([]interface{})
+	if !ok {
+		return ""
+	}
+	fixedIP := ""
+	for _, addr := range addrs {
+		addrMap, ok := addr.(map[string]interface{})
+		if !ok || addrMap["OS-EXT-IPS:type"] != "fixed" {
+			continue
+		}
+		if ip, ok := addrMap["addr"].(string); ok {
+			fixedIP = ip
+		}
+	}
+	return fixedIP
 }

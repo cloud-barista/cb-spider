@@ -901,9 +901,20 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	cblogger.Debug("================Mapping=====================================")
 	cblogger.Debug("server: ", server)
 
+	// A listed instance normally has a NIC and a boot disk, but do not index them blindly:
+	// a panic here would fail the whole VM list.
+	primaryNIC := &compute.NetworkInterface{}
+	if len(server.NetworkInterfaces) > 0 && server.NetworkInterfaces[0] != nil {
+		primaryNIC = server.NetworkInterfaces[0]
+	}
+	var bootDisk *compute.AttachedDisk
+	if len(server.Disks) > 0 && server.Disks[0] != nil {
+		bootDisk = server.Disks[0]
+	}
+
 	//var gcpHanler *GCPVMHandler
-	vpcArr := strings.Split(server.NetworkInterfaces[0].Network, "/")
-	subnetArr := strings.Split(server.NetworkInterfaces[0].Subnetwork, "/")
+	vpcArr := strings.Split(primaryNIC.Network, "/")
+	subnetArr := strings.Split(primaryNIC.Subnetwork, "/")
 	vpcName := vpcArr[len(vpcArr)-1]
 	subnetName := subnetArr[len(subnetArr)-1]
 	// The root disk type is not returned by instances.get, so call getDiskInfo
@@ -911,7 +922,11 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	// empty and keep mapping the VM, instead of returning an empty VMInfo with a nil error.
 	diskType := ""
 	rootDiskSize := ""
-	diskInfo, err := vmHandler.getDiskInfo(server.Disks[0].Source)
+	var diskInfo *compute.Disk
+	err := errors.New("the VM has no boot disk")
+	if bootDisk != nil {
+		diskInfo, err = vmHandler.getDiskInfo(bootDisk.Source)
+	}
 	var rootDiskErr error
 	if err != nil {
 		cblogger.Infof("Failed to get the boot disk of the VM [%s], so the root disk info is left empty : [%v]", server.Name, err)
@@ -982,7 +997,7 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 		},
 		ImageIId:  getImageIID(server, diskInfo),
 		PublicIP:  gcpPublicIP,
-		PrivateIP: server.NetworkInterfaces[0].NetworkIP,
+		PrivateIP: primaryNIC.NetworkIP,
 		VpcIID: irs.IID{
 			NameId:   vpcName,
 			SystemId: vpcName,
@@ -993,7 +1008,12 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 		},
 		RootDiskType:   diskType,
 		RootDiskSize:   rootDiskSize,
-		RootDeviceName: server.Disks[0].DeviceName,
+		RootDeviceName: (func() string {
+			if bootDisk != nil {
+				return bootDisk.DeviceName
+			}
+			return ""
+		})(),
 		DataDiskIIDs:   attachedDisk.Items,
 	}
 
@@ -1018,7 +1038,10 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 		vmInfo.VMSpecName = arrVmSpec[len(arrVmSpec)-1]
 	}
 
-	guestOSFeatures := server.Disks[0].GuestOsFeatures
+	var guestOSFeatures []*compute.GuestOsFeature
+	if bootDisk != nil {
+		guestOSFeatures = bootDisk.GuestOsFeatures
+	}
 	vmInfo.Platform = irs.LINUX_UNIX
 
 	for _, feature := range guestOSFeatures {

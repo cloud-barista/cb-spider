@@ -1010,18 +1010,26 @@ func (vmHandler *AzureVMHandler) cleanDeleteVm(vmIId irs.IID) error {
 }
 
 func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMachine) irs.VMInfo {
+	// Optional fields can be nil (e.g. a VM created from an attached OS disk has no image
+	// reference): a nil dereference here would fail the whole VM list.
+	if server.Properties == nil {
+		server.Properties = &armcompute.VirtualMachineProperties{}
+	}
+
 	// Get Default VM Info
 	vmInfo := irs.VMInfo{
 		IId: irs.IID{
-			NameId:   *server.Name,
-			SystemId: *server.ID,
+			NameId:   toStrValue(server.Name),
+			SystemId: toStrValue(server.ID),
 		},
 		Region: irs.RegionInfo{
-			Region: *server.Location,
+			Region: toStrValue(server.Location),
 		},
-		VMSpecName:     string(*server.Properties.HardwareProfile.VMSize),
 		RootDeviceName: "Not visible in Azure",
 		VMBlockDisk:    "Not visible in Azure",
+	}
+	if server.Properties.HardwareProfile != nil && server.Properties.HardwareProfile.VMSize != nil {
+		vmInfo.VMSpecName = string(*server.Properties.HardwareProfile.VMSize)
 	}
 
 	// Set VM Zone
@@ -1030,22 +1038,26 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 	}
 
 	// Set VM Image Info
-	if reflect.ValueOf(server.Properties.StorageProfile.ImageReference.ID).IsNil() {
+	if server.Properties.StorageProfile != nil && server.Properties.StorageProfile.ImageReference != nil {
 		imageRef := server.Properties.StorageProfile.ImageReference
-		vmInfo.ImageIId.SystemId = *imageRef.Publisher + ":" + *imageRef.Offer + ":" + *imageRef.SKU + ":" + *imageRef.Version
-		vmInfo.ImageIId.NameId = *imageRef.Publisher + ":" + *imageRef.Offer + ":" + *imageRef.SKU + ":" + *imageRef.Version
-		//vmInfo.ImageIId.SystemId = vmInfo.ImageIId.NameId
-	} else {
-		vmInfo.ImageIId.SystemId = *server.Properties.StorageProfile.ImageReference.ID
-		vmInfo.ImageIId.NameId = *server.Properties.StorageProfile.ImageReference.ID
-		//vmInfo.ImageIId.SystemId = vmInfo.ImageIId.NameId
+		if imageRef.ID == nil {
+			imageName := toStrValue(imageRef.Publisher) + ":" + toStrValue(imageRef.Offer) + ":" + toStrValue(imageRef.SKU) + ":" + toStrValue(imageRef.Version)
+			vmInfo.ImageIId.SystemId = imageName
+			vmInfo.ImageIId.NameId = imageName
+		} else {
+			vmInfo.ImageIId.SystemId = *imageRef.ID
+			vmInfo.ImageIId.NameId = *imageRef.ID
+		}
 	}
 
 	// Get VNic IDs — iterate all NICs on the VM and build VMNICInfo for each.
-	niList := server.Properties.NetworkProfile.NetworkInterfaces
+	var niList []*armcompute.NetworkInterfaceReference
+	if server.Properties.NetworkProfile != nil {
+		niList = server.Properties.NetworkProfile.NetworkInterfaces
+	}
 	sgSet := false
 	for nicIdx, niRef := range niList {
-		if niRef.ID == nil {
+		if niRef == nil || niRef.ID == nil {
 			continue
 		}
 		nicIdArr := strings.Split(*niRef.ID, "/")
@@ -2052,13 +2064,31 @@ func CheckVMReqInfoOSType(vmReqInfo irs.VMReqInfo, imageClient *armcompute.Image
 }
 
 func getOSTypeByVM(server armcompute.VirtualMachine) irs.Platform {
-	if server.Properties.OSProfile.LinuxConfiguration != nil {
+	if server.Properties == nil {
 		return irs.LINUX_UNIX
 	}
-	return irs.WINDOWS
+	if server.Properties.OSProfile != nil {
+		if server.Properties.OSProfile.LinuxConfiguration != nil {
+			return irs.LINUX_UNIX
+		}
+		return irs.WINDOWS
+	}
+	// A VM created from an attached OS disk has no OS profile: use the OS disk type.
+	if server.Properties.StorageProfile != nil && server.Properties.StorageProfile.OSDisk != nil &&
+		server.Properties.StorageProfile.OSDisk.OSType != nil && *server.Properties.StorageProfile.OSDisk.OSType == armcompute.OperatingSystemTypesWindows {
+		return irs.WINDOWS
+	}
+	return irs.LINUX_UNIX
 }
 
 func getOSTypeByScaleSetVM(server armcompute.VirtualMachineScaleSetVM) irs.Platform {
+	if server.Properties == nil || server.Properties.OSProfile == nil {
+		if server.Properties != nil && server.Properties.StorageProfile != nil && server.Properties.StorageProfile.OSDisk != nil &&
+			server.Properties.StorageProfile.OSDisk.OSType != nil && *server.Properties.StorageProfile.OSDisk.OSType == armcompute.OperatingSystemTypesWindows {
+			return irs.WINDOWS
+		}
+		return irs.LINUX_UNIX
+	}
 	if server.Properties.OSProfile.LinuxConfiguration != nil {
 		return irs.LINUX_UNIX
 	}
