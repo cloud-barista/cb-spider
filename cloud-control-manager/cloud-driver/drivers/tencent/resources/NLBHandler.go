@@ -322,15 +322,17 @@ func (NLBHandler *TencentNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			// Guard against panics caused by partial or terminating NLB state on CSP.
 			defer func() {
 				if r := recover(); r != nil {
-					nlbErr = fmt.Errorf("recovered panic in GetNLB: %v", r)
+					nlbErr = fmt.Errorf("recovered panic while reading the NLB: %v", r)
 				}
 			}()
-			nlbInfo, nlbErr = NLBHandler.GetNLB(irs.IID{SystemId: *curNLB.LoadBalancerId})
+			nlbInfo, nlbErr = NLBHandler.nlbInfoFromLoadBalancer(curNLB)
 		}()
 
 		if nlbErr != nil {
-			cblogger.Warnf("failed to get NLB [%s]: %v (skipping deleted/terminating NLB)", *curNLB.LoadBalancerId, nlbErr)
-			continue
+			// Keep the NLB with the fields of the list response, and report the failed lookup.
+			cblogger.Warnf("failed to get the details of NLB [%s]: %v", *curNLB.LoadBalancerId, nlbErr)
+			nlbInfo = tencentNLBBaseInfo(curNLB)
+			nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: nlbErr.Error()})
 		}
 		nlbInfoList = append(nlbInfoList, &nlbInfo)
 	}
@@ -377,7 +379,17 @@ func (NLBHandler *TencentNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error)
 		return irs.NLBInfo{}, errors.New("Notfound: '" + nlbIID.SystemId + "' NLB Not found")
 	}
 
-	nlbInfo, nlbErr := NLBHandler.ExtractNLBDescribeInfo(response.Response.LoadBalancerSet[0])
+	return NLBHandler.nlbInfoFromLoadBalancer(response.Response.LoadBalancerSet[0])
+}
+
+const nlbLookupErrorKey = "LookupError"
+
+// nlbInfoFromLoadBalancer builds the NLB info from a DescribeLoadBalancers item,
+// reading its VPC, listener, health checker and targets.
+func (NLBHandler *TencentNLBHandler) nlbInfoFromLoadBalancer(lb *clb.LoadBalancer) (irs.NLBInfo, error) {
+	nlbIID := irs.IID{SystemId: derefString(lb.LoadBalancerId)}
+
+	nlbInfo, nlbErr := NLBHandler.ExtractNLBDescribeInfo(lb)
 	if nlbErr != nil {
 		return irs.NLBInfo{}, nlbErr
 	}
@@ -396,26 +408,40 @@ func (NLBHandler *TencentNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error)
 	nlbInfo.Listener = listener
 	nlbInfo.HealthChecker = healthChecker
 	nlbInfo.VMGroup = vmGroup
-
-	// add tags if present
-	tagList := []irs.KeyValue{}
-
-	for _, lb := range response.Response.LoadBalancerSet {
-		if lb.Tags != nil {
-			for _, tenTag := range lb.Tags {
-				sTag := irs.KeyValue{}
-				sTag.Key = *tenTag.TagKey     // TagKey of the TagInfo struct
-				sTag.Value = *tenTag.TagValue // TagValue of the TagInfo struct
-
-				tagList = append(tagList, sTag)
-			}
-		}
-	}
-	nlbInfo.TagList = tagList
+	nlbInfo.TagList = tencentNLBTags(lb)
 
 	cblogger.Debug(nlbInfo)
 
 	return nlbInfo, nil
+}
+
+// tencentNLBBaseInfo returns the NLB fields that a DescribeLoadBalancers item already holds,
+// without further API calls. The VPC name is left empty.
+func tencentNLBBaseInfo(lb *clb.LoadBalancer) irs.NLBInfo {
+	nlbType := Spider_LoadBalancerType_INTERNAL
+	if strings.EqualFold(derefString(lb.LoadBalancerType), Tencent_LoadBalancerType_Open) {
+		nlbType = Spider_LoadBalancerType_PUBLIC
+	}
+	createTime, _ := time.Parse("2006-01-02 15:04:05", derefString(lb.CreateTime))
+	return irs.NLBInfo{
+		IId:         irs.IID{SystemId: derefString(lb.LoadBalancerId), NameId: derefString(lb.LoadBalancerName)},
+		VpcIID:      irs.IID{SystemId: derefString(lb.VpcId)},
+		CreatedTime: createTime,
+		Type:        nlbType,
+		Scope:       "REGION",
+		TagList:     tencentNLBTags(lb),
+	}
+}
+
+func tencentNLBTags(lb *clb.LoadBalancer) []irs.KeyValue {
+	tagList := []irs.KeyValue{}
+	for _, tag := range lb.Tags {
+		if tag == nil {
+			continue
+		}
+		tagList = append(tagList, irs.KeyValue{Key: derefString(tag.TagKey), Value: derefString(tag.TagValue)})
+	}
+	return tagList
 }
 
 func (NLBHandler *TencentNLBHandler) DeleteNLB(nlbIID irs.IID) (bool, error) {

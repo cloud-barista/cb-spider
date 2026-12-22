@@ -372,8 +372,9 @@ func (nlbHandler *NhnCloudNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 
 		nlbInfo, err := nlbHandler.setterNLB(lbMap)
 		if err != nil {
+			// Keep the NLB: report the failed lookup instead of dropping it.
 			cblogger.Error(fmt.Sprintf("failed to set NLB Info: %v", err))
-			continue
+			nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: err.Error()})
 		}
 		nlbList = append(nlbList, &nlbInfo)
 	}
@@ -1137,6 +1138,10 @@ func (nlbHandler *NhnCloudNLBHandler) getHealthCheckerInfo(raw map[string]interf
 	}, nil
 }
 
+const nlbLookupErrorKey = "LookupError"
+
+// setterNLB fills the NLB info from the list or get response. When the VPC of the
+// NLB cannot be read, it still returns the rest of the info, together with the error.
 func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs.NLBInfo, error) {
 	var nlbInfo irs.NLBInfo
 
@@ -1146,11 +1151,10 @@ func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs
 	}
 	// vip_subnet_id is the subnet the VIP sits in, not the VPC. Look up the
 	// VPC that owns the subnet.
-	vpcIID, err := nlbHandler.getVPCIIDBySubnetID(fmt.Sprintf("%v", raw["vip_subnet_id"]))
-	if err != nil {
-		return irs.NLBInfo{}, err
+	vpcIID, vpcErr := nlbHandler.getVPCIIDBySubnetID(fmt.Sprintf("%v", raw["vip_subnet_id"]))
+	if vpcErr == nil {
+		nlbInfo.VpcIID = vpcIID
 	}
-	nlbInfo.VpcIID = vpcIID
 
 	// Convert NHN loadbalancer_type to Spider Type
 	lbType := fmt.Sprintf("%v", raw["loadbalancer_type"])
@@ -1186,7 +1190,7 @@ func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs
 
 	nlbInfo.KeyValueList = irs.StructToKeyValueList(lb)
 
-	return nlbInfo, nil
+	return nlbInfo, vpcErr
 }
 
 // getVPCIIDBySubnetID returns the IID of the VPC that the subnet belongs to.

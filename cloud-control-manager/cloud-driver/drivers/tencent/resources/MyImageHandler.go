@@ -157,10 +157,7 @@ func (myImageHandler *TencentMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, 
 	myImageInfoList := []*irs.MyImageInfo{}
 
 	for _, image := range myImageSet {
-		myImageInfo, myImageInfoErr := convertImageSetToMyImageInfo(image)
-		if myImageInfoErr != nil {
-			continue
-		}
+		myImageInfo := convertImageSetToMyImageInfo(image)
 		myImageInfoList = append(myImageInfoList, &myImageInfo)
 	}
 	return myImageInfoList, nil
@@ -180,13 +177,7 @@ func (myImageHandler *TencentMyImageHandler) GetMyImage(myImageIID irs.IID) (irs
 	}
 	calllogger.Info(call.String(hiscallInfo))
 
-	myImageInfo, myImageInfoErr := convertImageSetToMyImageInfo(&targetImage)
-	if myImageInfoErr != nil {
-		cblogger.Error(myImageInfoErr)
-
-		return myImageInfo, nil
-	}
-	return myImageInfo, nil
+	return convertImageSetToMyImageInfo(&targetImage), nil
 }
 
 /*
@@ -266,35 +257,33 @@ func (myImageHandler *TencentMyImageHandler) DeleteMyImage(myImageIID irs.IID) (
 	return true, nil
 }
 
-func convertImageSetToMyImageInfo(tencentImage *cvm.Image) (irs.MyImageInfo, error) {
+// convertImageSetToMyImageInfo converts a private image. An image made outside Spider has
+// no source VM tag: it is still a MyImage, with an empty SourceVM.
+func convertImageSetToMyImageInfo(tencentImage *cvm.Image) irs.MyImageInfo {
 	returnMyImageInfo := irs.MyImageInfo{}
 
-	returnMyImageInfo.IId = irs.IID{NameId: *tencentImage.ImageName, SystemId: *tencentImage.ImageId}
-	returnMyImageInfo.CreatedTime, _ = time.Parse(time.RFC3339, *tencentImage.CreatedTime)
-	returnMyImageInfo.Status = convertTenStatusToImageStatus(*tencentImage.ImageState)
+	returnMyImageInfo.IId = irs.IID{NameId: derefString(tencentImage.ImageName), SystemId: derefString(tencentImage.ImageId)}
+	returnMyImageInfo.CreatedTime, _ = time.Parse(time.RFC3339, derefString(tencentImage.CreatedTime))
+	returnMyImageInfo.Status = convertTenStatusToImageStatus(derefString(tencentImage.ImageState))
 
-	if len(tencentImage.Tags) == 0 {
-		return returnMyImageInfo, errors.New("No tag in " + *tencentImage.ImageName)
-	}
-
-	if tencentImage.Tags != nil {
-		var tagList []irs.KeyValue
-		for _, tag := range tencentImage.Tags {
-			//
-			if IMAGE_TAG_SOURCE_VM == *tag.Key {
-				returnMyImageInfo.SourceVM = irs.IID{SystemId: *tencentImage.Tags[0].Value} // for a MyImage, the source VM is stored in the image tag
-			} else {
-				tagList = append(tagList, irs.KeyValue{
-					Key:   *tag.Key,
-					Value: *tag.Value,
-				})
-			}
+	var tagList []irs.KeyValue
+	for _, tag := range tencentImage.Tags {
+		if tag == nil {
+			continue
 		}
-		returnMyImageInfo.TagList = tagList
+		if IMAGE_TAG_SOURCE_VM == derefString(tag.Key) {
+			returnMyImageInfo.SourceVM = irs.IID{SystemId: derefString(tag.Value)} // for a MyImage, the source VM is stored in the image tag
+		} else {
+			tagList = append(tagList, irs.KeyValue{
+				Key:   derefString(tag.Key),
+				Value: derefString(tag.Value),
+			})
+		}
 	}
+	returnMyImageInfo.TagList = tagList
 
 	returnMyImageInfo.KeyValueList = irs.StructToKeyValueList(tencentImage)
-	return returnMyImageInfo, nil
+	return returnMyImageInfo
 }
 
 func convertTenStatusToImageStatus(status string) irs.MyImageStatus {

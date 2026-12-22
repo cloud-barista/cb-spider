@@ -714,17 +714,20 @@ func (handler *IbmRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 	// List PostgreSQL instances
 	pgInstances, err := handler.listResourceInstances(ibmServiceIDPG)
 	if err != nil {
-		cblogger.Warn("Failed to list PostgreSQL instances: ", err)
-	} else {
-		for _, inst := range pgInstances {
-			info := handler.convertResourceInstanceToRDBMSInfo(&inst)
-			if err := handler.enrichRDBMSInfoFromCloudDB(&info, &inst); err != nil {
-				hiscallInfo.ElapsedTime = call.Elapsed(start)
-				LoggingError(hiscallInfo, err)
-				return nil, err
-			}
-			rdbmsList = append(rdbmsList, &info)
+		err = fmt.Errorf("failed to list the PostgreSQL instances: %w", err)
+		hiscallInfo.ElapsedTime = call.Elapsed(start)
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return nil, err
+	}
+	for _, inst := range pgInstances {
+		info := handler.convertResourceInstanceToRDBMSInfo(&inst)
+		if err := handler.enrichRDBMSInfoFromCloudDB(&info, &inst); err != nil {
+			hiscallInfo.ElapsedTime = call.Elapsed(start)
+			LoggingError(hiscallInfo, err)
+			return nil, err
 		}
+		rdbmsList = append(rdbmsList, &info)
 	}
 
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
