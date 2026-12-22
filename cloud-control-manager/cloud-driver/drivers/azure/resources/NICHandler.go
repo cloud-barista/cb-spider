@@ -148,7 +148,7 @@ func (nicHandler *AzureNICHandler) ListNIC() ([]*irs.NICInfo, error) {
 	start := call.Start()
 
 	pager := nicHandler.NicClient.NewListPager(nicHandler.Region.Region, nil)
-	var nicList []*irs.NICInfo
+	nicList := []*irs.NICInfo{}
 	for pager.More() {
 		page, err := pager.NextPage(nicHandler.Ctx)
 		if err != nil {
@@ -167,8 +167,14 @@ func (nicHandler *AzureNICHandler) ListNIC() ([]*irs.NICInfo, error) {
 			if err == nil {
 				info := extractAzureNICInfo(&getResp.Interface)
 				nicList = append(nicList, &info)
+			} else if isAzureNotFound(err) {
+				// The NIC was deleted after the list call: leave it out.
+				continue
 			} else {
+				// Keep the NIC from the list result (without public IP addresses) and report the error.
 				info := extractAzureNICInfo(nic)
+				info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "LookupError",
+					Value: fmt.Sprintf("failed to get the NIC details: %v", err)})
 				nicList = append(nicList, &info)
 			}
 		}

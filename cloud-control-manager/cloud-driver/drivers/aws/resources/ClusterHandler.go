@@ -430,6 +430,16 @@ func (ClusterHandler *AwsClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 
 const clusterLookupErrorKey = "LookupError"
 
+// hasLookupError reports whether a KeyValueList carries a LookupError entry.
+func hasLookupError(kvList []irs.KeyValue) bool {
+	for _, kv := range kvList {
+		if kv.Key == clusterLookupErrorKey {
+			return true
+		}
+	}
+	return false
+}
+
 func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {
 	input := &eks.DescribeClusterInput{
 		Name: aws.String(clusterIID.SystemId),
@@ -557,7 +567,10 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 	// Node group type conversion
 	for _, curNodeGroup := range resNodeGroupList {
 		cblogger.Debugf("Node Group : [%s]", curNodeGroup.IId.NameId)
-		curNodeGroup.KeyValueList = irs.StructToKeyValueList(curNodeGroup)
+		// A node group whose lookup failed carries only its LookupError: keep it.
+		if !hasLookupError(curNodeGroup.KeyValueList) {
+			curNodeGroup.KeyValueList = irs.StructToKeyValueList(curNodeGroup)
+		}
 		clusterInfo.NodeGroupList = append(clusterInfo.NodeGroupList, *curNodeGroup)
 	}
 
@@ -588,9 +601,18 @@ func (ClusterHandler *AwsClusterHandler) ListAddons(clusterIID irs.IID) (irs.Add
 
 	addonsInfo := irs.AddonsInfo{}
 	for _, addonName := range result.Addons {
+		if addonName == nil {
+			continue
+		}
 		addonInfo, err := ClusterHandler.GetAddon(clusterIID, *addonName)
 		if err != nil {
 			cblogger.Error(err)
+			// An addon removed after the list call is left out; any other failure is
+			// reported instead of dropping the addon without a word.
+			if !isEKSNotFound(err) {
+				addonsInfo.KeyValueList = append(addonsInfo.KeyValueList, irs.KeyValue{Key: clusterLookupErrorKey,
+					Value: fmt.Sprintf("failed to get the addon %s: %v", *addonName, err)})
+			}
 			continue
 		}
 		addonsInfo.KeyValueList = append(addonsInfo.KeyValueList, addonInfo.KeyValueList...)
@@ -1436,9 +1458,21 @@ func (ClusterHandler *AwsClusterHandler) ListNodeGroup(clusterIID irs.IID) ([]*i
 	}
 	nodeGroupInfoList := []*irs.NodeGroupInfo{}
 	for _, nodeGroupName := range nodeGroupNames {
+		if nodeGroupName == nil {
+			continue
+		}
 		nodeGroupInfo, err := ClusterHandler.GetNodeGroup(clusterIID, irs.IID{SystemId: *nodeGroupName})
 		if err != nil {
 			cblogger.Error(err)
+			// A node group deleted after the list call is left out. Any other failure keeps
+			// the node group, with only its name and the error, instead of dropping it.
+			if !isEKSNotFound(err) {
+				nodeGroupInfoList = append(nodeGroupInfoList, &irs.NodeGroupInfo{
+					IId: irs.IID{NameId: *nodeGroupName, SystemId: *nodeGroupName},
+					KeyValueList: []irs.KeyValue{{Key: clusterLookupErrorKey,
+						Value: fmt.Sprintf("failed to get the node group %s: %v", *nodeGroupName, err)}},
+				})
+			}
 			continue
 		}
 		nodeGroupInfoList = append(nodeGroupInfoList, &nodeGroupInfo)

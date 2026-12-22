@@ -678,7 +678,7 @@ func (handler *AlibabaRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 	request := rds.CreateDescribeDBInstancesRequest()
 	request.RegionId = handler.Region.Region
 
-	var rdbmsList []*irs.RDBMSInfo
+	rdbmsList := []*irs.RDBMSInfo{}
 	pageNumber := 1
 	for {
 		request.PageNumber = requests.NewInteger(pageNumber)
@@ -697,8 +697,15 @@ func (handler *AlibabaRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 			attrInfo, err := handler.getDBInstanceAttribute(db.DBInstanceId)
 			if err != nil {
 				cblogger.Warn("Failed to get attribute for ", db.DBInstanceId, ": ", err)
-				// Use basic info from list
+				// An instance deleted after the list call is left out instead of listed from
+				// the stale list item.
+				if errors.Is(err, errAlibabaDBInstanceNotFound) || isAlibabaNotFoundError(err) {
+					continue
+				}
+				// Any other failure: use basic info from the list and report the error.
 				rdbmsInfo := handler.convertListItemToRDBMSInfo(&db)
+				rdbmsInfo.KeyValueList = append(rdbmsInfo.KeyValueList, irs.KeyValue{Key: "LookupError",
+					Value: fmt.Sprintf("failed to get the instance details: %v", err)})
 				rdbmsList = append(rdbmsList, &rdbmsInfo)
 				continue
 			}
@@ -813,6 +820,9 @@ func (handler *AlibabaRDBMSHandler) waitForDBInstanceDeleted(dbInstanceId string
 
 // ===== Helper Functions =====
 
+// errAlibabaDBInstanceNotFound is returned when DescribeDBInstanceAttribute returns no instance.
+var errAlibabaDBInstanceNotFound = errors.New("DB instance not found")
+
 func (handler *AlibabaRDBMSHandler) getDBInstanceAttribute(dbInstanceId string) (irs.RDBMSInfo, error) {
 	request := rds.CreateDescribeDBInstanceAttributeRequest()
 	request.DBInstanceId = dbInstanceId
@@ -823,7 +833,7 @@ func (handler *AlibabaRDBMSHandler) getDBInstanceAttribute(dbInstanceId string) 
 	}
 
 	if len(response.Items.DBInstanceAttribute) == 0 {
-		return irs.RDBMSInfo{}, fmt.Errorf("DB instance not found: %s", dbInstanceId)
+		return irs.RDBMSInfo{}, fmt.Errorf("%w: %s", errAlibabaDBInstanceNotFound, dbInstanceId)
 	}
 
 	attr := response.Items.DBInstanceAttribute[0]

@@ -405,8 +405,9 @@ func (nlbHandler *GCPNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			targetLbIndex := strings.LastIndex(targetPoolUrl, StringSeperator_Slash)
 			targetLbValue := forwardingRule.Target[(targetLbIndex + 1):]
 			nlbInfo, err := nlbHandler.GetNLB(irs.IID{NameId: "", SystemId: targetLbValue})
-			if err != nil && isGCPNotFoundError(err) {
-				// A part of the NLB was deleted after the list (DeleteNLB is removing it): leave it out.
+			if err != nil && isGCPNotFoundError(err) && nlbHandler.isNLBGone(regionID, targetLbValue) {
+				// The NLB (its target pool) was deleted after the list: leave it out. A not-found of
+				// another part (e.g. a forwarding rule named differently, a health check) keeps it.
 				cblogger.Infof("ListNLB: NLB %s is being deleted, so it is left out: %v", targetLbValue, err)
 				continue
 			}
@@ -425,6 +426,12 @@ func (nlbHandler *GCPNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 }
 
 const nlbLookupErrorKey = "LookupError"
+
+// isNLBGone reports whether the NLB's target pool no longer exists.
+func (nlbHandler *GCPNLBHandler) isNLBGone(regionID string, targetPoolName string) bool {
+	_, err := nlbHandler.Client.TargetPools.Get(nlbHandler.Credential.ProjectID, regionID, targetPoolName).Context(nlbHandler.Ctx).Do()
+	return err != nil && isGCPNotFoundError(err)
+}
 
 // gcpNLBBaseInfo returns the NLB fields that a listed forwarding rule already holds, including its listener.
 func gcpNLBBaseInfo(forwardingRule *compute.ForwardingRule, nlbID string) irs.NLBInfo {

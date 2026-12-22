@@ -193,16 +193,19 @@ func (VPCHandler *TencentVPCHandler) rollbackCreateVPC(vpcId string, cause error
 func ExtractVpcDescribeInfo(vpcInfo *vpc.Vpc) irs.VPCInfo {
 	resVpcInfo := irs.VPCInfo{
 		// NameId is not used here, but Tencent requires a name, so pass it
-		IId:       irs.IID{SystemId: *vpcInfo.VpcId, NameId: *vpcInfo.VpcName},
-		IPv4_CIDR: *vpcInfo.CidrBlock,
+		IId:       irs.IID{SystemId: derefString(vpcInfo.VpcId), NameId: derefString(vpcInfo.VpcName)},
+		IPv4_CIDR: derefString(vpcInfo.CidrBlock),
 	}
 
 	if vpcInfo.TagSet != nil {
 		var tagList []irs.KeyValue
 		for _, tag := range vpcInfo.TagSet {
+			if tag == nil {
+				continue
+			}
 			tagList = append(tagList, irs.KeyValue{
-				Key:   *tag.Key,
-				Value: *tag.Value,
+				Key:   derefString(tag.Key),
+				Value: derefString(tag.Value),
 			})
 		}
 		resVpcInfo.TagList = tagList
@@ -248,7 +251,7 @@ func (VPCHandler *TencentVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		cblogger.Debug(response.ToJsonString())
 
 		vpcSet = append(vpcSet, response.Response.VpcSet...)
-		if response.Response.TotalCount == nil || uint64(len(vpcSet)) >= *response.Response.TotalCount {
+		if len(response.Response.VpcSet) == 0 || response.Response.TotalCount == nil || uint64(len(vpcSet)) >= *response.Response.TotalCount {
 			break
 		}
 		offset += limit
@@ -258,13 +261,22 @@ func (VPCHandler *TencentVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 
 	cblogger.Info("VPC Count : ", len(vpcSet))
 
-	var vpcInfoList []*irs.VPCInfo
+	// Build each item from the DescribeVpcs result instead of a GetVPC call per VPC: a VPC
+	// deleted after the list call failed the whole list. A failed subnet lookup keeps the VPC
+	// and is reported in its KeyValueList.
+	vpcInfoList := []*irs.VPCInfo{}
 	for _, curVpc := range vpcSet {
-		cblogger.Debugf("[%s] VPC Infomation reteive - [%s]", *curVpc.VpcId, *curVpc.VpcName)
-		vpcInfo, vpcErr := VPCHandler.GetVPC(irs.IID{SystemId: *curVpc.VpcId})
-		if vpcErr != nil {
-			cblogger.Error(vpcErr)
-			return nil, vpcErr
+		if curVpc == nil || curVpc.VpcId == nil {
+			continue
+		}
+		vpcInfo := ExtractVpcDescribeInfo(curVpc)
+		subnetInfoList, errSubnet := VPCHandler.ListSubnet(*curVpc.VpcId)
+		if errSubnet != nil {
+			cblogger.Error(errSubnet)
+			vpcInfo.KeyValueList = append(vpcInfo.KeyValueList, irs.KeyValue{Key: "LookupError",
+				Value: fmt.Sprintf("failed to list the subnets: %v", errSubnet)})
+		} else {
+			vpcInfo.SubnetInfoList = subnetInfoList
 		}
 		vpcInfoList = append(vpcInfoList, &vpcInfo)
 	}

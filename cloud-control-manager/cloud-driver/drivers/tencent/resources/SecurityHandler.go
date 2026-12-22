@@ -278,7 +278,7 @@ func (securityHandler *TencentSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 		cblogger.Debug(response.ToJsonString())
 
 		securityGroupSet = append(securityGroupSet, response.Response.SecurityGroupSet...)
-		if response.Response.TotalCount == nil || uint64(len(securityGroupSet)) >= *response.Response.TotalCount {
+		if len(response.Response.SecurityGroupSet) == 0 || response.Response.TotalCount == nil || uint64(len(securityGroupSet)) >= *response.Response.TotalCount {
 			break
 		}
 		offset += limit
@@ -286,18 +286,49 @@ func (securityHandler *TencentSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	callogger.Info(call.String(callLogInfo))
 
-	var results []*irs.SecurityInfo
+	// Build each item from the DescribeSecurityGroups result instead of a GetSecurity call per
+	// group: a group deleted after the list call failed the whole list. A group whose rules
+	// could not be read is kept, without rules, with the error in its KeyValueList.
+	results := []*irs.SecurityInfo{}
 	for _, securityGroup := range securityGroupSet {
-		// 	securityInfo := ExtractSecurityInfo(securityGroup)
-		securityInfo, errSecurity := securityHandler.GetSecurity(irs.IID{NameId: *securityGroup.SecurityGroupName, SystemId: *securityGroup.SecurityGroupId})
-		if errSecurity != nil {
-			cblogger.Error(errSecurity)
-			return nil, errSecurity
+		if securityGroup == nil || securityGroup.SecurityGroupId == nil {
+			continue
+		}
+		securityInfo := tencentSecurityBaseInfo(securityGroup)
+		rules, errRules := securityHandler.GetSecurityRuleInfo(securityInfo.IId)
+		if errRules != nil {
+			cblogger.Error(errRules)
+			if isTencentNotFoundError(errRules) {
+				continue
+			}
+			securityInfo.KeyValueList = append(securityInfo.KeyValueList, irs.KeyValue{Key: "LookupError",
+				Value: fmt.Sprintf("failed to get the rules: %v", errRules)})
+		} else {
+			securityInfo.SecurityRules = rules
 		}
 		results = append(results, &securityInfo)
 	}
 
 	return results, nil
+}
+
+// tencentSecurityBaseInfo returns the fields that a DescribeSecurityGroups item holds, without rules.
+func tencentSecurityBaseInfo(securityGroup *vpc.SecurityGroup) irs.SecurityInfo {
+	securityInfo := irs.SecurityInfo{
+		IId: irs.IID{NameId: derefString(securityGroup.SecurityGroupName), SystemId: derefString(securityGroup.SecurityGroupId)},
+	}
+	if securityGroup.TagSet != nil {
+		var tagList []irs.KeyValue
+		for _, tag := range securityGroup.TagSet {
+			if tag == nil {
+				continue
+			}
+			tagList = append(tagList, irs.KeyValue{Key: derefString(tag.Key), Value: derefString(tag.Value)})
+		}
+		securityInfo.TagList = tagList
+	}
+	securityInfo.KeyValueList = irs.StructToKeyValueList([]*vpc.SecurityGroup{securityGroup})
+	return securityInfo
 }
 
 // cb-spider policy: block duplicate creation by name
@@ -356,29 +387,13 @@ func (securityHandler *TencentSecurityHandler) GetSecurity(securityIID irs.IID) 
 	cblogger.Debug(response.ToJsonString())
 	callogger.Info(call.String(callLogInfo))
 
-	if *response.Response.TotalCount > 0 {
-		securityInfo := irs.SecurityInfo{}
-		securityInfo.VpcIID = irs.IID{NameId: "", SystemId: ""}
-		securityInfo.IId = irs.IID{NameId: *response.Response.SecurityGroupSet[0].SecurityGroupName, SystemId: *response.Response.SecurityGroupSet[0].SecurityGroupId}
-
-		if response.Response.SecurityGroupSet[0].TagSet != nil {
-			var tagList []irs.KeyValue
-			for _, tag := range response.Response.SecurityGroupSet[0].TagSet {
-				tagList = append(tagList, irs.KeyValue{
-					Key:   *tag.Key,
-					Value: *tag.Value,
-				})
-			}
-			securityInfo.TagList = tagList
-		}
-
+	if len(response.Response.SecurityGroupSet) > 0 && response.Response.SecurityGroupSet[0] != nil {
+		securityInfo := tencentSecurityBaseInfo(response.Response.SecurityGroupSet[0])
 		securityInfo.SecurityRules, err = securityHandler.GetSecurityRuleInfo(securityIID)
 		if err != nil {
 			cblogger.Error(err)
 			return irs.SecurityInfo{}, err
 		}
-
-		securityInfo.KeyValueList = irs.StructToKeyValueList(response.Response.SecurityGroupSet)
 		return securityInfo, nil
 	} else {
 		return irs.SecurityInfo{}, errors.New("InvalidSecurityGroupId.NotFound: The SecurityGroup " + securityIID.SystemId + " does not exist")

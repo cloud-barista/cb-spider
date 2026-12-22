@@ -128,3 +128,58 @@ func TestListNLBLeavesOutNLBBeingDeleted(t *testing.T) {
 		t.Fatalf("got %d NLBs, want 0 (the NLB being deleted is left out)", len(list))
 	}
 }
+
+// TestListNLBKeepsNLBWithDifferentlyNamedRule checks that ListNLB keeps an NLB whose forwarding
+// rule is not named after its target pool: the forwarding rule lookup by the target pool name
+// returns 404, but the target pool still exists, so the NLB is kept with a LookupError.
+func TestListNLBKeepsNLBWithDifferentlyNamedRule(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	if calllogger == nil {
+		calllogger = logrus.New()
+	}
+	const rule = `{"name":"fr-other","IPAddress":"10.0.0.7","IPProtocol":"TCP","portRange":"80-80",` +
+		`"loadBalancingScheme":"EXTERNAL","target":"https://x/projects/p/regions/r/targetPools/nlb-2"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		p := r.URL.Path
+		switch {
+		case strings.HasSuffix(p, "/regions/r/forwardingRules"):
+			_, _ = w.Write([]byte(`{"items":[` + rule + `]}`))
+		case strings.HasSuffix(p, "/regions/r/targetPools/nlb-2"):
+			_, _ = w.Write([]byte(`{"name":"nlb-2"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":404,"message":"not found"}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	svc, err := compute.NewService(context.Background(), option.WithEndpoint(srv.URL+"/"), option.WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := &GCPNLBHandler{
+		Region:     idrv.RegionInfo{Region: "r", Zone: "r-a"},
+		Ctx:        context.Background(),
+		Client:     svc,
+		Credential: idrv.CredentialInfo{ProjectID: "p"},
+	}
+
+	list, err := handler.ListNLB()
+	if err != nil {
+		t.Fatalf("ListNLB failed: %v", err)
+	}
+	if len(list) != 1 || list[0].IId.SystemId != "nlb-2" {
+		t.Fatalf("got %d NLBs, want nlb-2 kept", len(list))
+	}
+	hasLookupErr := false
+	for _, kv := range list[0].KeyValueList {
+		if kv.Key == nlbLookupErrorKey {
+			hasLookupErr = true
+		}
+	}
+	if !hasLookupErr {
+		t.Errorf("want a %s on nlb-2", nlbLookupErrorKey)
+	}
+}
