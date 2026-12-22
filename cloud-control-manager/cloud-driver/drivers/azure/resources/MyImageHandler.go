@@ -266,21 +266,23 @@ func (myImageHandler *AzureMyImageHandler) DeleteMyImage(myImageIID irs.IID) (bo
 }
 
 func setterMyImageInfo(myImage *armcompute.Image, credentialInfo idrv.CredentialInfo, regionInfo idrv.RegionInfo) (irs.MyImageInfo, error) {
-	vmIID := irs.IID{
-		SystemId: *myImage.Properties.SourceVirtualMachine.ID,
-	}
-	convertedVmIID, err := ConvertVMIID(vmIID, credentialInfo, regionInfo)
-	if err != nil {
-		return irs.MyImageInfo{}, err
+	// An image made from a disk or snapshot, not from a VM, has no source VM: leave SourceVM empty.
+	var convertedVmIID irs.IID
+	if myImage.Properties != nil && myImage.Properties.SourceVirtualMachine != nil && myImage.Properties.SourceVirtualMachine.ID != nil {
+		var err error
+		convertedVmIID, err = ConvertVMIID(irs.IID{SystemId: *myImage.Properties.SourceVirtualMachine.ID}, credentialInfo, regionInfo)
+		if err != nil {
+			return irs.MyImageInfo{}, err
+		}
 	}
 	status := irs.MyImageUnavailable
-	if *myImage.Properties.ProvisioningState == "Succeeded" {
+	if myImage.Properties != nil && toStrValue(myImage.Properties.ProvisioningState) == "Succeeded" {
 		status = irs.MyImageAvailable
 	}
 	myImageInfo := irs.MyImageInfo{
 		IId: irs.IID{
-			NameId:   *myImage.Name,
-			SystemId: *myImage.ID,
+			NameId:   toStrValue(myImage.Name),
+			SystemId: toStrValue(myImage.ID),
 		},
 		SourceVM: convertedVmIID,
 		Status:   status,

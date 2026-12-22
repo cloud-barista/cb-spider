@@ -844,7 +844,9 @@ func (vmHandler *NcpVpcVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Find VM Instance List from NCP VPC!! : [%v]", err)
 		cblogger.Error(newErr.Error())
-		cblogger.Error(*result.ReturnMessage)
+		if result != nil && result.ReturnMessage != nil {
+			cblogger.Error(*result.ReturnMessage)
+		}
 		LoggingError(callLogInfo, newErr)
 		return nil, newErr
 	}
@@ -880,7 +882,9 @@ func (vmHandler *NcpVpcVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get VM Instance List from NCP VPC!! : [%v]", err)
 		cblogger.Error(newErr.Error())
-		cblogger.Error(*result.ReturnMessage)
+		if result != nil && result.ReturnMessage != nil {
+			cblogger.Error(*result.ReturnMessage)
+		}
 		LoggingError(callLogInfo, newErr)
 		return nil, newErr
 	}
@@ -1543,7 +1547,9 @@ func (vmHandler *NcpVpcVMHandler) DeletePublicIP(vmInfo irs.VMInfo) (irs.VMStatu
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Delete the Public IP of the VM instance. : [%v]", err)
 		cblogger.Error(newErr.Error())
-		cblogger.Error(*result.ReturnMessage)
+		if result != nil && result.ReturnMessage != nil {
+			cblogger.Error(*result.ReturnMessage)
+		}
 		return irs.VMStatus("Failed. "), newErr
 	} else {
 		cblogger.Infof("Succeeded in Deleting the PublicIP of the instance. : [%s]", vmInfo.PublicIP)

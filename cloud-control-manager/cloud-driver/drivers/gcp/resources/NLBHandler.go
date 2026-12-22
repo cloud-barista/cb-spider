@@ -2182,6 +2182,9 @@ func (nlbHandler *GCPNLBHandler) getVPCInfoFromVM(zoneID string, vmID irs.IID) (
 		return irs.IID{}, err
 	}
 
+	if len(vm.NetworkInterfaces) < 1 || vm.NetworkInterfaces[0] == nil {
+		return irs.IID{}, fmt.Errorf("the VM %s has no network interface", vmID.SystemId)
+	}
 	vpcUrl := vm.NetworkInterfaces[0].Network
 	vpcArr := strings.Split(vpcUrl, StringSeperator_Slash)
 	vpcName := vpcArr[len(vpcArr)-1]

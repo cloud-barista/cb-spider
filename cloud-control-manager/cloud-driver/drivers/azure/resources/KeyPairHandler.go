@@ -25,7 +25,7 @@ type AzureKeyPairHandler struct {
 }
 
 func (keyPairHandler *AzureKeyPairHandler) setterKey(key *armcompute.SSHPublicKeyResource, privateKey string) (*irs.KeyPairInfo, error) {
-	if key.Name == nil || key.ID == nil || key.Properties.PublicKey == nil {
+	if key == nil || key.Name == nil || key.ID == nil {
 		return nil, errors.New(fmt.Sprintf("Invalid Key Resource"))
 	}
 	keypairInfo := irs.KeyPairInfo{
@@ -33,8 +33,12 @@ func (keyPairHandler *AzureKeyPairHandler) setterKey(key *armcompute.SSHPublicKe
 			NameId:   *key.Name,
 			SystemId: *key.ID,
 		},
-		PublicKey:  *key.Properties.PublicKey,
 		PrivateKey: privateKey,
+	}
+	// An SSH public key resource can exist before its key is generated or uploaded:
+	// list it with an empty public key instead of failing the whole list.
+	if key.Properties != nil {
+		keypairInfo.PublicKey = toStrValue(key.Properties.PublicKey)
 	}
 
 	if key.Tags != nil {

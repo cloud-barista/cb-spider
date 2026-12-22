@@ -95,7 +95,9 @@ func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs
 	callLogStart := call.Start()
 	ncpVpcSG, err := securityHandler.VMClient.V2Api.CreateAccessControlGroup(&sgReq)
 	if err != nil {
-		cblogger.Error(*ncpVpcSG.ReturnMessage)
+		if ncpVpcSG != nil && ncpVpcSG.ReturnMessage != nil {
+			cblogger.Error(*ncpVpcSG.ReturnMessage)
+		}
 		newErr := fmt.Errorf("Failed to Create New S/G : [%v]", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
@@ -177,7 +179,9 @@ func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs
 						})
 						if err != nil {
 							cblogger.Error(err)
-							cblogger.Error(*sgInboundRule.ReturnMessage)
+							if sgInboundRule != nil && sgInboundRule.ReturnMessage != nil {
+								cblogger.Error(*sgInboundRule.ReturnMessage)
+							}
 							LoggingError(callLogInfo, err)
 							return irs.SecurityInfo{}, err
 						}
@@ -236,7 +240,9 @@ func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs
 				})
 				if err != nil {
 					cblogger.Error(err)
-					cblogger.Error(*sgInboundRule.ReturnMessage)
+					if sgInboundRule != nil && sgInboundRule.ReturnMessage != nil {
+						cblogger.Error(*sgInboundRule.ReturnMessage)
+					}
 					LoggingError(callLogInfo, err)
 					return irs.SecurityInfo{}, err
 				}
@@ -288,7 +294,9 @@ func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs
 						})
 						if err != nil {
 							cblogger.Error(err)
-							cblogger.Error(*sgOutboundRule.ReturnMessage)
+							if sgOutboundRule != nil && sgOutboundRule.ReturnMessage != nil {
+								cblogger.Error(*sgOutboundRule.ReturnMessage)
+							}
 							LoggingError(callLogInfo, err)
 							return irs.SecurityInfo{}, err
 						}
@@ -346,7 +354,9 @@ func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs
 				})
 				if err != nil {
 					cblogger.Error(err)
-					cblogger.Error(*sgOutboundRule.ReturnMessage)
+					if sgOutboundRule != nil && sgOutboundRule.ReturnMessage != nil {
+						cblogger.Error(*sgOutboundRule.ReturnMessage)
+					}
 					LoggingError(callLogInfo, err)
 					return irs.SecurityInfo{}, err
 				}
@@ -398,7 +408,9 @@ func (securityHandler *NcpVpcSecurityHandler) GetSecurity(securityIID irs.IID) (
 	ncpVpcSG, err := securityHandler.VMClient.V2Api.GetAccessControlGroupList(&sgReq)
 	if err != nil {
 		cblogger.Error(err)
-		cblogger.Error(*ncpVpcSG.ReturnMessage)
+		if ncpVpcSG != nil && ncpVpcSG.ReturnMessage != nil {
+			cblogger.Error(*ncpVpcSG.ReturnMessage)
+		}
 		LoggingError(callLogInfo, err)
 		return irs.SecurityInfo{}, err
 	}
@@ -440,14 +452,18 @@ func (securityHandler *NcpVpcSecurityHandler) ListSecurity() ([]*irs.SecurityInf
 	sgList, err := securityHandler.VMClient.V2Api.GetAccessControlGroupList(&sgReq)
 	if err != nil {
 		cblogger.Error(err)
-		cblogger.Error(*sgList.ReturnMessage)
+		if sgList != nil && sgList.ReturnMessage != nil {
+			cblogger.Error(*sgList.ReturnMessage)
+		}
 		LoggingError(callLogInfo, err)
 		return nil, err
 	}
 	LoggingInfo(callLogInfo, callLogStart)
 
-	if *sgList.TotalRows < 1 {
-		return nil, errors.New("Failed to Find any S/G list!!")
+	if len(sgList.AccessControlGroupList) < 1 {
+		// No S/G is an empty list, not an error.
+		cblogger.Debug("### S/G does Not Exist!!")
+		return []*irs.SecurityInfo{}, nil
 	}
 
 	cblogger.Info("Succeeded in Getting S/G List.")
@@ -603,7 +619,9 @@ func (securityHandler *NcpVpcSecurityHandler) AddRules(sgIID irs.IID, securityRu
 						})
 						if err != nil {
 							cblogger.Error(err)
-							cblogger.Error(*sgInboundRule.ReturnMessage)
+							if sgInboundRule != nil && sgInboundRule.ReturnMessage != nil {
+								cblogger.Error(*sgInboundRule.ReturnMessage)
+							}
 							LoggingError(callLogInfo, err)
 							return irs.SecurityInfo{}, err
 						}
@@ -661,7 +679,9 @@ func (securityHandler *NcpVpcSecurityHandler) AddRules(sgIID irs.IID, securityRu
 				})
 				if err != nil {
 					cblogger.Error(err)
-					cblogger.Error(*sgInboundRule.ReturnMessage)
+					if sgInboundRule != nil && sgInboundRule.ReturnMessage != nil {
+						cblogger.Error(*sgInboundRule.ReturnMessage)
+					}
 					LoggingError(callLogInfo, err)
 					return irs.SecurityInfo{}, err
 				}
@@ -715,7 +735,9 @@ func (securityHandler *NcpVpcSecurityHandler) AddRules(sgIID irs.IID, securityRu
 						})
 						if err != nil {
 							cblogger.Error(err)
-							cblogger.Error(*sgOutboundRule.ReturnMessage)
+							if sgOutboundRule != nil && sgOutboundRule.ReturnMessage != nil {
+								cblogger.Error(*sgOutboundRule.ReturnMessage)
+							}
 							LoggingError(callLogInfo, err)
 							return irs.SecurityInfo{}, err
 						}
@@ -773,7 +795,9 @@ func (securityHandler *NcpVpcSecurityHandler) AddRules(sgIID irs.IID, securityRu
 				})
 				if err != nil {
 					cblogger.Error(err)
-					cblogger.Error(*sgOutboundRule.ReturnMessage)
+					if sgOutboundRule != nil && sgOutboundRule.ReturnMessage != nil {
+						cblogger.Error(*sgOutboundRule.ReturnMessage)
+					}
 					LoggingError(callLogInfo, err)
 					return irs.SecurityInfo{}, err
 				}
@@ -887,7 +911,9 @@ func (securityHandler *NcpVpcSecurityHandler) RemoveRules(sgIID irs.IID, securit
 						})
 						if err != nil {
 							cblogger.Error(err)
-							cblogger.Error(*sgInboundRule.ReturnMessage)
+							if sgInboundRule != nil && sgInboundRule.ReturnMessage != nil {
+								cblogger.Error(*sgInboundRule.ReturnMessage)
+							}
 							LoggingError(callLogInfo, err)
 							return false, err
 						}
@@ -941,7 +967,9 @@ func (securityHandler *NcpVpcSecurityHandler) RemoveRules(sgIID irs.IID, securit
 				})
 				if err != nil {
 					cblogger.Error(err)
-					cblogger.Error(*sgInboundRule.ReturnMessage)
+					if sgInboundRule != nil && sgInboundRule.ReturnMessage != nil {
+						cblogger.Error(*sgInboundRule.ReturnMessage)
+					}
 					LoggingError(callLogInfo, err)
 					return false, err
 				}
@@ -989,7 +1017,9 @@ func (securityHandler *NcpVpcSecurityHandler) RemoveRules(sgIID irs.IID, securit
 						})
 						if err != nil {
 							cblogger.Error(err)
-							cblogger.Error(*sgOutboundRule.ReturnMessage)
+							if sgOutboundRule != nil && sgOutboundRule.ReturnMessage != nil {
+								cblogger.Error(*sgOutboundRule.ReturnMessage)
+							}
 							LoggingError(callLogInfo, err)
 							return false, err
 						}
@@ -1043,7 +1073,9 @@ func (securityHandler *NcpVpcSecurityHandler) RemoveRules(sgIID irs.IID, securit
 				})
 				if err != nil {
 					cblogger.Error(err)
-					cblogger.Error(*sgOutboundRule.ReturnMessage)
+					if sgOutboundRule != nil && sgOutboundRule.ReturnMessage != nil {
+						cblogger.Error(*sgOutboundRule.ReturnMessage)
+					}
 					LoggingError(callLogInfo, err)
 					return false, err
 				}
@@ -1159,7 +1191,9 @@ func (securityHandler *NcpVpcSecurityHandler) ListIID() ([]*irs.IID, error) {
 	sgList, err := securityHandler.VMClient.V2Api.GetAccessControlGroupList(&sgReq)
 	if err != nil {
 		cblogger.Error(err)
-		cblogger.Error(*sgList.ReturnMessage)
+		if sgList != nil && sgList.ReturnMessage != nil {
+			cblogger.Error(*sgList.ReturnMessage)
+		}
 		LoggingError(callLogInfo, err)
 		return nil, err
 	}

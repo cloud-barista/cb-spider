@@ -1681,7 +1681,9 @@ func (nlbHandler *NcpVpcNLBHandler) mappingNlbInfo(nlb vlb.LoadBalancerInstance)
 				cblogger.Error(newErr.Error())
 				return irs.NLBInfo{}, newErr
 			}
-			listenerInfo.IP = *nlb.LoadBalancerIpList[0] // Note : LoadBalancer IP is created already during LB creation.
+			if len(nlb.LoadBalancerIpList) > 0 { // the IP is created with the LB, but may be absent while the LB is created or deleted
+				listenerInfo.IP = ncloud.StringValue(nlb.LoadBalancerIpList[0])
+			}
 			nlbInfo.Listener = *listenerInfo
 
 			listenerKeyValue := irs.KeyValue{Key: "ListenerId", Value: *nlb.LoadBalancerListenerNoList[0]}
