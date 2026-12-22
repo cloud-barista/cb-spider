@@ -1424,14 +1424,18 @@ func (ClusterHandler *AwsClusterHandler) ListNodeGroup(clusterIID irs.IID) ([]*i
 	}
 	cblogger.Debug(input)
 
-	result, err := ClusterHandler.Client.ListNodegroups(input)
+	// ListNodegroups returns at most 100 node groups per page: read every page.
+	var nodeGroupNames []*string
+	err := ClusterHandler.Client.ListNodegroupsPages(input, func(page *eks.ListNodegroupsOutput, lastPage bool) bool {
+		nodeGroupNames = append(nodeGroupNames, page.Nodegroups...)
+		return true
+	})
 	if err != nil {
 		cblogger.Error(err)
 		return nil, err
 	}
-	cblogger.Debug(result)
 	nodeGroupInfoList := []*irs.NodeGroupInfo{}
-	for _, nodeGroupName := range result.Nodegroups {
+	for _, nodeGroupName := range nodeGroupNames {
 		nodeGroupInfo, err := ClusterHandler.GetNodeGroup(clusterIID, irs.IID{SystemId: *nodeGroupName})
 		if err != nil {
 			cblogger.Error(err)
@@ -2195,8 +2199,9 @@ func (NodeGroupHandler *AwsClusterHandler) convertNodeGroup(nodeGroupOutput *eks
 	//"Resources":{"AutoScalingGroups":[{"Name":"eks-cb-eks-nodegroup-test-fec135d9-c812-8862-e3b0-7b773ce70d2e"}],
 
 	if !reflect.ValueOf(nodeGroup.Resources).IsNil() {
-		if !reflect.ValueOf(nodeGroup.Resources.AutoScalingGroups).IsNil() {
-			autoscalingGroupName := *nodeGroup.Resources.AutoScalingGroups[0].Name //"eks-cb-eks-node-test02a-aws-9cc2876a-d3cb-2c25-55a8-9a19c431e716"
+		// The Auto Scaling group list can be empty (e.g. while the node group is created).
+		if len(nodeGroup.Resources.AutoScalingGroups) > 0 && nodeGroup.Resources.AutoScalingGroups[0] != nil {
+			autoscalingGroupName := aws.StringValue(nodeGroup.Resources.AutoScalingGroups[0].Name) //"eks-cb-eks-node-test02a-aws-9cc2876a-d3cb-2c25-55a8-9a19c431e716"
 			cblogger.Debugf("autoscalingGroupName : [%s]", autoscalingGroupName)
 
 			if autoscalingGroupName != "" {
@@ -2210,9 +2215,11 @@ func (NodeGroupHandler *AwsClusterHandler) convertNodeGroup(nodeGroupOutput *eks
 		}
 	}
 
-	nodeGroupInfo.DesiredNodeSize = int(*scalingConfig.DesiredSize)
-	nodeGroupInfo.MinNodeSize = int(*scalingConfig.MinSize)
-	nodeGroupInfo.MaxNodeSize = int(*scalingConfig.MaxSize)
+	if scalingConfig != nil {
+		nodeGroupInfo.DesiredNodeSize = int(aws.Int64Value(scalingConfig.DesiredSize))
+		nodeGroupInfo.MinNodeSize = int(aws.Int64Value(scalingConfig.MinSize))
+		nodeGroupInfo.MaxNodeSize = int(aws.Int64Value(scalingConfig.MaxSize))
+	}
 
 	// AWS EKS: a managed node group is always backed by an Auto Scaling group.
 	// EKS exposes no API to toggle autoscaling on/off -- NodegroupScalingConfig
@@ -2238,13 +2245,16 @@ func (NodeGroupHandler *AwsClusterHandler) convertNodeGroup(nodeGroupOutput *eks
 		}
 		cblogger.Debug(key, *val)
 	}
-	cblogger.Debug("nodeGroupName=", *nodeGroupName)
+	cblogger.Debug("nodeGroupName=", aws.StringValue(nodeGroupName))
 	cblogger.Debug("tag=", nodeGroupTagList[NODEGROUP_TAG])
 	nodeGroupInfo.IId = irs.IID{
 		NameId:   nodeGroupTag, // name from TAG
-		SystemId: *nodeGroupName,
+		SystemId: aws.StringValue(nodeGroupName),
 	}
-	nodeGroupInfo.VMSpecName = *instanceTypeList[0]
+	// instanceTypes is empty when the node group's launch template sets the instance type.
+	if len(instanceTypeList) > 0 {
+		nodeGroupInfo.VMSpecName = aws.StringValue(instanceTypeList[0])
+	}
 
 	if !reflect.ValueOf(nodeGroup.RemoteAccess).IsNil() {
 		if !reflect.ValueOf(nodeGroup.RemoteAccess.Ec2SshKey).IsNil() {
@@ -2310,7 +2320,14 @@ func (ClusterHandler *AwsClusterHandler) ListIID() ([]*irs.IID, error) {
 	callLogInfo := GetCallLogScheme(ClusterHandler.Region, call.CLUSTER, "ListIID", "ListClusters()")
 	start := call.Start()
 
-	result, err := ClusterHandler.Client.ListClusters(input)
+	// ListClusters returns at most 100 clusters per page: read every page.
+	err := ClusterHandler.Client.ListClustersPages(input, func(page *eks.ListClustersOutput, lastPage bool) bool {
+		for _, clusterName := range page.Clusters {
+			iid := irs.IID{SystemId: aws.StringValue(clusterName)}
+			iidList = append(iidList, &iid)
+		}
+		return true
+	})
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
 		callLogInfo.ErrorMSG = err.Error()
@@ -2319,11 +2336,6 @@ func (ClusterHandler *AwsClusterHandler) ListIID() ([]*irs.IID, error) {
 		return nil, err
 	}
 	calllogger.Info(call.String(callLogInfo))
-
-	for _, clusterName := range result.Clusters {
-		iid := irs.IID{SystemId: *clusterName}
-		iidList = append(iidList, &iid)
-	}
 
 	return iidList, nil
 }

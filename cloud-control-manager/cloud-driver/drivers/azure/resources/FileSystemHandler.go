@@ -231,9 +231,12 @@ func (af *AzureFileSystemHandler) RemoveAccessSubnet(iid irs.IID, subnetIID irs.
 func (af *AzureFileSystemHandler) ListAccessSubnet(iid irs.IID) ([]irs.IID, error) {
 	rg := af.Region.Region
 
-	saName, err := af.getOrCreateStorageAccount()
+	saName, found, err := af.getStorageAccount()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get storage account name: %v", err)
+	}
+	if !found {
+		return []irs.IID{}, nil
 	}
 
 	acctProps, err := af.AccountsClient.GetProperties(af.Ctx, rg, saName, nil)
@@ -302,9 +305,12 @@ func (af *AzureFileSystemHandler) ListIID() ([]*irs.IID, error) {
 	var iidList []*irs.IID
 
 	resourceGroup := af.Region.Region
-	saName, err := af.getOrCreateStorageAccount()
+	saName, found, err := af.getStorageAccount()
 	if err != nil {
 		return make([]*irs.IID, 0), fmt.Errorf("failed to get storage account name: %v", err)
+	}
+	if !found {
+		return make([]*irs.IID, 0), nil
 	}
 
 	sharePager := af.FileShareClient.NewListPager(resourceGroup, saName, nil)
@@ -312,8 +318,8 @@ func (af *AzureFileSystemHandler) ListIID() ([]*irs.IID, error) {
 	for sharePager.More() {
 		sharePage, err := sharePager.NextPage(af.Ctx)
 		if err != nil {
-			cblogger.Warnf("Failed to list shares for %s: %v", saName, err)
-			continue
+			// A failed page is not retried: the pager would ask for the same page forever.
+			return make([]*irs.IID, 0), fmt.Errorf("failed to list the file shares of %s: %w", saName, err)
 		}
 
 		for _, fs := range sharePage.Value {
@@ -345,7 +351,7 @@ func (af *AzureFileSystemHandler) getRawFileSystem(saName string, iid irs.IID) (
 	for sharePager.More() {
 		sp, err := sharePager.NextPage(af.Ctx)
 		if err != nil {
-			continue
+			return armstorage.FileShare{}, fmt.Errorf("failed to list the file shares of %s: %w", saName, err)
 		}
 		for _, item := range sp.Value {
 			if item.Name != nil && *item.Name == shareName {
@@ -365,9 +371,14 @@ func (af *AzureFileSystemHandler) GetFileSystem(iid irs.IID) (irs.FileSystemInfo
 	hiscallInfo := GetCallLogScheme(af.Region, call.FILESYSTEM, "FILESYSTEM", "GetFileSystem()")
 	start := call.Start()
 
-	saName, err := af.getOrCreateStorageAccount()
+	saName, found, err := af.getStorageAccount()
 	if err != nil {
 		return irs.FileSystemInfo{}, fmt.Errorf("failed to get storage account name: %v", err)
+	}
+	if !found {
+		notFoundErr := fmt.Errorf("file system %s not found: the storage account does not exist", iid.NameId)
+		LoggingError(hiscallInfo, notFoundErr)
+		return irs.FileSystemInfo{}, notFoundErr
 	}
 
 	fs, err := af.getRawFileSystem(saName, iid)
@@ -427,10 +438,10 @@ func (af *AzureFileSystemHandler) setterFileSystemInfo(
 	}
 
 	rg := af.Region.Region
-	saName, err := af.getOrCreateStorageAccount()
-	if err == nil {
+	saName := azureStorageAccountName(af.Region.Region)
+	{
 		acctProps, err := af.AccountsClient.GetProperties(af.Ctx, rg, saName, nil)
-		if err == nil && acctProps.Properties.NetworkRuleSet != nil {
+		if err == nil && acctProps.Properties != nil && acctProps.Properties.NetworkRuleSet != nil {
 			var subnetList []irs.IID
 			for _, rule := range acctProps.Properties.NetworkRuleSet.VirtualNetworkRules {
 				if rule != nil && rule.VirtualNetworkResourceID != nil {
@@ -535,9 +546,28 @@ func (af *AzureFileSystemHandler) createStorageAccount(accountName string) error
 	return nil
 }
 
+// azureStorageAccountName returns the name of the storage account that holds the file shares.
+func azureStorageAccountName(resourceGroup string) string {
+	return AzureStorageAccountPrefix + resourceGroup
+}
+
+// getStorageAccount returns the storage account name and whether it exists, without creating it.
+// Read paths (List, Get) use it: they must not create a storage account.
+func (af *AzureFileSystemHandler) getStorageAccount() (string, bool, error) {
+	accountName := azureStorageAccountName(af.Region.Region)
+	_, err := af.AccountsClient.GetProperties(af.Ctx, af.Region.Region, accountName, nil)
+	if err == nil {
+		return accountName, true, nil
+	}
+	if isAzureNotFound(err) {
+		return accountName, false, nil
+	}
+	return "", false, err
+}
+
 func (af *AzureFileSystemHandler) getOrCreateStorageAccount() (string, error) {
 	rg := af.Region.Region
-	accountName := AzureStorageAccountPrefix + af.Region.Region
+	accountName := azureStorageAccountName(af.Region.Region)
 
 	_, err := af.AccountsClient.GetProperties(af.Ctx, rg, accountName, nil)
 	if err == nil {
@@ -647,16 +677,20 @@ func (af *AzureFileSystemHandler) ListFileSystem() ([]*irs.FileSystemInfo, error
 	var list []*irs.FileSystemInfo
 
 	resourceGroup := af.Region.Region
-	saName, err := af.getOrCreateStorageAccount()
+	saName, found, err := af.getStorageAccount()
 	if err != nil {
 		return make([]*irs.FileSystemInfo, 0), fmt.Errorf("failed to get storage account name: %v", err)
+	}
+	if !found {
+		return make([]*irs.FileSystemInfo, 0), nil
 	}
 
 	sharePager := af.FileShareClient.NewListPager(resourceGroup, saName, nil)
 	for sharePager.More() {
 		sp, err := sharePager.NextPage(af.Ctx)
 		if err != nil {
-			continue
+			// A failed page is not retried: the pager would ask for the same page forever.
+			return make([]*irs.FileSystemInfo, 0), fmt.Errorf("failed to list the file shares of %s: %w", saName, err)
 		}
 		for _, share := range sp.Value {
 			raw := armstorage.FileShare{

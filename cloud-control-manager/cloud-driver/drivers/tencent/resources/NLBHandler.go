@@ -1070,7 +1070,7 @@ func (NLBHandler *TencentNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Li
 	ipRequest.LoadBalancerIds = common.StringPtrs([]string{nlbIID.SystemId})
 	ipResponse, ipErr := NLBHandler.Client.DescribeLoadBalancers(ipRequest)
 	if ipErr != nil {
-		cblogger.Errorf("An API error has returned: %s", err.Error())
+		cblogger.Errorf("An API error has returned: %s", ipErr.Error())
 		return irs.ListenerInfo{}, ipErr
 	}
 

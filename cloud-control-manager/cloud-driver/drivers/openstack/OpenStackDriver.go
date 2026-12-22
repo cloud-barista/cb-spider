@@ -182,6 +182,9 @@ func clientCreator(connInfo idrv.ConnectionInfo) (icon.CloudConnection, error) {
 		Region: connInfo.RegionInfo.Region,
 	})
 	if err != nil {
+		// gophercloud returns a non-nil client without a provider on an error: drop it, so that
+		// code checking Volume3Client for nil falls back to the v2 client instead of a nil dereference.
+		iConn.Volume3Client = nil
 		iConn.Volume2Client, err = openstack.NewBlockStorageV2(provider, gophercloud.EndpointOpts{
 			Region: connInfo.RegionInfo.Region,
 		})
@@ -223,6 +226,7 @@ func clientCreator(connInfo idrv.ConnectionInfo) (icon.CloudConnection, error) {
 	if err != nil {
 		// Trove may not be available in all OpenStack deployments; log and continue
 		cblogger.Debugf("Failed to initialize DB(Trove) client. RDBMS features will be unavailable: %v", err)
+		iConn.DBClient = nil // the returned client has no provider; the RDBMS handler checks for nil
 	}
 
 	// Designate (DNS-as-a-Service) client - optional, some deployments may not have Designate

@@ -145,7 +145,9 @@ func ExtractImageDescribeInfo(image *cvm.Image) irs.ImageInfo {
 	imageInfo.OSArchitecture = osArchitecture
 	imageInfo.OSDistribution = distribution
 	imageInfo.ImageStatus = imageStatus
-	imageInfo.OSDiskSizeGB = strconv.FormatInt(*image.ImageSize, 10)
+	if image.ImageSize != nil {
+		imageInfo.OSDiskSizeGB = strconv.FormatInt(*image.ImageSize, 10)
+	}
 	imageInfo.OSDiskType = "NA"
 	imageInfo.KeyValueList = irs.StructToKeyValueList(image)
 
@@ -263,7 +265,7 @@ func extractOsPlatform(image *cvm.Image) irs.OSPlatform {
 }
 
 func extractOsDistribution(image *cvm.Image) string {
-	return *image.ImageName
+	return derefString(image.ImageName)
 }
 
 func extractImageAvailability(image *cvm.Image) irs.ImageStatus {

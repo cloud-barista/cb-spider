@@ -339,9 +339,8 @@ func (myImageHandler *KtCloudMyImageHandler) listKTImages() (*[]ktsdk.Template, 
 	LoggingInfo(callLogInfo, start)
 
 	if len(imgResp.Listtemplatesresponse.Template) < 1 {
-		newErr := fmt.Errorf("# KT Cloud My Image Template does Not Exist!!")
-		cblogger.Debug(newErr.Error())
-		return nil, newErr
+		cblogger.Debug("# KT Cloud My Image Template does Not Exist!!")
+		return &[]ktsdk.Template{}, nil // no MyImage is an empty list, not an error
 	}
 	return &imgResp.Listtemplatesresponse.Template, nil
 }

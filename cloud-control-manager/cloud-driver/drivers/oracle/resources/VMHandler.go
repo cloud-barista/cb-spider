@@ -296,11 +296,20 @@ func (handler *OracleVMHandler) getInstance(iid irs.IID) (core.Instance, error) 
 }
 
 func (handler *OracleVMHandler) listInstances() ([]core.Instance, error) {
-	resp, err := handler.ComputeClient.ListInstances(handler.Ctx, core.ListInstancesRequest{CompartmentId: common.String(handler.CompartmentID)})
-	if err != nil {
-		return nil, statusErr("failed to list Oracle instances", err)
+	// ListInstances is paginated: read every page.
+	req := core.ListInstancesRequest{CompartmentId: common.String(handler.CompartmentID)}
+	var items []core.Instance
+	for {
+		resp, err := handler.ComputeClient.ListInstances(handler.Ctx, req)
+		if err != nil {
+			return nil, statusErr("failed to list Oracle instances", err)
+		}
+		items = append(items, resp.Items...)
+		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
+			return items, nil
+		}
+		req.Page = resp.OpcNextPage
 	}
-	return resp.Items, nil
 }
 
 // dataDisksForInstance returns IIDs of all data volumes currently attached to an instance.

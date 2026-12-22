@@ -474,7 +474,7 @@ func (nlbHandler *NhnCloudNLBHandler) waitForListenerActive(listenerID string) e
 			return fmt.Errorf("failed to get loadbalancer %s: %w", lbID, err)
 		}
 
-		switch strings.ToUpper(lb["provisioning_status"].(string)) {
+		switch strings.ToUpper(fmt.Sprintf("%v", lb["provisioning_status"])) {
 		case "ACTIVE":
 			return nil
 		case "ERROR":
@@ -931,7 +931,7 @@ func (nlbHandler *NhnCloudNLBHandler) ChangeListener(nlbIID irs.IID, listenerInf
 		return irs.ListenerInfo{}, fmt.Errorf("no listener found for NLB %s", nlbIID.SystemId)
 	}
 
-	listener := listenersArr[0].(map[string]interface{})
+	listener, _ := listenersArr[0].(map[string]interface{}) // a nil map reads as empty
 	listenerID := fmt.Sprintf("%v", listener["id"])
 	listenerProtocol := fmt.Sprintf("%v", listener["protocol"])
 	listenerPort := fmt.Sprintf("%v", listener["protocol_port"])
@@ -1072,7 +1072,7 @@ func (nlbHandler *NhnCloudNLBHandler) getListenerInfo(raw map[string]interface{}
 		return irs.ListenerInfo{}, fmt.Errorf("not Exist Listener")
 	}
 
-	listenerMap := listeners[0].(map[string]interface{})
+	listenerMap, _ := listeners[0].(map[string]interface{}) // a nil map reads as empty
 	listenerID := fmt.Sprintf("%v", listenerMap["id"])
 
 	// Get detailed listener information
@@ -1389,9 +1389,10 @@ func (nlbHandler *NhnCloudNLBHandler) getVMByPrivateIP(privateIP string) (*serve
 
 	for _, server := range serverList {
 		for _, addrSet := range server.Addresses {
-			for _, addr := range addrSet.([]interface{}) {
-				addrMap := addr.(map[string]interface{})
-				if addrMap["OS-EXT-IPS:type"] == "fixed" && addrMap["addr"].(string) == privateIP {
+			addrs, _ := addrSet.([]interface{})
+			for _, addr := range addrs {
+				addrMap, _ := addr.(map[string]interface{})
+				if ip, _ := addrMap["addr"].(string); addrMap["OS-EXT-IPS:type"] == "fixed" && ip == privateIP {
 					return &server, nil
 				}
 			}
@@ -1418,10 +1419,11 @@ func (nlbHandler *NhnCloudNLBHandler) getNetInfoWithVMName(vmName string) (strin
 
 	var privateIP string
 	for _, addrSet := range server.Addresses {
-		for _, addr := range addrSet.([]interface{}) {
-			addrMap := addr.(map[string]interface{})
+		addrs, _ := addrSet.([]interface{})
+		for _, addr := range addrs {
+			addrMap, _ := addr.(map[string]interface{})
 			if addrMap["OS-EXT-IPS:type"] == "fixed" {
-				privateIP = addrMap["addr"].(string)
+				privateIP, _ = addrMap["addr"].(string)
 				break
 			}
 		}
@@ -1667,7 +1669,8 @@ func (nlbHandler *NhnCloudNLBHandler) getVMGroup(nlbIID irs.IID) (irs.VMGroupInf
 		return irs.VMGroupInfo{}, fmt.Errorf("no listener found for NLB %s", nlbIID.SystemId)
 	}
 
-	listenerID := listeners[0].(map[string]interface{})["id"].(string)
+	listenerFirst, _ := listeners[0].(map[string]interface{})
+	listenerID, _ := listenerFirst["id"].(string)
 
 	listener, err := nlbHandler.getRawListenerById(listenerID)
 	if err != nil {
@@ -1718,7 +1721,7 @@ func (nlbHandler *NhnCloudNLBHandler) getDefaultPoolIDFromNLB(raw map[string]int
 		return "", fmt.Errorf("no listener found for NLB %v", raw["id"])
 	}
 
-	listenerMap := listeners[0].(map[string]interface{})
+	listenerMap, _ := listeners[0].(map[string]interface{}) // a nil map reads as empty
 	listenerID := fmt.Sprintf("%v", listenerMap["id"])
 
 	// Get detailed listener information to get default_pool_id
@@ -1755,7 +1758,8 @@ func (nlbHandler *NhnCloudNLBHandler) GetVMGroupHealthInfo(nlbIID irs.IID) (irs.
 		return healthInfo, fmt.Errorf("no listener found for NLB %s", nlbIID.SystemId)
 	}
 
-	listenerID := listeners[0].(map[string]interface{})["id"].(string)
+	listenerFirst, _ := listeners[0].(map[string]interface{})
+	listenerID, _ := listenerFirst["id"].(string)
 
 	listener, err := nlbHandler.getRawListenerById(listenerID)
 	if err != nil {

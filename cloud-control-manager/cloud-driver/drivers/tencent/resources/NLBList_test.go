@@ -175,3 +175,34 @@ func TestConvertImageKeepsImageWithoutTags(t *testing.T) {
 		t.Errorf("TagList = %+v, want only the owner tag", tagged.TagList)
 	}
 }
+
+// TestDescribeImagesReadsEveryPage checks that DescribeImages reads every page instead of
+// returning only the first 20 images.
+func TestDescribeImagesReadsEveryPage(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body, _ := io.ReadAll(r.Body)
+		calls++
+		if strings.Contains(string(body), `"Offset":0`) {
+			_, _ = w.Write([]byte(`{"Response":{"TotalCount":2,"RequestId":"r1","ImageSet":[{"ImageId":"img-1"}]}}`))
+		} else {
+			_, _ = w.Write([]byte(`{"Response":{"TotalCount":2,"RequestId":"r2","ImageSet":[{"ImageId":"img-2"}]}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client, err := cvm.NewClient(common.NewCredential("id", "key"), "ap-test", fakeTencentProfile(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, err := DescribeImages(client, nil, []string{"PUBLIC_IMAGE"})
+	if err != nil {
+		t.Fatalf("DescribeImages failed: %v", err)
+	}
+	if len(images) != 2 || calls != 2 || *images[1].ImageId != "img-2" {
+		t.Fatalf("got %d images in %d calls, want img-1 and img-2 in 2 calls", len(images), calls)
+	}
+}

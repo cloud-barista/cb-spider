@@ -129,6 +129,13 @@ func (imageHandler *GCPImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 			// Call the next page if there is one
 			if nextPageToken != "" {
 				res, err = req.PageToken(nextPageToken).Do()
+				if err != nil {
+					// res is nil on an error: stop instead of dereferencing it.
+					cblogger.Error(err)
+					callLogInfo.ErrorMSG = err.Error()
+					callogger.Info(call.String(callLogInfo))
+					return nil, err
+				}
 				nextPageToken = res.NextPageToken
 				cblogger.Debug("NextPageToken : ", nextPageToken)
 			} else {
@@ -441,6 +448,11 @@ func (imageHandler *GCPImageHandler) FindImageInfo(reqImageName string) (GcpImag
 			// Call the next page if there is one
 			if nextPageToken != "" {
 				res, err = req.PageToken(nextPageToken).Do()
+				if err != nil {
+					// res is nil on an error: stop instead of dereferencing it.
+					cblogger.Error(err)
+					return GcpImageInfo{}, err
+				}
 				nextPageToken = res.NextPageToken
 				cblogger.Info("NestPageToken : ", nextPageToken)
 			} else {
@@ -545,6 +557,11 @@ func (imageHandler *GCPImageHandler) FindImageInfoByName(reqImageName string) (G
 			// Call the next page if there is one
 			if nextPageToken != "" {
 				res, err = req.PageToken(nextPageToken).Do()
+				if err != nil {
+					// res is nil on an error: stop instead of dereferencing it.
+					cblogger.Error(err)
+					return GcpImageInfo{}, err
+				}
 				nextPageToken = res.NextPageToken
 				cblogger.Info("NestPageToken : ", nextPageToken)
 			} else {

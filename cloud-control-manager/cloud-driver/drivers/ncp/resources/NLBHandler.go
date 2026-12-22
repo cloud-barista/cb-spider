@@ -1671,22 +1671,26 @@ func (nlbHandler *NcpVpcNLBHandler) mappingNlbInfo(nlb vlb.LoadBalancerInstance)
 
 	if len(nlb.LoadBalancerListenerNoList) > 0 {
 		// Caution : If Get Listener info during Changing settings of a NLB., makes an Error.
-		if strings.EqualFold(*nlb.LoadBalancerInstanceStatusName, "Changing") {
+		if strings.EqualFold(ncloud.StringValue(nlb.LoadBalancerInstanceStatusName), "Changing") {
 			cblogger.Info("### The NLB is being Changed Settings Now. Try again after finishing the changing processes.")
 		} else {
 			// Note : It is assumed that there is only one listener in the LB.
-			listenerInfo, err := nlbHandler.GetListenerInfo(*nlb.LoadBalancerListenerNoList[0], *nlb.LoadBalancerInstanceNo)
+			listenerInfo, err := nlbHandler.GetListenerInfo(ncloud.StringValue(nlb.LoadBalancerListenerNoList[0]), ncloud.StringValue(nlb.LoadBalancerInstanceNo))
 			if err != nil {
 				newErr := fmt.Errorf("Failed to Get the Listener Info : [%v]", err)
 				cblogger.Error(newErr.Error())
 				return irs.NLBInfo{}, newErr
+			}
+			// GetListenerInfo returns nil when the listener is not listed (e.g. while the NLB is created or deleted).
+			if listenerInfo == nil {
+				listenerInfo = &irs.ListenerInfo{}
 			}
 			if len(nlb.LoadBalancerIpList) > 0 { // the IP is created with the LB, but may be absent while the LB is created or deleted
 				listenerInfo.IP = ncloud.StringValue(nlb.LoadBalancerIpList[0])
 			}
 			nlbInfo.Listener = *listenerInfo
 
-			listenerKeyValue := irs.KeyValue{Key: "ListenerId", Value: *nlb.LoadBalancerListenerNoList[0]}
+			listenerKeyValue := irs.KeyValue{Key: "ListenerId", Value: ncloud.StringValue(nlb.LoadBalancerListenerNoList[0])}
 			nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, listenerKeyValue)
 
 			vmGroupInfo, err := nlbHandler.GetVMGroupInfo(nlb)

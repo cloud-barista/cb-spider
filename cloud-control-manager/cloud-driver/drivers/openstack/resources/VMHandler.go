@@ -685,7 +685,7 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		}
 		securityGroupIdArr := make([]irs.IID, len(server.SecurityGroups))
 		for i, secGroupMap := range server.SecurityGroups {
-			secGroupName := secGroupMap["name"].(string)
+			secGroupName, _ := secGroupMap["name"].(string)
 			securityGroupIdArr[i] = irs.IID{NameId: secGroupName, SystemId: sgIdByName[secGroupName]}
 		}
 		vmInfo.SecurityGroupIIds = securityGroupIdArr
@@ -697,13 +697,15 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		if network != nil {
 			vmInfo.VpcIID.SystemId = network.ID
 		}
-		for _, addr := range subnet.([]interface{}) {
-			addrMap := addr.(map[string]interface{})
+		addrs, _ := subnet.([]interface{})
+		for _, addr := range addrs {
+			addrMap, _ := addr.(map[string]interface{}) // a nil map reads as empty
+			ip, _ := addrMap["addr"].(string)
 			if addrMap["OS-EXT-IPS:type"] == "floating" {
-				vmInfo.PublicIP = addrMap["addr"].(string)
+				vmInfo.PublicIP = ip
 			}
 			if addrMap["OS-EXT-IPS:type"] == "fixed" {
-				vmInfo.PrivateIP = addrMap["addr"].(string)
+				vmInfo.PrivateIP = ip
 			}
 		}
 	}
@@ -926,10 +928,11 @@ func (vmHandler *OpenStackVMHandler) availableFixedIP(subnetIId irs.IID) (string
 	for _, vm := range allVMList {
 		privateIP := ""
 		for _, addrs := range vm.Addresses {
-			for _, addr := range addrs.([]interface{}) {
-				addrMap := addr.(map[string]interface{})
+			addrList, _ := addrs.([]interface{})
+			for _, addr := range addrList {
+				addrMap, _ := addr.(map[string]interface{}) // a nil map reads as empty
 				if addrMap["OS-EXT-IPS:type"] == "fixed" {
-					privateIP = addrMap["addr"].(string)
+					privateIP, _ = addrMap["addr"].(string)
 				}
 			}
 		}

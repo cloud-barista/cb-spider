@@ -929,7 +929,8 @@ func (NLBHandler *AwsNLBHandler) ExtractNLBInfo(nlbResInfo *elbv2.LoadBalancer) 
 	eips := ""
 	for _, curSubnet := range nlbResInfo.AvailabilityZones {
 		cblogger.Debug(curSubnet)
-		if len(curSubnet.LoadBalancerAddresses) > 0 {
+		// IpAddress is set only for an Elastic IP; an internal NLB has only a private address.
+		if len(curSubnet.LoadBalancerAddresses) > 0 && curSubnet.LoadBalancerAddresses[0] != nil && curSubnet.LoadBalancerAddresses[0].IpAddress != nil {
 			if eips == "" {
 				eips = *curSubnet.LoadBalancerAddresses[0].IpAddress
 			} else {

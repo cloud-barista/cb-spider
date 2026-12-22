@@ -1449,9 +1449,16 @@ func (nlbHandler *AzureNLBHandler) getLoadBalancingRuleInfoByNLB(nlb *armnetwork
 	}
 
 	cbOnlyOneLoadBalancingRule := LoadBalancingRules[0]
+	if cbOnlyOneLoadBalancingRule == nil || cbOnlyOneLoadBalancingRule.Properties == nil {
+		return nil, nil, nil, errors.New("invalid LoadBalancer: the load-balancing rule has no properties")
+	}
+	ruleProtocol := ""
+	if cbOnlyOneLoadBalancingRule.Properties.Protocol != nil {
+		ruleProtocol = strings.ToUpper(string(*cbOnlyOneLoadBalancingRule.Properties.Protocol))
+	}
 	VMGroup := &irs.VMGroupInfo{
-		Protocol: strings.ToUpper(string(*cbOnlyOneLoadBalancingRule.Properties.Protocol)),
-		Port:     strconv.Itoa(int(*cbOnlyOneLoadBalancingRule.Properties.BackendPort)),
+		Protocol: ruleProtocol,
+		Port:     azureInt32PtrString(cbOnlyOneLoadBalancingRule.Properties.BackendPort),
 		// TODO: ?
 		CspID: "",
 	}
@@ -1459,8 +1466,8 @@ func (nlbHandler *AzureNLBHandler) getLoadBalancingRuleInfoByNLB(nlb *armnetwork
 	VMGroup.KeyValueList = irs.StructToKeyValueList(cbOnlyOneLoadBalancingRule.Properties)
 
 	listenerInfo := &irs.ListenerInfo{
-		Protocol: strings.ToUpper(string(*cbOnlyOneLoadBalancingRule.Properties.Protocol)),
-		Port:     strconv.Itoa(int(*cbOnlyOneLoadBalancingRule.Properties.FrontendPort)),
+		Protocol: ruleProtocol,
+		Port:     azureInt32PtrString(cbOnlyOneLoadBalancingRule.Properties.FrontendPort),
 		IP:       frontendIP,
 		// TODO: ?
 		CspID: "",
@@ -1497,19 +1504,43 @@ func (nlbHandler *AzureNLBHandler) getLoadBalancingRuleInfoByNLB(nlb *armnetwork
 	VMGroup.VMs = &vmIIds
 	healthCheckerInfo := &irs.HealthCheckerInfo{}
 
-	probeId := *cbOnlyOneLoadBalancingRule.Properties.Probe.ID
+	// A load-balancing rule may have no health probe: leave the health checker empty then.
+	probeId := ""
+	if cbOnlyOneLoadBalancingRule.Properties != nil && cbOnlyOneLoadBalancingRule.Properties.Probe != nil {
+		probeId = toStrValue(cbOnlyOneLoadBalancingRule.Properties.Probe.ID)
+	}
 	for _, probe := range nlb.Properties.Probes {
-		if *probe.ID == probeId {
-			// Azure not support
-			healthCheckerInfo.Timeout = -1
-			healthCheckerInfo.Threshold = int(*probe.Properties.NumberOfProbes)
-			healthCheckerInfo.Interval = int(*probe.Properties.IntervalInSeconds)
-			healthCheckerInfo.Port = strconv.Itoa(int(*probe.Properties.Port))
-			healthCheckerInfo.Protocol = strings.ToUpper(string(*probe.Properties.Protocol))
+		if probeId == "" {
 			break
 		}
+		if probe == nil || toStrValue(probe.ID) != probeId || probe.Properties == nil {
+			continue
+		}
+		// Azure not support
+		healthCheckerInfo.Timeout = -1
+		if probe.Properties.NumberOfProbes != nil {
+			healthCheckerInfo.Threshold = int(*probe.Properties.NumberOfProbes)
+		}
+		if probe.Properties.IntervalInSeconds != nil {
+			healthCheckerInfo.Interval = int(*probe.Properties.IntervalInSeconds)
+		}
+		if probe.Properties.Port != nil {
+			healthCheckerInfo.Port = strconv.Itoa(int(*probe.Properties.Port))
+		}
+		if probe.Properties.Protocol != nil {
+			healthCheckerInfo.Protocol = strings.ToUpper(string(*probe.Properties.Protocol))
+		}
+		break
 	}
 	return VMGroup, listenerInfo, healthCheckerInfo, nil
+}
+
+// azureInt32PtrString formats an optional int32, or returns "" when it is nil.
+func azureInt32PtrString(v *int32) string {
+	if v == nil {
+		return ""
+	}
+	return strconv.Itoa(int(*v))
 }
 
 func (nlbHandler *AzureNLBHandler) getFrontendIPByNLB(nlb *armnetwork.LoadBalancer) (string, error) {
@@ -1522,6 +1553,10 @@ func (nlbHandler *AzureNLBHandler) getFrontendIPByNLB(nlb *armnetwork.LoadBalanc
 		publicName := GetResourceNameById(*cbOnlyOneFrontendIPConfigurations.Properties.PublicIPAddress.ID)
 		rawPublicIP, err := nlbHandler.getRawPublicIP(irs.IID{NameId: publicName})
 		if err == nil {
+			// A dynamic public IP has no address until it is assigned.
+			if rawPublicIP.Properties == nil || rawPublicIP.Properties.IPAddress == nil {
+				return "", nil
+			}
 			return *rawPublicIP.Properties.IPAddress, nil
 		}
 	} else if cbOnlyOneFrontendIPConfigurations.Properties.PrivateIPAddress != nil {

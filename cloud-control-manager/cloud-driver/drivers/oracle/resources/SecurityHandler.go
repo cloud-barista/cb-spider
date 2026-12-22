@@ -39,12 +39,22 @@ func (handler *OracleSecurityHandler) CreateSecurity(req irs.SecurityReqInfo) (i
 }
 
 func (handler *OracleSecurityHandler) ListSecurity() ([]*irs.SecurityInfo, error) {
-	resp, err := handler.Client.ListNetworkSecurityGroups(handler.Ctx, core.ListNetworkSecurityGroupsRequest{CompartmentId: common.String(handler.CompartmentID), LifecycleState: core.NetworkSecurityGroupLifecycleStateAvailable})
-	if err != nil {
-		return nil, statusErr("failed to list Oracle NSGs", err)
+	// ListNetworkSecurityGroups is paginated: read every page.
+	req := core.ListNetworkSecurityGroupsRequest{CompartmentId: common.String(handler.CompartmentID), LifecycleState: core.NetworkSecurityGroupLifecycleStateAvailable}
+	var nsgs []core.NetworkSecurityGroup
+	for {
+		resp, err := handler.Client.ListNetworkSecurityGroups(handler.Ctx, req)
+		if err != nil {
+			return nil, statusErr("failed to list Oracle NSGs", err)
+		}
+		nsgs = append(nsgs, resp.Items...)
+		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
+			break
+		}
+		req.Page = resp.OpcNextPage
 	}
-	infos := make([]*irs.SecurityInfo, 0, len(resp.Items))
-	for _, nsg := range resp.Items {
+	infos := make([]*irs.SecurityInfo, 0, len(nsgs))
+	for _, nsg := range nsgs {
 		info, err := handler.securityInfo(nsg)
 		if err == nil {
 			infos = append(infos, &info)

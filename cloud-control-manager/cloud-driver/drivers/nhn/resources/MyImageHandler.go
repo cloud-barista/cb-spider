@@ -229,11 +229,9 @@ func (myImageHandler *NhnCloudMyImageHandler) CheckWindowsImage(myImageIID irs.I
 	}
 	LoggingInfo(callLogInfo, start)
 
-	var osDistro string
-	if !strings.EqualFold(nhnImage.Properties["os_distro"].(string), "") {
-		osDistro = nhnImage.Properties["os_distro"].(string)
-	} else {
-		newErr := fmt.Errorf("Failed to Find OS Distro Info from MyImage. [%v]", err.Error())
+	osDistro := nhnImageProperty(nhnImage, "os_distro")
+	if osDistro == "" {
+		newErr := fmt.Errorf("failed to find the OS distro of MyImage %s", myImageIID.SystemId)
 		cblogger.Error(newErr.Error())
 		return false, newErr
 	}

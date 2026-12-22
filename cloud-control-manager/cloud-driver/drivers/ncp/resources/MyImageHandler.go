@@ -562,7 +562,8 @@ func (myImageHandler *NcpVpcMyImageHandler) ListIID() ([]*irs.IID, error) {
 	callLogInfo := GetCallLogScheme(myImageHandler.RegionInfo.Region, call.MYIMAGE, "ListIID()", "ListIID()")
 
 	imageListReq := vserver.GetServerImageListRequest{ // Not GetBlockStorageSnapshotInstanceListRequest
-		RegionCode: &myImageHandler.RegionInfo.Region,
+		RegionCode:              &myImageHandler.RegionInfo.Region,
+		ServerImageTypeCodeList: []*string{ncloud.String("SELF")}, // the same filter as ListMyImage: only my images
 	}
 
 	callLogStart := call.Start()

@@ -978,12 +978,17 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 			vmInfo.VpcIID.SystemId = nhnVPC.ID
 		}
 		// PrivateIP, PublicIp Info
-		for _, addr := range subnet.([]interface{}) {
-			addrMap := addr.(map[string]interface{})
+		addrs, _ := subnet.([]interface{})
+		for _, addr := range addrs {
+			addrMap, ok := addr.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			ip, _ := addrMap["addr"].(string)
 			if addrMap["OS-EXT-IPS:type"] == "floating" {
-				vmInfo.PublicIP = addrMap["addr"].(string)
+				vmInfo.PublicIP = ip
 			} else if addrMap["OS-EXT-IPS:type"] == "fixed" {
-				vmInfo.PrivateIP = addrMap["addr"].(string)
+				vmInfo.PrivateIP = ip
 			}
 		}
 	}
@@ -1144,7 +1149,7 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 		}
 		sgIIds := make([]irs.IID, len(server.SecurityGroups))
 		for i, secGroupMap := range server.SecurityGroups {
-			secGroupName := secGroupMap["name"].(string)
+			secGroupName, _ := secGroupMap["name"].(string)
 			sgId, ok := sgIdByName[secGroupName]
 			if !ok {
 				return irs.VMInfo{}, fmt.Errorf("security group [%s] of VM [%s] was not found", secGroupName, server.ID)

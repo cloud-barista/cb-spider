@@ -165,7 +165,7 @@ func (imageHandler *NhnCloudImageHandler) mappingImageInfo(image images.Image) *
 	}
 
 	arch := irs.ArchitectureNA
-	osArch := strings.ToLower(image.Properties["os_architecture"].(string))
+	osArch := strings.ToLower(nhnImageProperty(image, "os_architecture"))
 	if osArch == "amd64" {
 		arch = irs.X86_64
 	} else if osArch == "arm64" {
@@ -173,7 +173,7 @@ func (imageHandler *NhnCloudImageHandler) mappingImageInfo(image images.Image) *
 	}
 
 	platform := irs.PlatformNA
-	osPlatform := strings.ToLower(image.Properties["os_type"].(string))
+	osPlatform := strings.ToLower(nhnImageProperty(image, "os_type"))
 
 	if osPlatform == "linux" {
 		platform = irs.Linux_UNIX
@@ -191,7 +191,7 @@ func (imageHandler *NhnCloudImageHandler) mappingImageInfo(image images.Image) *
 		Name:           image.ID,
 		OSArchitecture: arch,
 		OSPlatform:     platform,
-		OSDistribution: image.Properties["os_distro"].(string) + " " + image.Properties["os_version"].(string),
+		OSDistribution: strings.TrimSpace(nhnImageProperty(image, "os_distro") + " " + nhnImageProperty(image, "os_version")),
 		OSDiskType:     "NA",
 		OSDiskSizeGB:   strconv.Itoa(image.MinDiskGigabytes),
 		ImageStatus:    imgAvailability,
@@ -199,6 +199,15 @@ func (imageHandler *NhnCloudImageHandler) mappingImageInfo(image images.Image) *
 	}
 
 	return imageInfo
+}
+
+// nhnImageProperty returns an image property as a string, or "" when it is missing or not a string.
+// A public image without one of these properties must not panic the whole image list.
+func nhnImageProperty(image images.Image, key string) string {
+	if v, ok := image.Properties[key].(string); ok {
+		return v
+	}
+	return ""
 }
 
 func (imageHandler *NhnCloudImageHandler) isPublicImage(imageIID irs.IID) (bool, error) {

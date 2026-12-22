@@ -472,6 +472,22 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	}
 }
 
+// ktFirstNicIP returns the IP of the VM's first NIC, or "" for a VM without a NIC (e.g. while it is created).
+func ktFirstNicIP(nics []ktsdk.Nic) string {
+	if len(nics) == 0 {
+		return ""
+	}
+	return nics[0].IpAddress
+}
+
+// ktFirstNicNetworkID returns the network ID of the VM's first NIC, or "" for a VM without a NIC.
+func ktFirstNicNetworkID(nics []ktsdk.Nic) string {
+	if len(nics) == 0 {
+		return ""
+	}
+	return nics[0].NetworkId
+}
+
 func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualmachine) (irs.VMInfo, error) {
 	cblogger.Info("KT Classic driver: called mappingVMInfo()!!")
 	InitLog()
@@ -605,7 +621,7 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 		RootDiskType: rootDiskType,
 
 		PublicIP:  publicIp,
-		PrivateIP: KtCloudInstance.Nic[0].IpAddress,
+		PrivateIP: ktFirstNicIP(KtCloudInstance.Nic),
 
 		KeyValueList: []irs.KeyValue{
 			{Key: "CpuCount", Value: strconv.FormatFloat(float64(KtCloudInstance.CpuNumber), 'f', 0, 64)},
@@ -613,7 +629,7 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 			{Key: "MemorySize(GB)", Value: strconv.FormatFloat(float64(KtCloudInstance.Memory)/(1024), 'f', 0, 64)},
 			{Key: "KTCloudVMSpecInfo", Value: KtCloudInstance.ServiceOfferingName},
 			{Key: "VMStatus", Value: vmStatus},
-			{Key: "VMNetworkID", Value: KtCloudInstance.Nic[0].NetworkId},
+			{Key: "VMNetworkID", Value: ktFirstNicNetworkID(KtCloudInstance.Nic)},
 			{Key: "Hypervisor", Value: KtCloudInstance.Hypervisor},
 			{Key: "ZoneDisplaName", Value: zoneDisplaName},
 			// {Key: "VM Secondary IP", Value: KtCloudInstance.Nic[0].SecondaryIp},

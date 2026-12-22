@@ -1146,12 +1146,15 @@ func (securityHandler *NcpVpcSecurityHandler) ExtractSecurityRuleInfo(ncpVpcSGId
 		cblogger.Error(err) // ruleListResult is nil when the API returns an error
 		return nil, err
 	}
-	if *ruleListResult.TotalRows < 1 {
+	if ncloud.Int32Value(ruleListResult.TotalRows) < 1 {
 		cblogger.Infof("$$$ The S/G [%s] contains No Rule!!", ncpVpcSGId)
 		return nil, nil // Caution!!
 	}
 
 	for _, curRule := range ruleListResult.AccessControlGroupRuleList {
+		if curRule == nil || curRule.ProtocolType == nil || curRule.AccessControlGroupRuleType == nil {
+			continue
+		}
 		curRuleInfo := irs.SecurityRuleInfo{
 			IPProtocol: ncloud.StringValue(curRule.ProtocolType.CodeName),
 			Direction:  strings.ToLower(ncloud.StringValue(curRule.AccessControlGroupRuleType.CodeName)),

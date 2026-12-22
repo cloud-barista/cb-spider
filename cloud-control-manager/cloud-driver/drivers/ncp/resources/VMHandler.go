@@ -987,7 +987,7 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 		VMSpecName:     ncloud.StringValue(NcpInstance.ServerSpecCode), // Old : ~.ServerProductCode
 		VpcIID:         irs.IID{SystemId: *NcpInstance.VpcNo},          // Cauton!!) 'NameId: "N/A"' makes an Error on CB-Spider
 		SubnetIID:      irs.IID{SystemId: *NcpInstance.SubnetNo},       // Cauton!!) 'NameId: "N/A"' makes an Error on CB-Spider
-		KeyPairIId:     irs.IID{NameId: *NcpInstance.LoginKeyName, SystemId: *NcpInstance.LoginKeyName},
+		KeyPairIId:     irs.IID{NameId: ncloud.StringValue(NcpInstance.LoginKeyName), SystemId: ncloud.StringValue(NcpInstance.LoginKeyName)},
 		PublicIP:       *publicIp,
 		PrivateIP:      *privateIp,
 		SSHAccessPoint: sshAccessPoint,
@@ -1097,7 +1097,7 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 		return irs.VMInfo{}, newErr
 	}
 	for _, disk := range storageResult.BlockStorageInstanceList {
-		if strings.EqualFold(ncloud.StringValue(disk.BlockStorageType.Code), "BASIC") {
+		if disk.BlockStorageType != nil && strings.EqualFold(ncloud.StringValue(disk.BlockStorageType.Code), "BASIC") {
 			vmInfo.RootDiskSize = strconv.FormatFloat(float64(ncloud.Int64Value(disk.BlockStorageSize))/(1024*1024*1024), 'f', 0, 64)
 			vmInfo.RootDeviceName = ncloud.StringValue(disk.DeviceName)
 			vmInfo.RootDiskType = ncpDiskType(disk.BlockStorageVolumeType, disk.BlockStorageDiskDetailType)
@@ -1107,10 +1107,14 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 	}
 
 	// Note : NCP VPC PlatformType : LNX32, LNX64, WND32, WND64, UBD64, UBS64
-	if strings.Contains(*NcpInstance.PlatformType.Code, "LNX") || strings.Contains(*NcpInstance.PlatformType.Code, "UB") {
+	platformCode := ""
+	if NcpInstance.PlatformType != nil {
+		platformCode = ncloud.StringValue(NcpInstance.PlatformType.Code)
+	}
+	if strings.Contains(platformCode, "LNX") || strings.Contains(platformCode, "UB") {
 		vmInfo.VMUserId = lnxUserName
 		vmInfo.Platform = irs.LINUX_UNIX
-	} else if strings.Contains(*NcpInstance.PlatformType.Code, "WND") {
+	} else if strings.Contains(platformCode, "WND") {
 		vmInfo.VMUserId = winUserName
 		vmInfo.Platform = irs.WINDOWS
 	}
