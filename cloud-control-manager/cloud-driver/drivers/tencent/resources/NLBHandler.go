@@ -328,6 +328,11 @@ func (NLBHandler *TencentNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			nlbInfo, nlbErr = NLBHandler.nlbInfoFromLoadBalancer(curNLB)
 		}()
 
+		if nlbErr != nil && isTencentNotFoundError(nlbErr) {
+			// The NLB was deleted after DescribeLoadBalancers (e.g. InvalidParameter.LBIdNotFound): leave it out.
+			cblogger.Infof("NLB [%s] is gone, so it is left out: %v", *curNLB.LoadBalancerId, nlbErr)
+			continue
+		}
 		if nlbErr != nil {
 			// Keep the NLB with the fields of the list response, and report the failed lookup.
 			cblogger.Warnf("failed to get the details of NLB [%s]: %v", *curNLB.LoadBalancerId, nlbErr)
@@ -390,20 +395,25 @@ func (NLBHandler *TencentNLBHandler) nlbInfoFromLoadBalancer(lb *clb.LoadBalance
 	nlbIID := irs.IID{SystemId: derefString(lb.LoadBalancerId)}
 
 	nlbInfo, nlbErr := NLBHandler.ExtractNLBDescribeInfo(lb)
+	if nlbErr != nil && isTencentVPCNotFoundError(nlbErr) {
+		// The VPC is gone but the NLB still exists: keep the VPC ID from the NLB and leave its name empty.
+		cblogger.Infof("the VPC %s of NLB %s is gone, so the VPC name is left empty: %v", derefString(lb.VpcId), nlbIID.SystemId, nlbErr)
+		nlbInfo, nlbErr = tencentNLBBaseInfo(lb), nil
+	}
 	if nlbErr != nil {
-		return irs.NLBInfo{}, nlbErr
+		return irs.NLBInfo{}, fmt.Errorf("failed to get the VPC %s of NLB %s: %w", derefString(lb.VpcId), nlbIID.SystemId, nlbErr)
 	}
 	listener, listenerErr := NLBHandler.ExtractListenerInfo(nlbIID)
 	if listenerErr != nil {
-		return irs.NLBInfo{}, listenerErr
+		return irs.NLBInfo{}, fmt.Errorf("failed to get the listener of NLB %s: %w", nlbIID.SystemId, listenerErr)
 	}
 	healthChecker, healthCheckerErr := NLBHandler.ExtractHealthCheckerInfo(nlbIID)
 	if healthCheckerErr != nil {
-		return irs.NLBInfo{}, healthCheckerErr
+		return irs.NLBInfo{}, fmt.Errorf("failed to get the health checker of NLB %s: %w", nlbIID.SystemId, healthCheckerErr)
 	}
 	vmGroup, vmGroupErr := NLBHandler.ExtractVMGroupInfo(nlbIID)
 	if vmGroupErr != nil {
-		return irs.NLBInfo{}, vmGroupErr
+		return irs.NLBInfo{}, fmt.Errorf("failed to get the VM group (targets) of NLB %s: %w", nlbIID.SystemId, vmGroupErr)
 	}
 	nlbInfo.Listener = listener
 	nlbInfo.HealthChecker = healthChecker
@@ -413,6 +423,12 @@ func (NLBHandler *TencentNLBHandler) nlbInfoFromLoadBalancer(lb *clb.LoadBalance
 	cblogger.Debug(nlbInfo)
 
 	return nlbInfo, nil
+}
+
+// isTencentVPCNotFoundError reports whether err says that a VPC does not exist: a Tencent API
+// not-found error, or the "VPC Not found" error that GetVPC returns for an empty result.
+func isTencentVPCNotFoundError(err error) bool {
+	return isTencentNotFoundError(err) || strings.Contains(err.Error(), "VPC Not found")
 }
 
 // tencentNLBBaseInfo returns the NLB fields that a DescribeLoadBalancers item already holds,

@@ -931,7 +931,10 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	if err != nil {
 		cblogger.Infof("Failed to get the boot disk of the VM [%s], so the root disk info is left empty : [%v]", server.Name, err)
 		diskInfo = nil
-		rootDiskErr = err
+		if !isGCPNotFoundError(err) {
+			// A boot disk that is gone (404) is expected while the VM is being deleted: not a lookup failure.
+			rootDiskErr = err
+		}
 	} else {
 		diskTypeArr := strings.Split(diskInfo.Type, "/")
 		diskType = diskTypeArr[len(diskTypeArr)-1]

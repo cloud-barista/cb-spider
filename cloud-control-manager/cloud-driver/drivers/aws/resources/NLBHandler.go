@@ -627,6 +627,11 @@ func (NLBHandler *AwsNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		// report the failure in its KeyValueList (key nlbLookupErrorKey).
 		nlbInfo, errNLBInfo := NLBHandler.ExtractNLBInfo(curNLB)
 		if errNLBInfo != nil {
+			if isAwsLoadBalancerNotFound(errNLBInfo) {
+				// The load balancer was deleted after DescribeLoadBalancers: leave it out.
+				cblogger.Infof("ListNLB: NLB [%s] is gone, so it is left out: %v", aws.StringValue(curNLB.LoadBalancerName), errNLBInfo)
+				continue
+			}
 			cblogger.Warnf("ListNLB: failed to get details for NLB [%s]; using the list fields only: %v", aws.StringValue(curNLB.LoadBalancerName), errNLBInfo)
 			nlbInfo = awsNLBBaseInfo(curNLB)
 			nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: errNLBInfo.Error()})
@@ -637,6 +642,12 @@ func (NLBHandler *AwsNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	}
 
 	return results, nil
+}
+
+// isAwsLoadBalancerNotFound reports whether err says that the load balancer itself does not exist.
+func isAwsLoadBalancerNotFound(err error) bool {
+	var aerr awserr.Error
+	return errors.As(err, &aerr) && aerr.Code() == elbv2.ErrCodeLoadBalancerNotFoundException
 }
 
 // nlbLookupErrorKey is the KeyValueList key that ListNLB sets on an NLB whose details
@@ -892,6 +903,7 @@ func (NLBHandler *AwsNLBHandler) ExtractNLBInfo(nlbResInfo *elbv2.LoadBalancer) 
 	retTargetGroupInfo, errVMGroupInfo := NLBHandler.ExtractVMGroupInfo(retNLBInfo.IId) // search by NLB name
 	// a 404 NotFound is not an error: the target group may be unlinked or not created yet
 	if errVMGroupInfo != nil {
+		errVMGroupInfo = fmt.Errorf("failed to get the target group of NLB %s: %w", retNLBInfo.IId.NameId, errVMGroupInfo)
 		cblogger.Error(errVMGroupInfo.Error())
 		return irs.NLBInfo{}, errVMGroupInfo
 	}
@@ -902,6 +914,7 @@ func (NLBHandler *AwsNLBHandler) ExtractNLBInfo(nlbResInfo *elbv2.LoadBalancer) 
 	cblogger.Info("Listener information retrieval started")
 	retListenerInfo, errListener := NLBHandler.ExtractListenerInfo(retNLBInfo.IId) // search by NLB ARN
 	if errListener != nil {
+		errListener = fmt.Errorf("failed to get the listener of NLB %s: %w", retNLBInfo.IId.NameId, errListener)
 		cblogger.Error(errListener.Error())
 		return irs.NLBInfo{}, errListener
 	}

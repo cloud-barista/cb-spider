@@ -405,6 +405,11 @@ func (nlbHandler *GCPNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			targetLbIndex := strings.LastIndex(targetPoolUrl, StringSeperator_Slash)
 			targetLbValue := forwardingRule.Target[(targetLbIndex + 1):]
 			nlbInfo, err := nlbHandler.GetNLB(irs.IID{NameId: "", SystemId: targetLbValue})
+			if err != nil && isGCPNotFoundError(err) {
+				// A part of the NLB was deleted after the list (DeleteNLB is removing it): leave it out.
+				cblogger.Infof("ListNLB: NLB %s is being deleted, so it is left out: %v", targetLbValue, err)
+				continue
+			}
 			if err != nil {
 				// Keep the NLB with the fields of the forwarding rule, and report the failed lookup.
 				cblogger.Error("getNLB error. targetPoolUrl = " + targetPoolUrl)
@@ -452,6 +457,7 @@ func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	// Look up the forwarding rule
 	listenerInfo, err := nlbHandler.getListenerByNlbSystemID(nlbIID)
 	if err != nil {
+		err = fmt.Errorf("failed to get the forwarding rule (listener) of NLB %s: %w", nlbID, err)
 		cblogger.Error(err)
 		return irs.NLBInfo{}, err
 	}
@@ -480,13 +486,13 @@ func (nlbHandler *GCPNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	targetPool, err := nlbHandler.getTargetPool(regionID, nlbID)
 	if err != nil {
 		cblogger.Info("targetPoolList  list: ", err)
-		return irs.NLBInfo{}, err
+		return irs.NLBInfo{}, fmt.Errorf("failed to get the target pool (VM group) of NLB %s: %w", nlbID, err)
 	}
 
 	// vms, health checker, vpc,
 	err = nlbHandler.convertTargetPoolToNLBInfo(targetPool, &nlbInfo)
 	if err != nil {
-		return irs.NLBInfo{}, err
+		return irs.NLBInfo{}, fmt.Errorf("failed to get the health checker of NLB %s: %w", nlbID, err)
 	}
 
 	cblogger.Debug("Targetpool end: ")

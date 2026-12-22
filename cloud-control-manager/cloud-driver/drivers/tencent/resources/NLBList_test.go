@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,8 +79,69 @@ func TestListNLBKeepsNLBWhoseDetailsFail(t *testing.T) {
 			lookupErr = kv.Value
 		}
 	}
-	if !strings.Contains(lookupErr, "vpc backend error") {
+	if !strings.Contains(lookupErr, "failed to get the VPC vpc-1 of NLB lb-1") || !strings.Contains(lookupErr, "vpc backend error") {
 		t.Errorf("%s = %q, want the VPC error", nlbLookupErrorKey, lookupErr)
+	}
+}
+
+// TestListNLBHandlesNotFound checks that ListNLB keeps an NLB whose VPC is gone without
+// reporting the VPC as a lookup failure, and leaves out an NLB deleted after the list.
+func TestListNLBHandlesNotFound(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	if calllogger == nil {
+		calllogger = logrus.New()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body, _ := io.ReadAll(r.Body)
+		switch action := r.Header.Get("X-TC-Action"); action {
+		case "DescribeLoadBalancers":
+			_, _ = w.Write([]byte(`{"Response":{"TotalCount":2,"RequestId":"r1","LoadBalancerSet":[` +
+				`{"LoadBalancerId":"lb-1","LoadBalancerName":"nlb-1","LoadBalancerType":"OPEN","VpcId":"vpc-gone","CreateTime":"2026-12-22 01:02:03"},` +
+				`{"LoadBalancerId":"lb-2","LoadBalancerName":"nlb-2","LoadBalancerType":"OPEN","VpcId":"vpc-gone","CreateTime":"2026-12-22 01:02:03"}]}}`))
+		case "DescribeVpcs":
+			_, _ = w.Write([]byte(`{"Response":{"TotalCount":0,"VpcSet":[],"RequestId":"r2"}}`))
+		case "DescribeListeners":
+			if strings.Contains(string(body), `"lb-2"`) {
+				_, _ = w.Write([]byte(`{"Response":{"Error":{"Code":"InvalidParameter.LBIdNotFound","Message":"LB id not found"},"RequestId":"r3"}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"Response":{"Error":{"Code":"InternalError","Message":"listener backend error"},"RequestId":"r4"}}`))
+			}
+		default:
+			t.Errorf("unexpected action %s", action)
+			_, _ = w.Write([]byte(`{"Response":{"Error":{"Code":"InvalidAction","Message":"unexpected"},"RequestId":"r5"}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	cred := common.NewCredential("id", "key")
+	clbClient, err := clb.NewClient(cred, "ap-test", fakeTencentProfile(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vpcClient, err := tencentvpc.NewClient(cred, "ap-test", fakeTencentProfile(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := &TencentNLBHandler{Client: clbClient, VpcClient: vpcClient}
+
+	list, err := handler.ListNLB()
+	if err != nil {
+		t.Fatalf("ListNLB failed: %v", err)
+	}
+	if len(list) != 1 || list[0].IId.SystemId != "lb-1" {
+		t.Fatalf("got %+v, want only lb-1 (lb-2 is gone)", list)
+	}
+	lookupErr := ""
+	for _, kv := range list[0].KeyValueList {
+		if kv.Key == nlbLookupErrorKey {
+			lookupErr = kv.Value
+		}
+	}
+	// The gone VPC is not a lookup failure: the reported error is the next lookup's (the listener).
+	if strings.Contains(lookupErr, "VPC") || !strings.Contains(lookupErr, "failed to get the listener of NLB lb-1") {
+		t.Errorf("%s = %q, want the listener error only", nlbLookupErrorKey, lookupErr)
 	}
 }
 
