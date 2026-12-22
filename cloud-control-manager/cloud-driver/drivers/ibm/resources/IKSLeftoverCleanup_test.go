@@ -80,6 +80,25 @@ func TestIsIKSEndpointGateway(t *testing.T) {
 	}
 }
 
+func TestIKSClusterIDOfEndpointGateway(t *testing.T) {
+	cases := []struct {
+		name   string
+		wantID string
+		wantOK bool
+	}{
+		{"iks-" + testIKSClusterID, testIKSClusterID, true},
+		{"iks-api-" + testIKSVPCID, "", false},
+		{"iks-short", "", false},
+		{"my-vpe", "", false},
+	}
+	for _, c := range cases {
+		id, ok := iksClusterIDOfEndpointGateway(c.name)
+		if id != c.wantID || ok != c.wantOK {
+			t.Errorf("iksClusterIDOfEndpointGateway(%q) = (%q, %v), want (%q, %v)", c.name, id, ok, c.wantID, c.wantOK)
+		}
+	}
+}
+
 func TestLoadBalancerInSubnets(t *testing.T) {
 	lb := vpcv1.LoadBalancer{Subnets: []vpcv1.SubnetReference{{ID: core.StringPtr("s1")}}}
 	if !loadBalancerInSubnets(lb, map[string]bool{"s1": true}) {
@@ -98,6 +117,8 @@ func testIKSLeftovers() iksLeftovers {
 		},
 		endpointGateways: []vpcv1.EndpointGateway{
 			{ID: core.StringPtr("vpe"), Name: core.StringPtr("iks-api-" + testIKSVPCID)},
+			{ID: core.StringPtr("vpe-cluster-gone"), Name: core.StringPtr("iks-" + testIKSClusterID)},
+			{ID: core.StringPtr("vpe-cluster-live"), Name: core.StringPtr("iks-aaaaaaaaaaaaaaaaaaaa")},
 		},
 		securityGroups: []vpcv1.SecurityGroup{
 			{ID: core.StringPtr("sg-lbaas-gone"), Name: core.StringPtr("kube-lbaas-" + testIKSClusterID)},
@@ -138,14 +159,14 @@ func TestSelectDeletableIKSLeftovers(t *testing.T) {
 
 	// No cluster uses the VPC: everything of the deleted cluster and the VPC-wide leftovers go.
 	got := iksLeftoverIDs(selectDeletableIKSLeftovers(testIKSLeftovers(), testIKSVPCID, liveCluster, func() bool { return false }))
-	want := []string{"lb-gone", "vpe", "sg-lbaas-gone", "sg-vpegw"}
+	want := []string{"lb-gone", "vpe", "vpe-cluster-gone", "sg-lbaas-gone", "sg-vpegw"}
 	if !equalIDs(got, want) {
 		t.Errorf("VPC not in use: got %v, want %v", got, want)
 	}
 
-	// A cluster still uses the VPC: its endpoint gateways and their security group stay.
+	// A cluster still uses the VPC: VPC-wide leftovers stay, deleted cluster's VPE still goes.
 	got = iksLeftoverIDs(selectDeletableIKSLeftovers(testIKSLeftovers(), testIKSVPCID, liveCluster, func() bool { return true }))
-	want = []string{"lb-gone", "sg-lbaas-gone"}
+	want = []string{"lb-gone", "vpe-cluster-gone", "sg-lbaas-gone"}
 	if !equalIDs(got, want) {
 		t.Errorf("VPC in use: got %v, want %v", got, want)
 	}

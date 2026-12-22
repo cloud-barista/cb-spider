@@ -97,13 +97,15 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 		} else {
 			cblogger.Error(errIGW.Error())
 		}
-		return retVpcInfo, errIGW
+		VPCHandler.rollbackCreateVPC(retVpcInfo.IId.SystemId, "", false, nil)
+		return irs.VPCInfo{}, errIGW
 	}
 
+	igwId := *resultIGW.InternetGateway.InternetGatewayId
 	cblogger.Info(resultIGW)
 
 	// set the Name tag of the IGW
-	if SetNameTag(VPCHandler.Client, *resultIGW.InternetGateway.InternetGatewayId, vpcReqInfo.IId.NameId) {
+	if SetNameTag(VPCHandler.Client, igwId, vpcReqInfo.IId.NameId) {
 		cblogger.Infof("set Name %s to IGW", vpcReqInfo.IId.NameId)
 	} else {
 		cblogger.Errorf("set Name %s to IGW failed", vpcReqInfo.IId.NameId)
@@ -111,12 +113,12 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 
 	// attach the IGW to the VPC
 	inputIGW := &ec2.AttachInternetGatewayInput{
-		InternetGatewayId: aws.String(*resultIGW.InternetGateway.InternetGatewayId),
+		InternetGatewayId: aws.String(igwId),
 		VpcId:             aws.String(retVpcInfo.IId.SystemId),
 	}
 
 	resultIGWAttach, errIGWAttach := VPCHandler.Client.AttachInternetGateway(inputIGW)
-	if err != nil {
+	if errIGWAttach != nil {
 		if aerr, ok := errIGWAttach.(awserr.Error); ok {
 			switch aerr.Code() {
 			default:
@@ -125,15 +127,17 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 		} else {
 			cblogger.Error(errIGWAttach.Error())
 		}
-		return retVpcInfo, errIGWAttach
+		VPCHandler.rollbackCreateVPC(retVpcInfo.IId.SystemId, igwId, false, nil)
+		return irs.VPCInfo{}, errIGWAttach
 	}
 
 	cblogger.Info(resultIGWAttach)
 
 	// add the IGW route to the default route table of the new VPC
-	errRoute := VPCHandler.CreateRouteIGW(retVpcInfo.IId.SystemId, *resultIGW.InternetGateway.InternetGatewayId)
+	errRoute := VPCHandler.CreateRouteIGW(retVpcInfo.IId.SystemId, igwId)
 	if errRoute != nil {
-		return retVpcInfo, errRoute
+		VPCHandler.rollbackCreateVPC(retVpcInfo.IId.SystemId, igwId, true, nil)
+		return irs.VPCInfo{}, errRoute
 	}
 
 	// create the subnets
@@ -144,7 +148,8 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 		resSubnet, errSubnet := VPCHandler.CreateSubnet(retVpcInfo.IId.SystemId, curSubnet)
 
 		if errSubnet != nil {
-			return retVpcInfo, errSubnet
+			VPCHandler.rollbackCreateVPC(retVpcInfo.IId.SystemId, igwId, true, resSubnetList)
+			return irs.VPCInfo{}, errSubnet
 		}
 		resSubnetList = append(resSubnetList, resSubnet)
 	}
@@ -152,6 +157,31 @@ func (VPCHandler *AwsVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 
 	retVpcInfo.TagList, _ = VPCHandler.TagHandler.ListTag(irs.VPC, retVpcInfo.IId)
 	return retVpcInfo, nil
+}
+
+// rollbackCreateVPC cleans up partially created AWS VPC resources after CreateVPC fails.
+func (VPCHandler *AwsVPCHandler) rollbackCreateVPC(vpcId, igwId string, igwAttached bool, subnets []irs.SubnetInfo) {
+	for _, s := range subnets {
+		if _, err := VPCHandler.DeleteSubnet(s.IId); err != nil {
+			cblogger.Warnf("rollback CreateVPC: failed to delete subnet %s: %v", s.IId.SystemId, err)
+		}
+	}
+	if igwAttached {
+		if err := VPCHandler.DeleteRouteIGW(vpcId); err != nil {
+			cblogger.Warnf("rollback CreateVPC: failed to delete IGW route for %s: %v", vpcId, err)
+		}
+		if err := VPCHandler.DetachInternetGateway(vpcId, igwId); err != nil {
+			cblogger.Warnf("rollback CreateVPC: failed to detach IGW %s from %s: %v", igwId, vpcId, err)
+		}
+	}
+	if igwId != "" {
+		if err := VPCHandler.DeleteIGW(igwId); err != nil {
+			cblogger.Warnf("rollback CreateVPC: failed to delete IGW %s: %v", igwId, err)
+		}
+	}
+	if _, err := VPCHandler.Client.DeleteVpc(&ec2.DeleteVpcInput{VpcId: aws.String(vpcId)}); err != nil {
+		cblogger.Warnf("rollback CreateVPC: failed to delete VPC %s: %v", vpcId, err)
+	}
 }
 
 // CreateRouteIGW adds a 0.0.0.0/0 route to the IGW in the VPC route table (the [Routes] tab of the AWS console).

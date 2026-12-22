@@ -93,6 +93,9 @@ func (securityHandler *AwsSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 	_, err = securityHandler.ProcessAddRules(createRes.GroupId, securityReqInfo.SecurityRules)
 	if err != nil {
 		cblogger.Error(err)
+		if _, delErr := securityHandler.DeleteSecurity(irs.IID{SystemId: *createRes.GroupId}); delErr != nil {
+			cblogger.Warnf("rollback CreateSecurity: failed to delete SG %s: %v", *createRes.GroupId, delErr)
+		}
 		return irs.SecurityInfo{}, err
 	}
 

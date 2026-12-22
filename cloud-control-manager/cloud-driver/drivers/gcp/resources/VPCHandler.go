@@ -96,11 +96,18 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 	}
 	callogger.Info(call.String(callLogInfo))
 
+	rollbackVPC := func() {
+		if _, delErr := vVPCHandler.DeleteVPC(irs.IID{SystemId: name}); delErr != nil {
+			cblogger.Warnf("rollback CreateVPC: failed to delete VPC %s: %v", name, delErr)
+		}
+	}
+
 	cblogger.Infof("[%s] VPC is being created successfully - Resource ID: [%d]", name, req.Id)
 	errWait := vVPCHandler.WaitUntilComplete(strconv.FormatUint(req.Id, 10), true)
 	if errWait != nil {
 		cblogger.Errorf("Failed to wait for [%s] VPC creation completion.", name)
 		cblogger.Error(errWait)
+		rollbackVPC()
 		return irs.VPCInfo{}, errWait
 	}
 
@@ -112,6 +119,7 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 		checkInfo, err := vVPCHandler.Client.Subnetworks.Get(projectID, region, subnetName).Do()
 		if err == nil {
 			cblogger.Errorf("The [%s] subnet already exists.", subnetName)
+			rollbackVPC()
 			return irs.VPCInfo{}, errors.New("Already Exist - " + subnetName + " Subnet is exist")
 		}
 		cblogger.Info(" Subnet info : ", checkInfo)
@@ -128,6 +136,7 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 		infoSubnet, errSubnet := vVPCHandler.Client.Subnetworks.Insert(projectID, region, subnetWork).Do()
 		if errSubnet != nil {
 			cblogger.Error(errSubnet)
+			rollbackVPC()
 			return irs.VPCInfo{}, errors.New("Making Subnet Error - " + subnetName)
 		}
 
@@ -136,6 +145,7 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 		if errWait != nil {
 			cblogger.Errorf("Failed to wait for [%s] Subnet creation completion.", subnetName)
 			cblogger.Error(errWait)
+			rollbackVPC()
 			return irs.VPCInfo{}, errWait
 		}
 
@@ -148,7 +158,8 @@ func (vVPCHandler *GCPVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCI
 	if errVPC != nil {
 		cblogger.Errorf("Failed to retrieve the final information of the [%s] VPC created.", vpcReqInfo.IId.NameId)
 		cblogger.Error(errVPC)
-		return vpcInfo, errVPC
+		rollbackVPC()
+		return irs.VPCInfo{}, errVPC
 	}
 	vpcInfo.IId.NameId = vpcReqInfo.IId.NameId
 

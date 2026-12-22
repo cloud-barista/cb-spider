@@ -93,6 +93,11 @@ func (vpcHandler *NcpVpcVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VP
 	// $$$ Uses Default NetworkACL of the Created VPC $$$
 
 	newVpcIID := irs.IID{SystemId: *vpcResult.VpcList[0].VpcNo}
+	rollbackVPC := func() {
+		if _, delErr := vpcHandler.DeleteVPC(newVpcIID); delErr != nil {
+			cblogger.Warnf("rollback CreateVPC: failed to delete VPC %s: %v", newVpcIID.SystemId, delErr)
+		}
+	}
 
 	cblogger.Infof("# Waitting while Creating New VPC and Default NetworkACL!!")
 	vpcStatus, err := vpcHandler.waitForCreateVPC(newVpcIID)
@@ -100,6 +105,7 @@ func (vpcHandler *NcpVpcVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VP
 		newErr := fmt.Errorf("Failed to Wait for VPC Creation : [%v]", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
+		rollbackVPC()
 		return irs.VPCInfo{}, newErr
 	}
 	cblogger.Infof("===> # Status of New VPC [%s] : [%s]", newVpcIID.SystemId, vpcStatus)
@@ -111,6 +117,7 @@ func (vpcHandler *NcpVpcVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VP
 			newErr := fmt.Errorf("Failed to Create New Subnet : [%v]", err)
 			cblogger.Error(newErr.Error())
 			LoggingError(callLogInfo, newErr)
+			rollbackVPC()
 			return irs.VPCInfo{}, newErr
 		}
 	}
@@ -120,6 +127,7 @@ func (vpcHandler *NcpVpcVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VP
 		newErr := fmt.Errorf("Failed to Get VPC Info : [%v]", getErr)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
+		rollbackVPC()
 		return irs.VPCInfo{}, newErr
 	}
 	return vpcInfo, nil
