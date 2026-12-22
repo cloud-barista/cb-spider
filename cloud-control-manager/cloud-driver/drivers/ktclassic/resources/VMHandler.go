@@ -1208,8 +1208,9 @@ func (vmHandler *KtCloudVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 	for _, vm := range ktVMList {
 		vmStatus, err := convertVMStatus(vm.State)
 		if err != nil {
+			// Keep the VM: one unmapped state must not empty the whole list.
 			cblogger.Errorf("Failed to Convert the VM Status : [%v]", err)
-			return []*irs.VMStatusInfo{}, nil
+			vmStatus = irs.Failed
 		}
 
 		vmStatusInfo := irs.VMStatusInfo{
@@ -1222,7 +1223,7 @@ func (vmHandler *KtCloudVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 		cblogger.Info(vmStatusInfo.IId.SystemId, " VM Status : ", vmStatusInfo.VmStatus)
 		vmStatusList = append(vmStatusList, &vmStatusInfo)
 	}
-	return vmStatusList, err
+	return vmStatusList, nil
 }
 
 func (vmHandler *KtCloudVMHandler) ListVM() ([]*irs.VMInfo, error) {

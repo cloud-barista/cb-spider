@@ -374,7 +374,12 @@ func (ClusterHandler *AwsClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 	}
 	callLogStart := call.Start()
 
-	result, err := ClusterHandler.Client.ListClusters(input)
+	// ListClusters returns at most 100 clusters per page: read every page.
+	var clusterNames []*string
+	err := ClusterHandler.Client.ListClustersPages(input, func(page *eks.ListClustersOutput, lastPage bool) bool {
+		clusterNames = append(clusterNames, page.Clusters...)
+		return true
+	})
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 
 	if err != nil {
@@ -400,22 +405,25 @@ func (ClusterHandler *AwsClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	cblogger.Debug(result)
+	cblogger.Debug(clusterNames)
 
 	clusterList := []*irs.ClusterInfo{}
-	for _, clusterName := range result.Clusters {
-
-		clusterInfo, err := ClusterHandler.GetCluster(irs.IID{SystemId: *clusterName})
+	for _, clusterName := range clusterNames {
+		name := aws.StringValue(clusterName)
+		clusterInfo, err := ClusterHandler.GetCluster(irs.IID{SystemId: name})
 		if err != nil {
+			// Keep the cluster with its name, and report the failed lookup.
 			cblogger.Error(err)
-			continue // skip on error and proceed with remaining clusters
+			clusterInfo = irs.ClusterInfo{IId: irs.IID{SystemId: name}}
+			clusterInfo.KeyValueList = append(clusterInfo.KeyValueList, irs.KeyValue{Key: clusterLookupErrorKey, Value: err.Error()})
 		}
 		clusterList = append(clusterList, &clusterInfo)
-
 	}
 	return clusterList, nil
 
 }
+
+const clusterLookupErrorKey = "LookupError"
 
 func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {
 	input := &eks.DescribeClusterInput{

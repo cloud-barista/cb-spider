@@ -179,11 +179,13 @@ func (nch *NhnCloudClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo)
 	return *clusterInfo, nil
 }
 
-func (nch *NhnCloudClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
+func (nch *NhnCloudClusterHandler) ListCluster() (_ []*irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: a nil list with a nil error would look like an empty list.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -2413,11 +2415,13 @@ func validateAtChangeNodeGroupScaling(minNodeSize int, maxNodeSize int) error {
 	return nil
 }
 
-func (nch *NhnCloudClusterHandler) ListIID() ([]*irs.IID, error) {
+func (nch *NhnCloudClusterHandler) ListIID() (_ []*irs.IID, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: a nil list with a nil error would look like an empty list.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 

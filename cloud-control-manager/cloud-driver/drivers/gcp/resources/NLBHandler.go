@@ -397,20 +397,44 @@ func (nlbHandler *GCPNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	if regionForwardingRuleList != nil {
 		for _, forwardingRule := range regionForwardingRuleList.Items {
 			targetPoolUrl := forwardingRule.Target
+			if !strings.Contains(targetPoolUrl, "/targetPools/") {
+				// Not a target pool based load balancer, so not an NLB of this driver.
+				cblogger.Debug("skip the forwarding rule without a target pool: " + forwardingRule.Name)
+				continue
+			}
 			targetLbIndex := strings.LastIndex(targetPoolUrl, StringSeperator_Slash)
 			targetLbValue := forwardingRule.Target[(targetLbIndex + 1):]
 			nlbInfo, err := nlbHandler.GetNLB(irs.IID{NameId: "", SystemId: targetLbValue})
 			if err != nil {
-				// Continue with the next NLB even if this one failed
+				// Keep the NLB with the fields of the forwarding rule, and report the failed lookup.
 				cblogger.Error("getNLB error. targetPoolUrl = " + targetPoolUrl)
 				cblogger.Error(err)
-			} else {
-				nlbInfoList = append(nlbInfoList, &nlbInfo)
+				nlbInfo = gcpNLBBaseInfo(forwardingRule, targetLbValue)
+				nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: err.Error()})
 			}
+			nlbInfoList = append(nlbInfoList, &nlbInfo)
 		}
 	}
 
 	return nlbInfoList, nil
+}
+
+const nlbLookupErrorKey = "LookupError"
+
+// gcpNLBBaseInfo returns the NLB fields that a listed forwarding rule already holds, including its listener.
+func gcpNLBBaseInfo(forwardingRule *compute.ForwardingRule, nlbID string) irs.NLBInfo {
+	nlbType := "INTERNAL"
+	if strings.EqualFold(forwardingRule.LoadBalancingScheme, GCP_ForwardingRuleScheme_EXTERNAL) {
+		nlbType = SPIDER_LoadBalancerType_PUBLIC
+	}
+	createdTime, _ := time.Parse(time.RFC3339, forwardingRule.CreationTimestamp)
+	return irs.NLBInfo{
+		IId:         irs.IID{SystemId: nlbID},
+		Type:        nlbType,
+		Scope:       SCOPE_REGION,
+		CreatedTime: createdTime,
+		Listener:    convertRegionForwardingRuleToNlbListener(forwardingRule),
+	}
 }
 
 // GetNLB returns the NLB; the lb name, target pool name and forwarding rule name are the same.

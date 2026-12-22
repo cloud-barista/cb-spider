@@ -429,6 +429,8 @@ func (ic *IbmClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.
 	return clusterInfo, nil
 }
 
+const clusterLookupErrorKey = "LookupError"
+
 func (ic *IbmClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	hiscallInfo := GetCallLogScheme(ic.Region, call.CLUSTER, "", "ListCluster()")
 	start := call.Start()
@@ -457,12 +459,19 @@ func (ic *IbmClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	for _, cluster := range clusterList {
 		go func() {
 			defer wait.Done()
-			irsCluster, getIrsClusterErr := ic.GetCluster(irs.IID{SystemId: *cluster.ID})
-			if getIrsClusterErr == nil {
-				retMutex.Lock()
-				ret = append(ret, &irsCluster)
-				retMutex.Unlock()
+			irsCluster, getIrsClusterErr := ic.GetCluster(irs.IID{SystemId: ibmStringValue(cluster.ID)})
+			if getIrsClusterErr != nil {
+				// Keep the cluster with the fields of the list response, and report the failed lookup.
+				cblogger.Error(getIrsClusterErr)
+				irsCluster = irs.ClusterInfo{
+					IId:     irs.IID{NameId: ibmStringValue(cluster.Name), SystemId: ibmStringValue(cluster.ID)},
+					Version: ibmStringValue(cluster.MasterKubeVersion),
+				}
+				irsCluster.KeyValueList = append(irsCluster.KeyValueList, irs.KeyValue{Key: clusterLookupErrorKey, Value: getIrsClusterErr.Error()})
 			}
+			retMutex.Lock()
+			ret = append(ret, &irsCluster)
+			retMutex.Unlock()
 		}()
 	}
 	wait.Wait()

@@ -34,7 +34,11 @@ type OpenStackSecurityHandler struct {
 	NLBClient      *gophercloud.ServiceClient
 }
 
-func (securityHandler *OpenStackSecurityHandler) setterSeg(secGroup secgroups.SecurityGroup) *irs.SecurityInfo {
+const sgLookupErrorKey = "LookupError"
+
+// setterSeg always returns the security group info. When its rules cannot be read,
+// it returns the info without rules and the error.
+func (securityHandler *OpenStackSecurityHandler) setterSeg(secGroup secgroups.SecurityGroup) (*irs.SecurityInfo, error) {
 	var tags []irs.KeyValue
 
 	tagStrings, err := networkTags.List(context.TODO(), securityHandler.NetworkClient, "security-groups", secGroup.ID).Extract()
@@ -59,11 +63,11 @@ func (securityHandler *OpenStackSecurityHandler) setterSeg(secGroup secgroups.Se
 	}
 	pager, err := rules.List(securityHandler.NetworkClient, listOpts).AllPages(context.TODO())
 	if err != nil {
-		return nil
+		return secInfo, fmt.Errorf("failed to list the rules of security group %s: %w", secGroup.ID, err)
 	}
 	secList, err := rules.ExtractRules(pager)
 	if err != nil {
-		return nil
+		return secInfo, fmt.Errorf("failed to list the rules of security group %s: %w", secGroup.ID, err)
 	}
 
 	// register security group rules
@@ -75,7 +79,7 @@ func (securityHandler *OpenStackSecurityHandler) setterSeg(secGroup secgroups.Se
 
 	secInfo.SecurityRules = &secRuleList
 
-	return secInfo
+	return secInfo, nil
 }
 
 func (securityHandler *OpenStackSecurityHandler) CreateSecurity(securityReqInfo irs.SecurityReqInfo) (createdSG irs.SecurityInfo, creteErr error) {
@@ -120,7 +124,13 @@ func (securityHandler *OpenStackSecurityHandler) CreateSecurity(securityReqInfo 
 		}
 	}()
 
-	securityDefaultInfo := securityHandler.setterSeg(*group)
+	securityDefaultInfo, err := securityHandler.setterSeg(*group)
+	if err != nil {
+		createErr := fmt.Errorf("failed to Create Security. err = %s", err.Error())
+		cblogger.Error(createErr.Error())
+		LoggingError(hiscallInfo, createErr)
+		return irs.SecurityInfo{}, createErr
+	}
 
 	var updateRules []irs.SecurityRuleInfo
 
@@ -214,7 +224,12 @@ func (securityHandler *OpenStackSecurityHandler) ListSecurity() ([]*irs.Security
 	var securityList []*irs.SecurityInfo
 	securityList = make([]*irs.SecurityInfo, len(security))
 	for i, v := range security {
-		securityList[i] = securityHandler.setterSeg(v)
+		secInfo, err := securityHandler.setterSeg(v)
+		if err != nil {
+			cblogger.Error(err)
+			secInfo.KeyValueList = append(secInfo.KeyValueList, irs.KeyValue{Key: sgLookupErrorKey, Value: err.Error()})
+		}
+		securityList[i] = secInfo
 	}
 	return securityList, nil
 }
@@ -233,7 +248,13 @@ func (securityHandler *OpenStackSecurityHandler) GetSecurity(securityIID irs.IID
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	securityInfo := securityHandler.setterSeg(*securityGroup)
+	securityInfo, err := securityHandler.setterSeg(*securityGroup)
+	if err != nil {
+		getErr := fmt.Errorf("failed to Get Security. err = %s", err.Error())
+		cblogger.Error(getErr.Error())
+		LoggingError(hiscallInfo, getErr)
+		return irs.SecurityInfo{}, getErr
+	}
 	securityInfo.KeyValueList = irs.StructToKeyValueList(securityInfo)
 	return *securityInfo, nil
 }
@@ -274,7 +295,13 @@ func (securityHandler *OpenStackSecurityHandler) AddRules(sgIID irs.IID, securit
 		return irs.SecurityInfo{}, getErr
 	}
 
-	securityInfo := securityHandler.setterSeg(*securityGroup)
+	securityInfo, err := securityHandler.setterSeg(*securityGroup)
+	if err != nil {
+		getErr := fmt.Errorf("failed to Add SecurityGroup Rules. err = %s", err.Error())
+		cblogger.Error(getErr.Error())
+		LoggingError(hiscallInfo, getErr)
+		return irs.SecurityInfo{}, getErr
+	}
 
 	var updateRules []irs.SecurityRuleInfo
 	for _, newRule := range *securityRules {
@@ -321,7 +348,13 @@ func (securityHandler *OpenStackSecurityHandler) AddRules(sgIID irs.IID, securit
 	}
 	LoggingInfo(hiscallInfo, start)
 
-	updatedSecurityInfo := securityHandler.setterSeg(*updatedSecurity)
+	updatedSecurityInfo, err := securityHandler.setterSeg(*updatedSecurity)
+	if err != nil {
+		getErr := fmt.Errorf("failed to Add SecurityGroup Rules. err = %s", err.Error())
+		cblogger.Error(getErr.Error())
+		LoggingError(hiscallInfo, getErr)
+		return irs.SecurityInfo{}, getErr
+	}
 
 	return *updatedSecurityInfo, nil
 }
