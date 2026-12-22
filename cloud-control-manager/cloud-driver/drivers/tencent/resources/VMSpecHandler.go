@@ -279,7 +279,7 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 		// Extract the clock
 		//"Frequency": "-/3.1GHz", "Frequency": "2.5GHz/-", "Frequency": "2.5GHz/3.1GHz",
 
-		parts := strings.Split(*instanceTypeInfo.Frequency, "/")
+		parts := strings.Split(derefString(instanceTypeInfo.Frequency), "/")
 		var targetClock string
 
 		if parts[0] != "-" {
@@ -303,10 +303,13 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 	}
 	vmSpecInfo.VCpu = vCpuInfo
 
-	cblogger.Debug("instanceTypeInfo.Gpu ", *instanceTypeInfo.Gpu)
 	gpuInfoList := []irs.GpuInfo{}
-	// GPU instances
-	val := reflect.ValueOf(*instanceTypeInfo.Gpu)
+	// GPU instances. Gpu can be absent for a non-GPU type: read it as 0.
+	var gpuCount int64
+	if instanceTypeInfo.Gpu != nil {
+		gpuCount = *instanceTypeInfo.Gpu
+	}
+	val := reflect.ValueOf(gpuCount)
 	//val int64 :: int64 ::: 4
 	cblogger.Debug("instanceTypeInfo.Gpu val ", val.Kind(), " :: ", reflect.Int64, " ::: ", val.Int())
 	//if !reflect.ValueOf(*instanceTypeInfo.Gpu).IsNil() {
@@ -322,7 +325,7 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 			MemSizeGB:      "-1",
 			TotalMemSizeGB: "-1",
 		}
-		gpuInfo.Count = strconv.FormatInt(*instanceTypeInfo.Gpu, 10)
+		gpuInfo.Count = strconv.FormatInt(gpuCount, 10)
 
 		gpuInfoList = append(gpuInfoList, gpuInfo)
 	} else {

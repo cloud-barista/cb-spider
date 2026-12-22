@@ -892,14 +892,22 @@ func (handler *NhnCloudRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 
 	rdbmsList := make([]*irs.RDBMSInfo, 0)
 
-	for _, endpointFn := range []func() (string, error){handler.rdsEndpoint, handler.rdsMariaDBEndpoint} {
+	for i, endpointFn := range []func() (string, error){handler.rdsEndpoint, handler.rdsMariaDBEndpoint} {
+		// As in ListIID: a failed MySQL list fails the call (an empty list would hide the instances),
+		// while MariaDB, a separate product that may not be offered or activated, is best-effort.
+		isMySQL := i == 0
 		var result nhnRDSListInstancesResponse
-		if err := handler.getRDSWithEndpoint(ctx, endpointFn, "/v3.0/db-instances", &result); err != nil {
-			cblogger.Warnf("[NHN RDS] ListRDBMS: endpoint unavailable (non-fatal): %v", err)
-			continue
+		err := handler.getRDSWithEndpoint(ctx, endpointFn, "/v3.0/db-instances", &result)
+		if err == nil {
+			err = checkRDSResponseHeader(result.Header)
 		}
-		if err := checkRDSResponseHeader(result.Header); err != nil {
-			cblogger.Warnf("[NHN RDS] ListRDBMS: response header error (non-fatal): %v", err)
+		if err != nil {
+			if isMySQL {
+				err = fmt.Errorf("failed to list the RDS for MySQL instances: %w", err)
+				LoggingError(callLogInfo, err)
+				return nil, err
+			}
+			cblogger.Warnf("[NHN RDS] ListRDBMS: MariaDB endpoint unavailable (non-fatal): %v", err)
 			continue
 		}
 		rdbmsList = append(rdbmsList, handler.buildRDBMSInfoList(ctx, endpointFn, result.DBInstances)...)

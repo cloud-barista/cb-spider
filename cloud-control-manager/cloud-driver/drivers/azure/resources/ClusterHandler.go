@@ -220,7 +220,8 @@ func (ac *AzureClusterHandler) ListCluster() (listInfo []*irs.ClusterInfo, getEr
 
 	var clusterList []*armcontainerservice.ManagedCluster
 
-	pager := ac.ManagedClustersClient.NewListPager(nil)
+	// List the clusters of this connection's resource group only, as GetCluster and DeleteCluster do.
+	pager := ac.ManagedClustersClient.NewListByResourceGroupPager(ac.Region.Region, nil)
 
 	for pager.More() {
 		page, err := pager.NextPage(ac.Ctx)
@@ -557,6 +558,7 @@ func setterClusterInfoList(clusterList []*armcontainerservice.ManagedCluster, ma
 	defer cancel()
 
 	var globalErr error
+	var errMutex sync.Mutex // guards globalErr: the goroutines below set it concurrently
 
 	for i, cluster := range clusterList {
 		wg.Add(1)
@@ -564,12 +566,25 @@ func setterClusterInfoList(clusterList []*armcontainerservice.ManagedCluster, ma
 		copyCluster := cluster
 		go func() {
 			defer wg.Done()
+			// A panic in this goroutine would end the whole server process: report it as an error.
+			defer func() {
+				if r := recover(); r != nil {
+					errMutex.Lock()
+					if globalErr == nil {
+						globalErr = fmt.Errorf("unexpected panic while reading cluster %s: %v", toStrValue(copyCluster.Name), r)
+					}
+					errMutex.Unlock()
+					cancel()
+				}
+			}()
 			info, err := setterClusterInfoWithCancel(copyCluster, managedClustersClient, securityGroupsClient, virtualNetworksClient, agentPoolsClient, virtualMachineScaleSetsClient, virtualMachineScaleSetVMsClient, credentialInfo, region, ctx, cancelCtx)
 			if err != nil {
 				cancel()
+				errMutex.Lock()
 				if globalErr == nil {
 					globalErr = err
 				}
+				errMutex.Unlock()
 			}
 			clusterInfos[index] = &info
 		}()
@@ -2577,7 +2592,8 @@ func (ac *AzureClusterHandler) ListIID() ([]*irs.IID, error) {
 
 	var iidList []*irs.IID
 
-	pager := ac.ManagedClustersClient.NewListPager(nil)
+	// List the clusters of this connection's resource group only, as GetCluster and DeleteCluster do.
+	pager := ac.ManagedClustersClient.NewListByResourceGroupPager(ac.Region.Region, nil)
 
 	for pager.More() {
 		page, err := pager.NextPage(ac.Ctx)

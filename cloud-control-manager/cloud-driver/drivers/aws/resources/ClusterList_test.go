@@ -144,3 +144,54 @@ func TestAwsNotFoundHelpers(t *testing.T) {
 		t.Error("isAwsLoadBalancerNotFound matched a target group error")
 	}
 }
+
+// TestConvertNodeGroupWithoutInstanceTypes checks that a node group whose launch template sets the
+// instance type (instanceTypes is null) and whose Auto Scaling group list is still empty does not panic.
+func TestConvertNodeGroupWithoutInstanceTypes(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	handler := &AwsClusterHandler{}
+	info, err := handler.convertNodeGroup(&eks.DescribeNodegroupOutput{Nodegroup: &eks.Nodegroup{
+		NodegroupName: aws.String("ng-1"),
+		Status:        aws.String("CREATING"),
+		Resources:     &eks.NodegroupResources{AutoScalingGroups: []*eks.AutoScalingGroup{}},
+		ScalingConfig: &eks.NodegroupScalingConfig{DesiredSize: aws.Int64(1), MinSize: aws.Int64(1), MaxSize: aws.Int64(2)},
+	}})
+	if err != nil {
+		t.Fatalf("convertNodeGroup failed: %v", err)
+	}
+	if info.IId.SystemId != "ng-1" || info.VMSpecName != "" || info.MaxNodeSize != 2 {
+		t.Errorf("got IID %+v, spec %q, max %d", info.IId, info.VMSpecName, info.MaxNodeSize)
+	}
+}
+
+// TestClusterListIIDReadsEveryPage checks that ListIID reads every ListClusters page.
+func TestClusterListIIDReadsEveryPage(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	if calllogger == nil {
+		calllogger = logrus.New()
+	}
+	client := fakeEKS(t, func(r *request.Request) {
+		out, ok := r.Data.(*eks.ListClustersOutput)
+		if !ok {
+			t.Errorf("unexpected operation %s", r.Operation.Name)
+			return
+		}
+		if r.Params.(*eks.ListClustersInput).NextToken == nil {
+			out.Clusters = aws.StringSlice([]string{"c1"})
+			out.NextToken = aws.String("page2")
+		} else {
+			out.Clusters = aws.StringSlice([]string{"c2"})
+		}
+	})
+	iids, err := (&AwsClusterHandler{Client: client}).ListIID()
+	if err != nil {
+		t.Fatalf("ListIID failed: %v", err)
+	}
+	if len(iids) != 2 || iids[1].SystemId != "c2" {
+		t.Fatalf("got %d IIDs, want c1 and c2", len(iids))
+	}
+}

@@ -12,12 +12,16 @@ package resources
 
 import (
 	"fmt"
+	"sync"
 
 	cblog "github.com/cloud-barista/cb-log"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 )
 
 var imgInfoMap map[string][]*irs.ImageInfo
+
+// imgMapLock guards imgInfoMap: concurrent map read and write ends the whole process.
+var imgMapLock = new(sync.RWMutex)
 
 type MockImageHandler struct {
 	MockName string
@@ -36,6 +40,8 @@ func PrepareVMImage(mockName string) {
 	cblogger := cblog.GetLogger("CB-SPIDER")
 	cblogger.Info("Mock Driver: called PrepareVMImage()!")
 
+	imgMapLock.Lock()
+	defer imgMapLock.Unlock()
 	if imgInfoMap[mockName] != nil {
 		return
 	}
@@ -124,9 +130,11 @@ func (imageHandler *MockImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo)
 	}
 
 	// (2) insert ImageInfo into global Map
-	imgInfoList, _ := imgInfoMap[mockName]
+	imgMapLock.Lock()
+	imgInfoList := imgInfoMap[mockName]
 	imgInfoList = append(imgInfoList, &imageInfo)
 	imgInfoMap[mockName] = imgInfoList
+	imgMapLock.Unlock()
 
 	return imageInfo, nil
 }
@@ -136,6 +144,8 @@ func (imageHandler *MockImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	cblogger.Info("Mock Driver: called ListImage()!")
 
 	mockName := imageHandler.MockName
+	imgMapLock.RLock()
+	defer imgMapLock.RUnlock()
 	imgInfoList, ok := imgInfoMap[mockName]
 	if !ok {
 		return []*irs.ImageInfo{}, nil
@@ -169,13 +179,10 @@ func (imageHandler *MockImageHandler) DeleteImage(imageIID irs.IID) (bool, error
 	cblogger := cblog.GetLogger("CB-SPIDER")
 	cblogger.Info("Mock Driver: called DeleteImage()!")
 
-	imgInfoList, err := imageHandler.ListImage()
-	if err != nil {
-		cblogger.Error(err)
-		return false, err
-	}
-
 	mockName := imageHandler.MockName
+	imgMapLock.Lock()
+	defer imgMapLock.Unlock()
+	imgInfoList := append([]*irs.ImageInfo{}, imgInfoMap[mockName]...)
 	for idx, info := range imgInfoList {
 		if info.IId.SystemId == imageIID.SystemId {
 			imgInfoList = append(imgInfoList[:idx], imgInfoList[idx+1:]...)

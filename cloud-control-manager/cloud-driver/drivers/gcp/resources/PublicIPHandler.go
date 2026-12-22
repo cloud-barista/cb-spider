@@ -30,13 +30,26 @@ type GCPPublicIPHandler struct {
 	Credential idrv.CredentialInfo
 }
 
+// listAllAddresses reads every page of the regional address list (a page holds at most 500).
+func (h *GCPPublicIPHandler) listAllAddresses(projectID string) (*compute.AddressList, error) {
+	all := &compute.AddressList{}
+	err := h.Client.Addresses.List(projectID, h.Region.Region).Pages(h.Ctx, func(page *compute.AddressList) error {
+		all.Items = append(all.Items, page.Items...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return all, nil
+}
+
 // ListIID returns all regional External IP addresses.
 func (h *GCPPublicIPHandler) ListIID() ([]*irs.IID, error) {
 	hiscallInfo := GetCallLogScheme(h.Region, call.PUBLICIP, "ListIID", "addresses.list()")
 	start := call.Start()
 
 	projectID := h.Credential.ProjectID
-	result, err := h.Client.Addresses.List(projectID, h.Region.Region).Context(h.Ctx).Do()
+	result, err := h.listAllAddresses(projectID)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
 		cblogger.Error(err)
@@ -88,7 +101,7 @@ func (h *GCPPublicIPHandler) ListPublicIP() ([]*irs.PublicIPInfo, error) {
 	start := call.Start()
 
 	projectID := h.Credential.ProjectID
-	result, err := h.Client.Addresses.List(projectID, h.Region.Region).Context(h.Ctx).Do()
+	result, err := h.listAllAddresses(projectID)
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
 		cblogger.Error(err)

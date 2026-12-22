@@ -117,10 +117,8 @@ func (nlbHandler *IbmNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		go func() {
 			defer wait.Done()
 			info, getErr := nlbHandler.setterNLB(nlb)
-			if getErr != nil && isIbmNotFoundError(getErr) {
-				// The load balancer (or a part of it) was deleted after the list: leave it out.
-				// Its pools and listeners are children of the load balancer, and its VPC cannot
-				// be deleted while it exists, so a not-found here means it is being deleted.
+			if getErr != nil && isIbmNotFoundError(getErr) && nlbHandler.isNLBGone(ibmStringValue(nlb.ID)) {
+				// The load balancer was deleted after the list (a re-read returns 404): leave it out.
 				cblogger.Infof("ListNLB: NLB %s is gone, so it is left out: %v", ibmStringValue(nlb.Name), getErr)
 				return
 			}
@@ -1012,26 +1010,37 @@ func (nlbHandler *IbmNLBHandler) getListenerInfo(nlb vpcv1.LoadBalancer) (irs.Li
 	listenerInfo.KeyValueList = irs.StructToKeyValueList(listenerInfo)
 	return listenerInfo, nil
 }
+
+// getVPCIID returns the VPC of the NLB's first subnet. A missing subnet or VPC leaves the IID
+// empty without an error; any other lookup error is returned with its cause.
 func (nlbHandler *IbmNLBHandler) getVPCIID(nlb vpcv1.LoadBalancer) (irs.IID, error) {
-	if len(nlb.Subnets) < 1 {
-		return irs.IID{}, errors.New("not found Subnets")
+	if len(nlb.Subnets) < 1 || nlb.Subnets[0].ID == nil {
+		return irs.IID{}, nil
 	}
-	cbOnlyOneSubnet := nlb.Subnets[0]
+	subnetID := *nlb.Subnets[0].ID
 
 	getSubnetOptions := vpcv1.GetSubnetOptions{}
-	getSubnetOptions.SetID(*cbOnlyOneSubnet.ID)
-	// TODO : GET the VPC info
-	rawSubnet, _, err := nlbHandler.VpcService.GetSubnetWithContext(nlbHandler.Ctx, &getSubnetOptions)
+	getSubnetOptions.SetID(subnetID)
+	rawSubnet, res, err := nlbHandler.VpcService.GetSubnetWithContext(nlbHandler.Ctx, &getSubnetOptions)
 	if err != nil {
-		return irs.IID{}, errors.New("not found Subnets")
+		if isIbmHTTPNotFound(res) {
+			return irs.IID{}, nil
+		}
+		return irs.IID{}, fmt.Errorf("failed to get the subnet %s: %w", subnetID, err)
 	}
-	if rawSubnet.VPC != nil {
-		return irs.IID{
-			NameId:   *rawSubnet.VPC.Name,
-			SystemId: *rawSubnet.VPC.ID,
-		}, nil
+	if rawSubnet == nil || rawSubnet.VPC == nil {
+		return irs.IID{}, nil
 	}
-	return irs.IID{}, errors.New("not found Subnets")
+	return irs.IID{
+		NameId:   ibmStringValue(rawSubnet.VPC.Name),
+		SystemId: ibmStringValue(rawSubnet.VPC.ID),
+	}, nil
+}
+
+// isNLBGone reports whether the load balancer no longer exists (HTTP 404).
+func (nlbHandler *IbmNLBHandler) isNLBGone(nlbID string) bool {
+	_, res, err := nlbHandler.VpcService.GetLoadBalancerWithContext(nlbHandler.Ctx, &vpcv1.GetLoadBalancerOptions{ID: core.StringPtr(nlbID)})
+	return err != nil && isIbmHTTPNotFound(res)
 }
 
 func (nlbHandler *IbmNLBHandler) getHealthCheckerInfo(nlb vpcv1.LoadBalancer) (irs.HealthCheckerInfo, error) {

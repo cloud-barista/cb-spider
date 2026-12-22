@@ -869,8 +869,8 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 			return nil, err
 		}
 
-		if jsonMasterUrl["api_server_endpoint"] != nil {
-			endpoint = jsonMasterUrl["api_server_endpoint"].(string)
+		if v, ok := jsonMasterUrl["api_server_endpoint"].(string); ok {
+			endpoint = v
 		}
 	}
 
@@ -1010,6 +1010,9 @@ func (ach *AlibabaClusterHandler) getClusterInfo(regionId, clusterId string) (*i
 	}
 
 	for _, np := range nodepools {
+		if np == nil || np.NodepoolInfo == nil {
+			continue
+		}
 		ngId := tea.StringValue(np.NodepoolInfo.NodepoolId)
 		nodeGroupInfo, err := ach.getNodeGroupInfo(clusterId, ngId)
 		if err != nil {

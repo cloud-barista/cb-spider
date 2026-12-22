@@ -164,13 +164,28 @@ func DescribeImages(client *cvm.Client, myImageIIDs []irs.IID, imageTypes []stri
 		}
 	}
 
-	response, err := client.DescribeImages(request)
-	if err != nil {
-		cblogger.Error(err)
-		return nil, err
+	// DescribeImages returns 20 images by default: read every page (at most 100 per page),
+	// so a list with more images is not cut short.
+	var offset uint64 = 0
+	limit := uint64(100)
+	var imageSet []*cvm.Image
+	for {
+		request.Offset = &offset
+		request.Limit = &limit
+		response, err := client.DescribeImages(request)
+		if err != nil {
+			cblogger.Error(err)
+			return nil, err
+		}
+		imageSet = append(imageSet, response.Response.ImageSet...)
+		if len(response.Response.ImageSet) == 0 || response.Response.TotalCount == nil ||
+			int64(len(imageSet)) >= *response.Response.TotalCount {
+			break
+		}
+		offset += limit
 	}
 
-	return response.Response.ImageSet, nil
+	return imageSet, nil
 }
 
 // imageTypes : PUBLIC_IMAGE, SHARED_IMAGE, PRIVATE_IMAGE

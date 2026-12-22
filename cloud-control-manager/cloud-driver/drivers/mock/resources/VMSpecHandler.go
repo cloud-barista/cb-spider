@@ -13,12 +13,16 @@ package resources
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	cblog "github.com/cloud-barista/cb-log"
 	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 )
 
 var vmSpecInfoMap map[string][]*irs.VMSpecInfo
+
+// vmSpecMapLock guards vmSpecInfoMap: concurrent map read and write ends the whole process.
+var vmSpecMapLock = new(sync.RWMutex)
 
 type MockVMSpecHandler struct {
 	MockName string
@@ -36,6 +40,8 @@ func PrepareVMSpec(mockName string) {
 	cblogger := cblog.GetLogger("CB-SPIDER")
 	cblogger.Info("Mock Driver: called prepare()!")
 
+	vmSpecMapLock.Lock()
+	defer vmSpecMapLock.Unlock()
 	if vmSpecInfoMap[mockName] != nil {
 		return
 	}
@@ -55,6 +61,8 @@ func (vmSpecHandler *MockVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, error) 
 
 	mockName := vmSpecHandler.MockName
 
+	vmSpecMapLock.RLock()
+	defer vmSpecMapLock.RUnlock()
 	infoList, ok := vmSpecInfoMap[mockName]
 	if !ok {
 		return []*irs.VMSpecInfo{}, nil

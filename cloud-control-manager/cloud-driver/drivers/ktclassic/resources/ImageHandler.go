@@ -72,7 +72,7 @@ func (imageHandler *KtCloudImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	}
 
 	if len(result.Listavailableproducttypesresponse.ProductTypes) < 1 {
-		return []*irs.ImageInfo{}, errors.New("Failed to Find Product Types!!")
+		return []*irs.ImageInfo{}, nil // no product type is an empty list, not an error
 	}
 
 	// ### In order to remove the list of identical duplicates over and over again

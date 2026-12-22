@@ -250,10 +250,14 @@ func (handler *IbmRDBMSHandler) ListIID() ([]*irs.IID, error) {
 	// List PostgreSQL instances
 	pgIIDs, err := handler.listResourceInstancesByType(ibmServiceIDPG)
 	if err != nil {
-		cblogger.Warn("Failed to list PostgreSQL instances: ", err)
-	} else {
-		iidList = append(iidList, pgIIDs...)
+		// As in ListRDBMS: a partial list would hide the PostgreSQL instances.
+		err = fmt.Errorf("failed to list the PostgreSQL instances: %w", err)
+		hiscallInfo.ElapsedTime = call.Elapsed(start)
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return nil, err
 	}
+	iidList = append(iidList, pgIIDs...)
 
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	calllogger.Info(call.String(hiscallInfo))

@@ -100,7 +100,7 @@ func (vmSpecHandler *KtCloudVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, erro
 	}
 
 	if len(productList.Listavailableproducttypesresponse.ProductTypes) < 1 {
-		return nil, errors.New("Failed to Find Any Product types!!")
+		return []*irs.VMSpecInfo{}, nil // no product type is an empty list, not an error
 	}
 
 	vmSpecMap := make(map[string]*irs.VMSpecInfo)
@@ -166,6 +166,10 @@ func (vmSpecHandler *KtCloudVMSpecHandler) mappingVMSpecInfo(productType *ktsdk.
 
 	// Split the string based on " " (space) using the Split function
 	specSlice := strings.Split(ktVMSpecString, " ")
+	// The description is expected as "<name> <N>vCore <M>GB ..."; keep indexes safe for any other text.
+	for len(specSlice) < 3 {
+		specSlice = append(specSlice, "")
+	}
 
 	productVCpu := strings.Replace(specSlice[1], "C", "c", 1) // If there is an uppercase C, change it to lowercase c ex) 1vCore -> 1vcore
 	productVCpu = strings.TrimSuffix(productVCpu, "vcore")    // Remove 'vcore' from the right side of the string

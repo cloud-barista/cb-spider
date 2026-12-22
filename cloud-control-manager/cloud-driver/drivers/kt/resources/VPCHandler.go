@@ -145,7 +145,7 @@ func (vpcHandler *KTVpcVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	pager := networks.List(vpcHandler.NetworkClient, listOpts)
 	loggingInfo(callLogInfo, start)
 
-	var vpcInfoList []*irs.VPCInfo
+	vpcInfoList := []*irs.VPCInfo{}
 	err := pager.EachPage(func(page pagination.Page) (bool, error) {
 		vpcs, err := networks.ExtractVPCs(page)
 		if err != nil {
@@ -155,9 +155,8 @@ func (vpcHandler *KTVpcVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		}
 
 		if len(vpcs) < 1 {
-			newErr := fmt.Errorf("Failed to Get Any VPC Info.")
-			cblogger.Infof("No VPC found : %v", newErr)
-			return false, newErr
+			cblogger.Info("No VPC found")
+			return false, nil // no VPC is an empty list, not an error
 		}
 
 		for _, vpc := range vpcs {
@@ -856,7 +855,7 @@ func (vpcHandler *KTVpcVPCHandler) getVPCIdWithTierNetId(tierNetworkId string) (
 			return nil, newErr
 		}
 	}
-	if !strings.EqualFold(subnetAdrsList[0].VpcID, "") {
+	if len(subnetAdrsList) > 0 && !strings.EqualFold(subnetAdrsList[0].VpcID, "") {
 		cblogger.Infof("# VPC ID : [%s]", subnetAdrsList[0].VpcID)
 	}
 
@@ -920,7 +919,7 @@ func (vpcHandler *KTVpcVPCHandler) getVPCIdWithTierRefId(tierRefId string) (*str
 			return nil, newErr
 		}
 	}
-	if !strings.EqualFold(subnetAdrsList[0].VpcID, "") {
+	if len(subnetAdrsList) > 0 && !strings.EqualFold(subnetAdrsList[0].VpcID, "") {
 		cblogger.Infof("# VPC ID : [%s]", subnetAdrsList[0].VpcID)
 	}
 
@@ -947,7 +946,7 @@ func (vpcHandler *KTVpcVPCHandler) ListIID() ([]*irs.IID, error) {
 	pager := networks.List(vpcHandler.NetworkClient, listOpts)
 	loggingInfo(callLogInfo, start)
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	err := pager.EachPage(func(page pagination.Page) (bool, error) {
 		vpcs, err := networks.ExtractVPCs(page)
 		if err != nil {
@@ -957,9 +956,8 @@ func (vpcHandler *KTVpcVPCHandler) ListIID() ([]*irs.IID, error) {
 		}
 
 		if len(vpcs) < 1 {
-			newErr := fmt.Errorf("Failed to Get Any VPC Info.")
-			cblogger.Infof("No VPC found : %v", newErr)
-			return false, newErr
+			cblogger.Info("No VPC found")
+			return false, nil // no VPC is an empty list, not an error
 		}
 
 		for _, vpc := range vpcs {

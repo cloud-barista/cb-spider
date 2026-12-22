@@ -1299,7 +1299,7 @@ func (nlbHandler *KTVpcNLBHandler) mappingNlbInfo(nlb *ktvpclb.LoadBalancer) (ir
 	}
 
 	var publicIp string
-	if countNlbKvList(*nlbDbInfo) > 0 {
+	if nlbDbInfo != nil && countNlbKvList(*nlbDbInfo) > 0 {
 		for _, kv := range nlbDbInfo.KeyValueInfoList {
 			if kv.Key == "PublicIP" {
 				publicIp = kv.Value

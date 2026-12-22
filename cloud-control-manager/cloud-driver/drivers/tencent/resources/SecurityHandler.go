@@ -402,6 +402,9 @@ func (securityHandler *TencentSecurityHandler) GetSecurityRuleInfo(securityIID i
 	var securityRuleInfos []irs.SecurityRuleInfo
 	var ingress []irs.SecurityRuleInfo
 	var egress []irs.SecurityRuleInfo
+	if response.Response.SecurityGroupPolicySet == nil {
+		return &securityRuleInfos, nil
+	}
 	ingress, err = securityHandler.ExtractPolicyGroups(response.Response.SecurityGroupPolicySet.Ingress, "inbound")
 	if err != nil {
 		cblogger.Error(err)
@@ -428,6 +431,10 @@ func (securityHandler *TencentSecurityHandler) ExtractPolicyGroups(policyGroups 
 	var toPort string
 
 	for _, curPolicy := range policyGroups {
+		// A rule that uses a service or address template has no Port, CidrBlock or Protocol.
+		if curPolicy == nil || curPolicy.Port == nil {
+			continue
+		}
 		if len(*curPolicy.Port) > 0 {
 
 			// The web UI probably cannot enter this, but parse by comma first and then handle the dash (-) just in case.
@@ -448,8 +455,8 @@ func (securityHandler *TencentSecurityHandler) ExtractPolicyGroups(policyGroups 
 
 				securityRuleInfo := irs.SecurityRuleInfo{
 					Direction:  direction, // "inbound | outbound"
-					CIDR:       *curPolicy.CidrBlock,
-					IPProtocol: *curPolicy.Protocol,
+					CIDR:       derefString(curPolicy.CidrBlock),
+					IPProtocol: derefString(curPolicy.Protocol),
 					FromPort:   fromPort,
 					ToPort:     toPort,
 				}

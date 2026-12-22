@@ -615,17 +615,20 @@ func ConvertIbmRuleToCBRuleInfo(rule vpcv1.SecurityGroupRuleIntf) (*irs.Security
 	jsonRuleMap := make(map[string]json.RawMessage)
 	unmarshalErr := json.Unmarshal(jsonRuleBytes, &jsonRuleMap)
 	if unmarshalErr != nil {
-		return nil, err
+		return nil, unmarshalErr
 	}
 	remoteJson := jsonRuleMap["remote"]
 
 	var remote vpcv1.SecurityGroupRuleRemote
 	unmarshalErr = json.Unmarshal(remoteJson, &remote)
 	if unmarshalErr != nil {
-		return nil, err
+		return nil, unmarshalErr
 	}
 	var ruleProtocolAll vpcv1.SecurityGroupRuleProtocolAny
 	_ = json.Unmarshal(jsonRuleBytes, &ruleProtocolAll)
+	if ruleProtocolAll.Protocol == nil {
+		return nil, errors.New("the security group rule has no protocol")
+	}
 	protocol := convertRuleProtocolIBMToCB(*ruleProtocolAll.Protocol)
 	cidr := "0.0.0.0/0"
 	if remote.CIDRBlock != nil {
@@ -634,7 +637,15 @@ func ConvertIbmRuleToCBRuleInfo(rule vpcv1.SecurityGroupRuleIntf) (*irs.Security
 	if protocol == "tcp" || protocol == "udp" {
 		var ruleProtocolTcpUdp vpcv1.SecurityGroupRulePrototypeSecurityGroupRuleProtocolTcpudp
 		_ = json.Unmarshal(jsonRuleBytes, &ruleProtocolTcpUdp)
-		from, to := convertRulePortRangeIBMToCB(*ruleProtocolTcpUdp.PortMin, *ruleProtocolTcpUdp.PortMax)
+		// PortMin and PortMax are omitted for a rule that allows every port.
+		portMin, portMax := int64(1), int64(65535)
+		if ruleProtocolTcpUdp.PortMin != nil {
+			portMin = *ruleProtocolTcpUdp.PortMin
+		}
+		if ruleProtocolTcpUdp.PortMax != nil {
+			portMax = *ruleProtocolTcpUdp.PortMax
+		}
+		from, to := convertRulePortRangeIBMToCB(portMin, portMax)
 		ruleInfo := irs.SecurityRuleInfo{
 			IPProtocol: protocol,
 			Direction:  *ruleProtocolTcpUdp.Direction,

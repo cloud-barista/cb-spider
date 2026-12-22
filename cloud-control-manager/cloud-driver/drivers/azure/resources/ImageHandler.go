@@ -292,7 +292,8 @@ func (imageHandler *AzureImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 
 	wait.Add(len(publisherNames))
 	for _, pName := range publisherNames {
-		go func(imageHandler *AzureImageHandler, wait *sync.WaitGroup, mutex *sync.Mutex, errList []string, errMutex *sync.Mutex, pName string) {
+		// errList is passed by pointer: appending to a copied slice header never reached the check below.
+		go func(imageHandler *AzureImageHandler, wait *sync.WaitGroup, mutex *sync.Mutex, errList *[]string, errMutex *sync.Mutex, pName string) {
 			defer wait.Done()
 
 			var oNameRespArray []*armcompute.VirtualMachineImageResource
@@ -306,8 +307,11 @@ func (imageHandler *AzureImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 					}
 
 					cblogger.Error(err)
+					if isAzureNotFound(err) {
+						return // the publisher has no offers here
+					}
 					errMutex.Lock()
-					errList = append(errList, err.Error())
+					*errList = append(*errList, err.Error())
 					errMutex.Unlock()
 
 					return
@@ -412,8 +416,11 @@ func (imageHandler *AzureImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 										}
 
 										cblogger.Error(err)
+										if isAzureNotFound(err) {
+											return // the image version is gone
+										}
 										errMutex.Lock()
-										errList = append(errList, err.Error())
+										*errList = append(*errList, err.Error())
 										errMutex.Unlock()
 
 										return
@@ -444,7 +451,7 @@ func (imageHandler *AzureImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 				}(&wait2, offerNames[i])
 			}
 			wait2.Wait()
-		}(imageHandler, &wait, mutex, errList, errMutex, pName)
+		}(imageHandler, &wait, mutex, &errList, errMutex, pName)
 	}
 	wait.Wait()
 

@@ -799,8 +799,11 @@ func (ic *IbmClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo i
 
 	var subnetIID irs.IID
 	for _, ip := range target.Ips {
-		if strings.Contains(*ip.Name, irsCluster.IId.SystemId) {
-			subnetId := strings.Split(*ip.Href, "/")[5]
+		if strings.Contains(ibmStringValue(ip.Name), irsCluster.IId.SystemId) {
+			subnetId := ibmSubnetIDFromReservedIPHref(ibmStringValue(ip.Href))
+			if subnetId == "" {
+				continue
+			}
 			rawSubnet, _, getRawSubnetErr := ic.VpcService.GetSubnet(&vpcv1.GetSubnetOptions{
 				ID: core.StringPtr(subnetId),
 			})
@@ -1683,7 +1686,7 @@ func (ic *IbmClusterHandler) getAddonInfo(clusterId string, resourceGroupId stri
 			cblogger.Error(marshalErr)
 		}
 		keyValues = append(keyValues, irs.KeyValue{
-			Key:   *clusterAddon.Name,
+			Key:   ibmStringValue(clusterAddon.Name),
 			Value: string(addonJsonValue),
 		})
 	}
@@ -2195,8 +2198,11 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 
 	var subnetIIDs []irs.IID
 	for _, ip := range target.Ips {
-		if strings.Contains(*ip.Name, rawCluster.Id) {
-			subnetId := strings.Split(*ip.Href, "/")[5]
+		if strings.Contains(ibmStringValue(ip.Name), rawCluster.Id) {
+			subnetId := ibmSubnetIDFromReservedIPHref(ibmStringValue(ip.Href))
+			if subnetId == "" {
+				continue
+			}
 			rawSubnet, _, getRawSubnetErr := ic.VpcService.GetSubnet(&vpcv1.GetSubnetOptions{
 				ID: core.StringPtr(subnetId),
 			})
@@ -2830,4 +2836,16 @@ func applyIBMNodeGroupScalingInfo(nodeGroups []irs.NodeGroupInfo, data string) e
 		}
 	}
 	return nil
+}
+
+// ibmSubnetIDFromReservedIPHref returns the subnet ID from a reserved IP href
+// (".../v1/subnets/<subnet-id>/reserved_ips/<id>"), or "" when the href has another form.
+func ibmSubnetIDFromReservedIPHref(href string) string {
+	parts := strings.Split(href, "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == "subnets" {
+			return parts[i+1]
+		}
+	}
+	return ""
 }

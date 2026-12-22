@@ -223,6 +223,9 @@ func (vpcHandler *KtCloudVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	// File list on the local directory
 	dirFiles, readRrr := os.ReadDir(vpcFilePath)
 	if readRrr != nil {
+		if os.IsNotExist(readRrr) {
+			return []*irs.VPCInfo{}, nil // no VPC folder yet: no VPC, not an error
+		}
 		return nil, readRrr
 	}
 
@@ -431,6 +434,9 @@ func (vpcHandler *KtCloudVPCHandler) ListIID() ([]*irs.IID, error) {
 	// File list on the local directory
 	dirFiles, readRrr := os.ReadDir(vpcFilePath)
 	if readRrr != nil {
+		if os.IsNotExist(readRrr) {
+			return []*irs.IID{}, nil // no VPC folder yet: no VPC, not an error
+		}
 		return nil, readRrr
 	}
 
