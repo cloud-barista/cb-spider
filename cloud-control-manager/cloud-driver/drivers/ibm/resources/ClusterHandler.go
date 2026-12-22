@@ -459,7 +459,16 @@ func (ic *IbmClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	for _, cluster := range clusterList {
 		go func() {
 			defer wait.Done()
+			// IKS keeps a removed cluster listed with state "deleted": leave it out, as GetCluster reports it as not found.
+			if strings.EqualFold(ibmStringValue(cluster.State), clusterStateDeleted) {
+				return
+			}
 			irsCluster, getIrsClusterErr := ic.GetCluster(irs.IID{SystemId: ibmStringValue(cluster.ID)})
+			if errors.Is(getIrsClusterErr, errIbmClusterNotFound) {
+				// The cluster was deleted after the list: leave it out.
+				cblogger.Infof("ListCluster: cluster %s is gone, so it is left out: %v", ibmStringValue(cluster.Name), getIrsClusterErr)
+				return
+			}
 			if getIrsClusterErr != nil {
 				// Keep the cluster with the fields of the list response, and report the failed lookup.
 				cblogger.Error(getIrsClusterErr)
@@ -538,7 +547,7 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 	} else {
 		cluster = clusterIID.NameId
 	}
-	rawClusters, _, getClustersErr := ic.ClusterService.VpcGetClusterWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetClusterOptions{
+	rawClusters, getClustersRes, getClustersErr := ic.ClusterService.VpcGetClusterWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetClusterOptions{
 		Cluster:            core.StringPtr(cluster),
 		XAuthResourceGroup: core.StringPtr(resourceGroupId),
 		ShowResources:      core.StringPtr("true"),
@@ -546,6 +555,9 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 	if getClustersErr != nil {
 		cblogger.Error(getClustersErr)
 		LoggingError(hiscallInfo, getClustersErr)
+		if isIbmHTTPNotFound(getClustersRes) {
+			return irs.ClusterInfo{}, fmt.Errorf("failed to Get Cluster. err = %s: %w", getClustersErr, errIbmClusterNotFound)
+		}
 		return irs.ClusterInfo{}, fmt.Errorf("failed to Get Cluster. err = %s", getClustersErr)
 	}
 
@@ -557,7 +569,7 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 			// from the dashboard. Report it as not found, so that the delete flow ends
 			// right away and ListCluster leaves it out.
 			if strings.EqualFold(rawCluster.State, clusterStateDeleted) {
-				notFoundErr := fmt.Errorf("failed to get cluster: cluster '%s' not found (state: %s)", cluster, rawCluster.State)
+				notFoundErr := fmt.Errorf("failed to get cluster: cluster '%s' not found (state: %s): %w", cluster, rawCluster.State, errIbmClusterNotFound)
 				LoggingError(hiscallInfo, notFoundErr)
 				return irs.ClusterInfo{}, notFoundErr
 			}
@@ -572,10 +584,14 @@ func (ic *IbmClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, er
 		}
 	}
 
-	notFoundErr := fmt.Errorf("failed to get cluster: cluster '%s' not found", cluster)
+	notFoundErr := fmt.Errorf("failed to get cluster: cluster '%s' not found: %w", cluster, errIbmClusterNotFound)
 	LoggingError(hiscallInfo, notFoundErr)
 	return irs.ClusterInfo{}, notFoundErr
 }
+
+// errIbmClusterNotFound marks a GetCluster error that says the cluster itself does not exist
+// (HTTP 404, no match, or IKS state "deleted"). ListCluster leaves such a cluster out.
+var errIbmClusterNotFound = errors.New("the cluster does not exist")
 
 // GenerateClusterToken generates a token for cluster authentication
 // IBM does not support dynamic token generation yet
@@ -2083,24 +2099,27 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 
 	resourceGroupId, getResourceGroupErr := ic.getDefaultResourceGroupId()
 	if getResourceGroupErr != nil {
-		return irs.ClusterInfo{}, getResourceGroupErr
+		return irs.ClusterInfo{}, fmt.Errorf("failed to get the default resource group: %w", getResourceGroupErr)
 	}
 
 	// Get VPC Infos
+	if len(rawCluster.Vpcs) < 1 {
+		return irs.ClusterInfo{}, fmt.Errorf("the cluster %s has no VPC", rawCluster.Id)
+	}
 	vpcIID := irs.IID{
 		NameId:   "",
 		SystemId: rawCluster.Vpcs[0],
 	}
 	vpcInfo, getVPCErr := GetRawVPC(vpcIID, ic.VpcService, ic.Ctx)
 	if getVPCErr != nil {
-		return irs.ClusterInfo{}, getVPCErr
+		return irs.ClusterInfo{}, fmt.Errorf("failed to get the VPC %s of cluster %s: %w", vpcIID.SystemId, rawCluster.Id, getVPCErr)
 	}
 	vpcIID.NameId = *vpcInfo.Name
 
 	// Get Addon Infos
 	clusterAddons, getAddonErr := ic.getAddonInfo(rawCluster.Id, resourceGroupId)
 	if getAddonErr != nil {
-		return irs.ClusterInfo{}, getAddonErr
+		return irs.ClusterInfo{}, fmt.Errorf("failed to get the addons of cluster %s: %w", rawCluster.Id, getAddonErr)
 	}
 
 	// Get Worker pool Infos
@@ -2109,7 +2128,7 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 		XAuthResourceGroup: core.StringPtr(resourceGroupId),
 	})
 	if getWorkerPoolErr != nil {
-		return irs.ClusterInfo{}, getWorkerPoolErr
+		return irs.ClusterInfo{}, fmt.Errorf("failed to get the worker pools of cluster %s: %w", rawCluster.Id, getWorkerPoolErr)
 	}
 
 	var nodeGroupList []irs.NodeGroupInfo
@@ -2122,7 +2141,7 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 			Pool:               core.StringPtr(element.Id),
 		})
 		if getWorkersErr != nil {
-			return irs.ClusterInfo{}, getWorkersErr
+			return irs.ClusterInfo{}, fmt.Errorf("failed to get the workers of pool %s in cluster %s: %w", element.Id, rawCluster.Id, getWorkersErr)
 		}
 
 		var nodesIID []irs.IID
@@ -2164,7 +2183,7 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	// Get Network.Subnet Info
 	endpointGateways, getRawVpeListErr := getAllEndpointGateways(ic.VpcService, resourceGroupId)
 	if getRawVpeListErr != nil {
-		return irs.ClusterInfo{}, getRawVpeListErr
+		return irs.ClusterInfo{}, fmt.Errorf("failed to get the endpoint gateways of cluster %s: %w", rawCluster.Id, getRawVpeListErr)
 	}
 
 	var target vpcv1.EndpointGateway

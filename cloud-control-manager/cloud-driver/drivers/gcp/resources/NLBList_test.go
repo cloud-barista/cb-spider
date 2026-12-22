@@ -76,7 +76,55 @@ func TestListNLBKeepsNLBWhoseTargetPoolFails(t *testing.T) {
 			lookupErr = kv.Value
 		}
 	}
-	if !strings.Contains(lookupErr, "backend error") {
+	if !strings.Contains(lookupErr, "failed to get the target pool (VM group) of NLB nlb-1") || !strings.Contains(lookupErr, "backend error") {
 		t.Errorf("%s = %q, want the target pool error", nlbLookupErrorKey, lookupErr)
+	}
+}
+
+// TestListNLBLeavesOutNLBBeingDeleted checks that ListNLB leaves out an NLB whose target pool
+// is already gone (404), as DeleteNLB is removing it.
+func TestListNLBLeavesOutNLBBeingDeleted(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	if calllogger == nil {
+		calllogger = logrus.New()
+	}
+	const nlbRule = `{"name":"nlb-1","IPAddress":"10.0.0.9","IPProtocol":"TCP","portRange":"80-80",` +
+		`"loadBalancingScheme":"EXTERNAL","target":"https://x/projects/p/regions/r/targetPools/nlb-1"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		p := r.URL.Path
+		switch {
+		case strings.HasSuffix(p, "/regions/r/forwardingRules"):
+			_, _ = w.Write([]byte(`{"items":[` + nlbRule + `]}`))
+		case strings.HasSuffix(p, "/regions/r/forwardingRules/nlb-1"):
+			_, _ = w.Write([]byte(nlbRule))
+		case strings.HasSuffix(p, "/regions/r/targetPools/nlb-1"):
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":404,"message":"The resource 'targetPools/nlb-1' was not found"}}`))
+		default:
+			t.Errorf("unexpected request %s", p)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	svc, err := compute.NewService(context.Background(), option.WithEndpoint(srv.URL+"/"), option.WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := &GCPNLBHandler{
+		Region:     idrv.RegionInfo{Region: "r", Zone: "r-a"},
+		Ctx:        context.Background(),
+		Client:     svc,
+		Credential: idrv.CredentialInfo{ProjectID: "p"},
+	}
+
+	list, err := handler.ListNLB()
+	if err != nil {
+		t.Fatalf("ListNLB failed: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("got %d NLBs, want 0 (the NLB being deleted is left out)", len(list))
 	}
 }

@@ -1154,6 +1154,10 @@ func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs
 	vpcIID, vpcErr := nlbHandler.getVPCIIDBySubnetID(fmt.Sprintf("%v", raw["vip_subnet_id"]))
 	if vpcErr == nil {
 		nlbInfo.VpcIID = vpcIID
+	} else if nhnIsNotFound(vpcErr) {
+		// The subnet or VPC is gone (404): leave the VPC empty instead of reporting a lookup failure.
+		cblogger.Infof("the VPC of NLB %s is gone, so it is left empty: %v", nlbInfo.IId.SystemId, vpcErr)
+		vpcErr = nil
 	}
 
 	// Convert NHN loadbalancer_type to Spider Type
@@ -1197,11 +1201,11 @@ func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs
 func (nlbHandler *NhnCloudNLBHandler) getVPCIIDBySubnetID(subnetID string) (irs.IID, error) {
 	subnet, err := getVpcsubnetWithId(nlbHandler.NetworkClient, subnetID)
 	if err != nil {
-		return irs.IID{}, fmt.Errorf("failed to get the subnet %s of the NLB VIP: %v", subnetID, err)
+		return irs.IID{}, fmt.Errorf("failed to get the subnet %s of the NLB VIP: %w", subnetID, err)
 	}
 	vpc, err := vpcs.Get(nlbHandler.NetworkClient, subnet.VPCID).Extract()
 	if err != nil {
-		return irs.IID{}, fmt.Errorf("failed to get the VPC %s of subnet %s: %v", subnet.VPCID, subnetID, err)
+		return irs.IID{}, fmt.Errorf("failed to get the VPC %s of subnet %s: %w", subnet.VPCID, subnetID, err)
 	}
 	return irs.IID{NameId: vpc.Name, SystemId: vpc.ID}, nil
 }

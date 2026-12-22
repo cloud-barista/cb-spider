@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -96,7 +97,8 @@ func TestVMListsFailWhenAZoneCannotBeListed(t *testing.T) {
 }
 
 // TestListVMReadsBootDiskInVMZone: a VM in zone r-b (not the connection zone r-a). The boot disk
-// must be read in r-b; when that read fails the VM keeps a LookupError in its KeyValueList.
+// must be read in r-b. When that read fails the VM keeps a LookupError in its KeyValueList; when the
+// disk is gone (404, e.g. the VM is being deleted) the root disk fields are left empty without one.
 func TestListVMReadsBootDiskInVMZone(t *testing.T) {
 	if cblogger == nil {
 		cblogger = logrus.New()
@@ -104,7 +106,8 @@ func TestListVMReadsBootDiskInVMZone(t *testing.T) {
 	if calllogger == nil {
 		calllogger = logrus.New()
 	}
-	for _, diskOK := range []bool{true, false} {
+	for _, diskStatus := range []int{http.StatusOK, http.StatusNotFound, http.StatusInternalServerError} {
+		diskOK := diskStatus == http.StatusOK
 		var mu sync.Mutex
 		var diskGets []string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -126,9 +129,14 @@ func TestListVMReadsBootDiskInVMZone(t *testing.T) {
 				mu.Lock()
 				diskGets = append(diskGets, p)
 				mu.Unlock()
-				if !diskOK || !strings.Contains(p, "/zones/r-b/disks/d1") {
+				if !strings.Contains(p, "/zones/r-b/disks/d1") {
 					w.WriteHeader(http.StatusNotFound)
 					_, _ = w.Write([]byte(`{"error":{"code":404,"message":"disk not found"}}`))
+					return
+				}
+				if !diskOK {
+					w.WriteHeader(diskStatus)
+					_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"message":"disk error"}}`, diskStatus)
 					return
 				}
 				_, _ = w.Write([]byte(`{"name":"d1","sizeGb":"10","type":"https://x/projects/p/zones/r-b/diskTypes/pd-standard"}`))
@@ -161,6 +169,10 @@ func TestListVMReadsBootDiskInVMZone(t *testing.T) {
 		if diskOK {
 			if vm.RootDiskSize != "10" || vm.RootDiskType != "pd-standard" || lookupErr != "" {
 				t.Errorf("diskOK: got size %q type %q LookupError %q", vm.RootDiskSize, vm.RootDiskType, lookupErr)
+			}
+		} else if diskStatus == http.StatusNotFound {
+			if vm.RootDiskSize != "" || lookupErr != "" {
+				t.Errorf("disk gone: got size %q, LookupError %q; want empty size and no LookupError", vm.RootDiskSize, lookupErr)
 			}
 		} else if vm.RootDiskSize != "" || lookupErr == "" {
 			t.Errorf("disk fails: got size %q, LookupError %q; want empty size and a LookupError", vm.RootDiskSize, lookupErr)

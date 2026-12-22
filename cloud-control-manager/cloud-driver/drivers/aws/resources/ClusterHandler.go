@@ -412,6 +412,11 @@ func (ClusterHandler *AwsClusterHandler) ListCluster() ([]*irs.ClusterInfo, erro
 		name := aws.StringValue(clusterName)
 		clusterInfo, err := ClusterHandler.GetCluster(irs.IID{SystemId: name})
 		if err != nil {
+			if isEKSNotFound(err) {
+				// The cluster was deleted after ListClusters: leave it out, as GetCluster reports it as not found.
+				cblogger.Infof("ListCluster: cluster %s is gone, so it is left out: %v", name, err)
+				continue
+			}
 			// Keep the cluster with its name, and report the failed lookup.
 			cblogger.Error(err)
 			clusterInfo = irs.ClusterInfo{IId: irs.IID{SystemId: name}}
@@ -467,7 +472,7 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 		} else {
 			cblogger.Error(err.Error())
 		}
-		return irs.ClusterInfo{}, err
+		return irs.ClusterInfo{}, fmt.Errorf("failed to describe cluster %s: %w", clusterIID.SystemId, err)
 	}
 	callogger.Info(call.String(callLogInfo))
 
@@ -542,6 +547,7 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 	// Node group handling
 	resNodeGroupList, errNodeGroup := ClusterHandler.ListNodeGroup(clusterInfo.IId)
 	if errNodeGroup != nil {
+		errNodeGroup = fmt.Errorf("failed to get the node groups of cluster %s: %w", clusterIID.SystemId, errNodeGroup)
 		cblogger.Error(errNodeGroup)
 		return irs.ClusterInfo{}, errNodeGroup
 	}
@@ -558,6 +564,7 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 	// Addons handling
 	addons, err := ClusterHandler.ListAddons(clusterIID)
 	if err != nil {
+		err = fmt.Errorf("failed to get the addons of cluster %s: %w", clusterIID.SystemId, err)
 		cblogger.Error(err)
 		return irs.ClusterInfo{}, err
 	}

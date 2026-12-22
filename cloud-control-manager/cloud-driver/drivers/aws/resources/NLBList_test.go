@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,8 +98,8 @@ func TestListNLBKeepsNLBWhoseDetailsFail(t *testing.T) {
 	if bad.IId.NameId != "bad-nlb" || bad.IId.SystemId != "arn:bad-nlb" || bad.VpcIID.SystemId != "vpc-1" || !bad.CreatedTime.Equal(created) {
 		t.Errorf("bad-nlb base fields: got %+v", bad)
 	}
-	if got := lookupErr(bad); got == "" {
-		t.Errorf("bad-nlb: no %s in KeyValueList", nlbLookupErrorKey)
+	if got := lookupErr(bad); !strings.Contains(got, "failed to get the target group of NLB bad-nlb") || !strings.Contains(got, "Rate exceeded") {
+		t.Errorf("bad-nlb: %s = %q, want the target group error", nlbLookupErrorKey, got)
 	}
 }
 

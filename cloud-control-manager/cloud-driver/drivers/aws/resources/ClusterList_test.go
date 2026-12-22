@@ -2,6 +2,7 @@ package resources
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go/aws/request"
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/eks"
+	"github.com/aws/aws-sdk-go/service/elbv2"
 	"github.com/sirupsen/logrus"
 )
 
@@ -86,8 +88,59 @@ func TestListClusterReadsEveryPageAndKeepsFailedClusters(t *testing.T) {
 				lookupErr = kv.Value
 			}
 		}
-		if !strings.Contains(lookupErr, "Rate exceeded") {
+		if !strings.Contains(lookupErr, "failed to describe cluster "+want) || !strings.Contains(lookupErr, "Rate exceeded") {
 			t.Errorf("cluster %s: %s = %q, want the DescribeCluster error", want, clusterLookupErrorKey, lookupErr)
 		}
+	}
+}
+
+// TestListClusterLeavesOutDeletedCluster checks that ListCluster leaves out a cluster that was
+// deleted after ListClusters (ResourceNotFoundException), and keeps one whose lookup fails otherwise.
+func TestListClusterLeavesOutDeletedCluster(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	if calllogger == nil {
+		calllogger = logrus.New()
+	}
+	client := fakeEKS(t, func(r *request.Request) {
+		switch out := r.Data.(type) {
+		case *eks.ListClustersOutput:
+			out.Clusters = aws.StringSlice([]string{"gone", "busy"})
+		case *eks.DescribeClusterOutput:
+			if aws.StringValue(r.Params.(*eks.DescribeClusterInput).Name) == "gone" {
+				r.Error = awserr.New(eks.ErrCodeResourceNotFoundException, "No cluster found for name: gone.", nil)
+			} else {
+				r.Error = awserr.New("Throttling", "Rate exceeded", nil)
+			}
+		default:
+			t.Errorf("unexpected operation %s", r.Operation.Name)
+		}
+	})
+	handler := &AwsClusterHandler{Client: client}
+
+	list, err := handler.ListCluster()
+	if err != nil {
+		t.Fatalf("ListCluster failed: %v", err)
+	}
+	if len(list) != 1 || list[0].IId.SystemId != "busy" {
+		t.Fatalf("got %+v, want only the busy cluster", list)
+	}
+}
+
+func TestAwsNotFoundHelpers(t *testing.T) {
+	if !isAwsVolumeNotFound(awserr.New("404", "[vol-1] Volume Not Found", nil)) ||
+		!isAwsVolumeNotFound(fmt.Errorf("wrapped: %w", awserr.New("InvalidVolume.NotFound", "gone", nil))) {
+		t.Error("isAwsVolumeNotFound missed a not-found error")
+	}
+	if isAwsVolumeNotFound(awserr.New("Throttling", "Rate exceeded", nil)) {
+		t.Error("isAwsVolumeNotFound matched a throttling error")
+	}
+	if !isAwsLoadBalancerNotFound(fmt.Errorf("failed to get the listener of NLB a: %w",
+		awserr.New(elbv2.ErrCodeLoadBalancerNotFoundException, "gone", nil))) {
+		t.Error("isAwsLoadBalancerNotFound missed a wrapped LoadBalancerNotFound error")
+	}
+	if isAwsLoadBalancerNotFound(awserr.New(elbv2.ErrCodeTargetGroupNotFoundException, "gone", nil)) {
+		t.Error("isAwsLoadBalancerNotFound matched a target group error")
 	}
 }

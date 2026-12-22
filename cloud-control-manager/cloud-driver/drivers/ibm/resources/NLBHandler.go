@@ -117,6 +117,13 @@ func (nlbHandler *IbmNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		go func() {
 			defer wait.Done()
 			info, getErr := nlbHandler.setterNLB(nlb)
+			if getErr != nil && isIbmNotFoundError(getErr) {
+				// The load balancer (or a part of it) was deleted after the list: leave it out.
+				// Its pools and listeners are children of the load balancer, and its VPC cannot
+				// be deleted while it exists, so a not-found here means it is being deleted.
+				cblogger.Infof("ListNLB: NLB %s is gone, so it is left out: %v", ibmStringValue(nlb.Name), getErr)
+				return
+			}
 			if getErr != nil {
 				cblogger.Warn(fmt.Sprintf("ListNLB: failed to get details for NLB %s; using the list fields only: %v", ibmStringValue(nlb.Name), getErr))
 				LoggingError(hiscallInfo, getErr)
@@ -882,7 +889,7 @@ func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo
 	apiCallFunctions = append(apiCallFunctions, func(nlbInner vpcv1.LoadBalancer, nlbInfoInner *irs.NLBInfo) error {
 		vpcIId, err := nlbHandler.getVPCIID(nlbInner)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to get the VPC of NLB %s: %w", ibmStringValue(nlbInner.Name), err)
 		}
 		nlbInfoInner.VpcIID = vpcIId
 		return nil
@@ -891,7 +898,7 @@ func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo
 	apiCallFunctions = append(apiCallFunctions, func(nlbInner vpcv1.LoadBalancer, nlbInfoInner *irs.NLBInfo) error {
 		vmGroup, err := nlbHandler.getVMGroup(nlb)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to get the VM group (pool members) of NLB %s: %w", ibmStringValue(nlb.Name), err)
 		}
 		nlbInfo.VMGroup = vmGroup
 		return nil
@@ -900,7 +907,7 @@ func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo
 	apiCallFunctions = append(apiCallFunctions, func(nlbInner vpcv1.LoadBalancer, nlbInfoInner *irs.NLBInfo) error {
 		listenerInfo, err := nlbHandler.getListenerInfo(nlb)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to get the listener of NLB %s: %w", ibmStringValue(nlb.Name), err)
 		}
 		nlbInfo.Listener = listenerInfo
 		return nil
@@ -909,7 +916,7 @@ func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo
 	apiCallFunctions = append(apiCallFunctions, func(nlbInner vpcv1.LoadBalancer, nlbInfoInner *irs.NLBInfo) error {
 		healthCheckerInfo, err := nlbHandler.getHealthCheckerInfo(nlb)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to get the health checker of NLB %s: %w", ibmStringValue(nlb.Name), err)
 		}
 		nlbInfo.HealthChecker = healthCheckerInfo
 		return nil
@@ -941,7 +948,7 @@ func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo
 
 	// return all errors if occurs
 	if len(errList) > 0 {
-		return &irs.NLBInfo{}, errors.New(strings.Join(errList, "\n\t"))
+		return &irs.NLBInfo{}, errors.New(strings.Join(errList, "; "))
 	}
 
 	nlbInfo.CreatedTime = time.Time(*nlb.CreatedAt)

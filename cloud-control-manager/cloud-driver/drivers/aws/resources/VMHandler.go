@@ -600,6 +600,12 @@ func (vmHandler *AwsVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 // disk) failed and the related fields are left empty. Its value is the error message.
 const vmLookupErrorKey = "LookupError"
 
+// isAwsVolumeNotFound reports whether err from DescribeVolumneById says that the volume does not exist.
+func isAwsVolumeNotFound(err error) bool {
+	var aerr awserr.Error
+	return errors.As(err, &aerr) && (aerr.Code() == "404" || aerr.Code() == "InvalidVolume.NotFound")
+}
+
 func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Instance) irs.VMInfo {
 	cblogger.Debug("Instance", instance)
 
@@ -712,7 +718,10 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Ins
 				if diskIndex == 0 {
 					vmInfo.VMBlockDisk = *diskName
 					volumeInfo, err := DescribeVolumneById(vmHandler.Client, *volumeId)
-					if err != nil {
+					if err != nil && isAwsVolumeNotFound(err) {
+						// The root volume is gone (e.g. the VM is shutting down): leave the root disk fields empty.
+						cblogger.Infof("the root disk [%s] of VM [%s] is gone, so the root disk info is left empty: %v", *volumeId, aws.StringValue(instance.InstanceId), err)
+					} else if err != nil {
 						cblogger.Warnf("failed to get the root disk [%s] of VM [%s]: %v", *volumeId, aws.StringValue(instance.InstanceId), err)
 						lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the root disk %s: %v", *volumeId, err))
 					} else {
