@@ -105,8 +105,9 @@ func (nlbHandler *IbmNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		return nil, getErr
 	}
 
-	// A load balancer that cannot be read (e.g. one another service is still
-	// provisioning) is logged and left out, so it does not fail the whole list.
+	// A load balancer whose details cannot be read (e.g. one being deleted or one another
+	// service is still provisioning) must not fail the whole list: keep it with the fields
+	// from the list response and report the failure in its KeyValueList (key nlbLookupErrorKey).
 	infos := make([]*irs.NLBInfo, len(*nlbList))
 
 	var wait sync.WaitGroup
@@ -117,14 +118,10 @@ func (nlbHandler *IbmNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			defer wait.Done()
 			info, getErr := nlbHandler.setterNLB(nlb)
 			if getErr != nil {
-				name := ""
-				if nlb.Name != nil {
-					name = *nlb.Name
-				}
-				getErr = fmt.Errorf("failed to get NLB %s, skipping it: %v", name, getErr)
-				cblogger.Warn(getErr.Error())
+				cblogger.Warn(fmt.Sprintf("ListNLB: failed to get details for NLB %s; using the list fields only: %v", ibmStringValue(nlb.Name), getErr))
 				LoggingError(hiscallInfo, getErr)
-				return
+				info = ibmNLBBaseInfo(nlb)
+				info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: getErr.Error()})
 			}
 			infos[i] = info
 		}()
@@ -835,6 +832,37 @@ func checkVmGroupHealth(health string) bool {
 	return false
 }
 
+// nlbLookupErrorKey is the KeyValueList key that ListNLB sets on an NLB whose details
+// could not be read. Its value is the error message.
+const nlbLookupErrorKey = "LookupError"
+
+func ibmStringValue(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// ibmNLBBaseInfo builds the NLB fields that the load balancer list returns by itself.
+func ibmNLBBaseInfo(nlb vpcv1.LoadBalancer) *irs.NLBInfo {
+	nlbInfo := irs.NLBInfo{
+		IId: irs.IID{
+			NameId:   ibmStringValue(nlb.Name),
+			SystemId: ibmStringValue(nlb.ID),
+		},
+		Scope:        string(NLBRegionType),
+		Type:         string(NLBPublicType),
+		KeyValueList: irs.StructToKeyValueList(nlb),
+	}
+	if nlb.IsPublic != nil && !*nlb.IsPublic {
+		nlbInfo.Type = string(NLBInternalType)
+	}
+	if nlb.CreatedAt != nil {
+		nlbInfo.CreatedTime = time.Time(*nlb.CreatedAt)
+	}
+	return &nlbInfo
+}
+
 func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo, error) {
 	nlbInfo := irs.NLBInfo{
 		IId: irs.IID{
@@ -891,12 +919,15 @@ func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo
 	var wait sync.WaitGroup
 	wait.Add(len(apiCallFunctions))
 	var errList []string
+	var errMutex sync.Mutex
 
 	// define api call done behaviour
 	callAndWaitGroup := func(call func(rawNlb vpcv1.LoadBalancer, irsNlb *irs.NLBInfo) error) {
 		defer wait.Done()
 		if err := call(nlb, &nlbInfo); err != nil {
+			errMutex.Lock()
 			errList = append(errList, err.Error())
+			errMutex.Unlock()
 		}
 	}
 

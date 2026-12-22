@@ -622,16 +622,38 @@ func (NLBHandler *AwsNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			cblogger.Infof("%s Load balancer is not under management, so it is skipped - [%s]", *curNLB.Type, *curNLB.LoadBalancerName)
 			continue
 		}
-		nlbInfo, errNLBInfo := NLBHandler.GetNLB(irs.IID{SystemId: *curNLB.LoadBalancerArn})
+		// A load balancer whose details cannot be read (e.g. one being deleted) must not
+		// fail the whole list: keep it with the fields from DescribeLoadBalancers and
+		// report the failure in its KeyValueList (key nlbLookupErrorKey).
+		nlbInfo, errNLBInfo := NLBHandler.ExtractNLBInfo(curNLB)
 		if errNLBInfo != nil {
-			cblogger.Error(errNLBInfo.Error())
-			return nil, err
+			cblogger.Warnf("ListNLB: failed to get details for NLB [%s]; using the list fields only: %v", aws.StringValue(curNLB.LoadBalancerName), errNLBInfo)
+			nlbInfo = awsNLBBaseInfo(curNLB)
+			nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: errNLBInfo.Error()})
 		}
+		nlbInfo.TagList, _ = NLBHandler.TagHandler.ListTag(irs.NLB, nlbInfo.IId)
 
 		results = append(results, &nlbInfo)
 	}
 
 	return results, nil
+}
+
+// nlbLookupErrorKey is the KeyValueList key that ListNLB sets on an NLB whose details
+// could not be read. Its value is the error message.
+const nlbLookupErrorKey = "LookupError"
+
+// awsNLBBaseInfo builds the NLB fields that DescribeLoadBalancers returns by itself.
+func awsNLBBaseInfo(nlbResInfo *elbv2.LoadBalancer) irs.NLBInfo {
+	nlbInfo := irs.NLBInfo{
+		IId:          irs.IID{NameId: aws.StringValue(nlbResInfo.LoadBalancerName), SystemId: aws.StringValue(nlbResInfo.LoadBalancerArn)},
+		VpcIID:       irs.IID{SystemId: aws.StringValue(nlbResInfo.VpcId)},
+		Type:         "PUBLIC",
+		Scope:        "REGION",
+		CreatedTime:  aws.TimeValue(nlbResInfo.CreatedTime),
+		KeyValueList: irs.StructToKeyValueList(nlbResInfo),
+	}
+	return nlbInfo
 }
 
 // IsExistNLB checks whether an NLB with the given name already exists.
@@ -863,16 +885,7 @@ func (NLBHandler *AwsNLBHandler) ExtractHealthCheckerInfo(targetGroupArn string)
 }
 
 func (NLBHandler *AwsNLBHandler) ExtractNLBInfo(nlbResInfo *elbv2.LoadBalancer) (irs.NLBInfo, error) {
-	retNLBInfo := irs.NLBInfo{
-		IId:         irs.IID{NameId: *nlbResInfo.LoadBalancerName, SystemId: *nlbResInfo.LoadBalancerArn},
-		VpcIID:      irs.IID{SystemId: *nlbResInfo.VpcId},
-		Type:        "PUBLIC",
-		Scope:       "REGION",
-		CreatedTime: *nlbResInfo.CreatedTime,
-	}
-
-	// Use irs.StructToKeyValueList to populate KeyValueList
-	retNLBInfo.KeyValueList = irs.StructToKeyValueList(nlbResInfo)
+	retNLBInfo := awsNLBBaseInfo(nlbResInfo)
 
 	// VM group
 	cblogger.Info("VM Group information retrieval started")
