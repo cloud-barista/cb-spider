@@ -250,13 +250,13 @@ func (myImageHandler *NcpVpcMyImageHandler) myImageHypervisor(myImageIID irs.IID
 	cblogger.Info("NCP VPC Cloud Driver: called myImageHypervisor()")
 
 	if strings.EqualFold(myImageIID.SystemId, "") {
-		return "", fmt.Errorf("Invalid SystemId")
+		return "", fmt.Errorf("invalid MyImage SystemId")
 	}
 
 	imageHandler := NcpVpcImageHandler{RegionInfo: myImageHandler.RegionInfo, VMClient: myImageHandler.VMClient}
 	ncpImage, err := imageHandler.getNcpVpcImage(myImageIID.SystemId) // includes SELF (MyImage) images
 	if err != nil {
-		return "", fmt.Errorf("Failed to Get MyImage Info: [%v]", err)
+		return "", fmt.Errorf("failed to get the MyImage info: %v", err)
 	}
 	return ncpImageHypervisor(ncpImage), nil
 }
