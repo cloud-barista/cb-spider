@@ -96,6 +96,20 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 		publicImageId = vmReqInfo.ImageIID.SystemId
 		publicImageSpecId = vmReqInfo.VMSpecName
 
+		// Validate before any init script is created, so a rejected request leaves nothing behind.
+		imageHandler := NcpVpcImageHandler{RegionInfo: vmHandler.RegionInfo, VMClient: vmHandler.VMClient}
+		if kvmErr := imageHandler.checkKvmImage(publicImageId); kvmErr != nil {
+			cblogger.Error(kvmErr.Error())
+			LoggingError(callLogInfo, kvmErr)
+			return irs.VMInfo{}, kvmErr
+		}
+		reqDiskType, diskTypeErr := ncpKvmVolumeType(vmReqInfo.RootDiskType, true)
+		if diskTypeErr != nil {
+			cblogger.Error(diskTypeErr.Error())
+			LoggingError(callLogInfo, diskTypeErr)
+			return irs.VMInfo{}, diskTypeErr
+		}
+
 		if vmReqInfo.SkipDefaultUserSetup {
 			// No CB-Spider script (no cb-user template, no Windows password script): the VM keeps the
 			// image's native account; the login key is set natively (LoginKeyName). The user's
@@ -132,13 +146,6 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 				LoggingError(callLogInfo, newErr)
 				return irs.VMInfo{}, newErr
 			}
-		}
-
-		reqDiskType, diskTypeErr := ncpKvmVolumeType(vmReqInfo.RootDiskType, true)
-		if diskTypeErr != nil {
-			cblogger.Error(diskTypeErr.Error())
-			LoggingError(callLogInfo, diskTypeErr)
-			return irs.VMInfo{}, diskTypeErr
 		}
 
 		instanceReq = vserver.CreateServerInstancesRequest{
@@ -183,6 +190,20 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 		myImageHandler := NcpVpcMyImageHandler{
 			RegionInfo: vmHandler.RegionInfo,
 			VMClient:   vmHandler.VMClient,
+		}
+		// CB-Spider creates NCP VMs on KVM only; validate before any init script is created.
+		hypervisor, kvmErr := myImageHandler.myImageHypervisor(vmReqInfo.ImageIID)
+		if kvmErr != nil {
+			newErr := fmt.Errorf("failed to check the hypervisor type of MyImage [%s]: %v", myImageId, kvmErr)
+			cblogger.Error(newErr.Error())
+			LoggingError(callLogInfo, newErr)
+			return irs.VMInfo{}, newErr
+		}
+		if hypervisor != hypervisorCodeKvm {
+			newErr := fmt.Errorf("MyImage [%s] is a %s image: CB-Spider creates NCP VMs on KVM images only", myImageId, hypervisorName(hypervisor))
+			cblogger.Error(newErr.Error())
+			LoggingError(callLogInfo, newErr)
+			return irs.VMInfo{}, newErr
 		}
 		if vmReqInfo.SkipDefaultUserSetup {
 			// No CB-Spider script (no cb-user template, no Windows password script): the VM keeps the
@@ -249,19 +270,12 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 			AssociateWithPublicIp: ncloud.Bool(vmReqInfo.AssignPublicIP == nil || *vmReqInfo.AssignPublicIP),
 		}
 
-		// BlockStorageMappingList is only supported for KVM; XEN/RHV images must omit it.
-		isKvm, kvmErr := myImageHandler.isKvmMyImage(vmReqInfo.ImageIID)
-		if kvmErr != nil {
-			cblogger.Warnf("Failed to determine hypervisor type for MyImage [%s], skipping BlockStorageMappingList: [%v]", myImageId, kvmErr)
-		}
-		if isKvm {
-			instanceReq.BlockStorageMappingList = []*vserver.BlockStorageMappingParameter{
-				{
-					Order:                      orderInt32,
-					BlockStorageVolumeTypeCode: ncloud.String(KVMRootDiskType),
-					BlockStorageSize:           ncloud.String(vmReqInfo.RootDiskSize),
-				},
-			}
+		instanceReq.BlockStorageMappingList = []*vserver.BlockStorageMappingParameter{
+			{
+				Order:                      orderInt32,
+				BlockStorageVolumeTypeCode: ncloud.String(KVMRootDiskType),
+				BlockStorageSize:           ncloud.String(vmReqInfo.RootDiskSize),
+			},
 		}
 	}
 

@@ -113,6 +113,11 @@ ssh -i /private_key_경로/private_key_파일명(~~.pem) cb-user@VM의_public_ip
    - 다음과 같이 지정하면 모든 protocol에 대해, 모든 port를 open하는 rule이 생성/추가됨(CIDR : '0.0.0.0/0'로 기본 설정됨.)
      - Rule 생성/추가시 사용자 지정 값 : IPProtocol : 'All', FromPort : '-1', ToPort : '-1'
 
+  ​O CB-Spider는 NCP VM으로 KVM 기반(3세대) VM만 제공함.
+   - VM Image, VMSpec, 가격 정보(PriceInfo)는 NCP가 제공하는 정보를 그대로 제공하나, VM 생성은 KVM 기반 image와 VMSpec으로만 가능함.
+   - KVM image가 아닌 image나 MyImage로 VM 생성을 요청하면 error를 return함.
+     - Image 정보의 KeyValueList 중 'HypervisorType'이 KVM인 image를 사용해야함.
+
   ​O NCP VPC driver를 이용해 VM 생성시 ImageType에 대해 다음 사항을 참고
    - VM 생성시 ImageType을 'default', ''(지정하지 않음), or 'PublicImage'로 지정하면, NCP VPC에서 제공하는 Public Image를 사용하여 VM을 생성할 수 있음.
    - VM 생성시 ImageType을 'MyImage'로 지정하면, MyImage 기능으로 VM에 대해 snapshot을 하여 VM의 RootDisk와 DataDisk들을 image로 생성하여 만든 image를 사용하여 VM을 생성할 수 있음.
@@ -124,16 +129,11 @@ ssh -i /private_key_경로/private_key_파일명(~~.pem) cb-user@VM의_public_ip
 
   ​O NCP VPC driver를 이용해 VM 생성시 Root disk에 대해 다음 사항을 참고
 	
-   - KVM 기반 VM 생성시는 option으로 RootDiskType / RootDiskSize 지정 기능을 지원
-     - 단, RootDiskType은 'SSD'('default'와 같음)만 지원함.
+   - VM 생성시 option으로 RootDiskType / RootDiskSize를 지정할 수 있음.
+     - RootDiskType : 'default', 'CB1' or 'CB2' ('default'로 지정하면 'CB1'로 생성됨.)
        - 참고) NCP KVM storage는 'CB1'/'CB2'(Common Block Storage)가 SSD, 'FB1'/'FB2'(Fixed Block Storage)가 HDD이며, FB type은 기본(boot) storage로 사용할 수 없음.
-       - CB-Spider에 'SSD' 또는 'default'를 지정하면 드라이버에서 내부적으로 'CB1'이 지정되고, 'HDD'를 지정하면 오류를 반환함.
+       - 하위 호환을 위해 'SSD'도 지정할 수 있으며 'CB1'로 생성됨. 'HDD', 'FB1', 'FB2'를 지정하면 error를 return함.
      - RootDiskSize는 10~2000GB 범위 내에서 지정 가능함.
-            
-   - XEN 기반 VM 생성시는 option으로 RootDiskType / RootDiskSize 지정 기능은 지원하지 않음.
-     - RootDiskType / RootDiskSize는 해당 VM image와 호환되는 VMSpec에 지정된 type과 size로 자동 지정됨.
-       - Ex) VMSpec > s32-g2-h100 : HDD/100G, VMSpec > c32-g2-s50 : SSD/50G
-       - 단, Windows OS 계열은 RootDiskSize로서 기본적으로 100GB만 지원함.
      
    - NCP 3세대(KVM 기반) VM을 REST API를 통해 처음 생성시 NCP 고객센터에 3세대(3G)용 쿼터 증가시켜주기를 요청해야함.
      - 처음에는 "~ Product type: [G3] CPU > CPU Creation limit: 0 ~" 이라는 오류 발생
@@ -142,15 +142,17 @@ ssh -i /private_key_경로/private_key_파일명(~~.pem) cb-user@VM의_public_ip
      - https://guide.ncloud-docs.com/docs/server-create-vpc
 
   O NCP VPC driver를 이용해 Root disk 외의 추가 Disk Volume(Block Storage) 생성시 다음 사항을 참고
-   - 3세대(KVM) disk는 zone만 지정하여 생성하므로, 해당 region에 VM이 없어도 disk를 생성할 수 있음.
-     - (참고) 이전 세대(XEN) disk는 생성시 VM이 필요하였으나, 본 driver는 KVM disk만 생성함.
+   - Disk는 zone만 지정하여 생성하므로, 해당 region에 VM이 없어도 disk를 생성할 수 있음.
    - 추가로 생성된 disk를 특정 VM에 data disk로 attach 한 후에 다음 사항을 참고
      - Data disk가 attach된 VM을 삭제하면, 본 driver가 그 data disk들을 먼저 detach 한 후에 VM을 삭제함.(data disk 자체는 삭제되지 않고 남음)
        - NCP는 data disk가 attach된 상태의 VM 삭제를 허용하지 않음.(1101040 "Please return the added storage and try again.")
      - 그 data disk를 삭제할 경우에는, VM에 attach된 상태에서는 삭제할 수 없고 detach 한 후에 삭제할 수 있음.
    - Disk Voulme 생성시 option으로 DiskType과 DiskSize를 다음과 같이 지정할 수 있음.
-     - DiskType : 'default', 'SSD' or 'HDD' ('SSD'는 'CB1', 'HDD'는 'FB1'로 생성되며, 'default'로 지정하면 'HDD'('FB1')로 생성됨.)
-     - DiskSize : 'default' or 100~16380(GB)의 범위(10GB 단위)로 숫자만 기입. ('default'로 지정하면 100GB가 생성됨.)
+     - DiskType : 'default', 'FB1', 'FB2', 'CB1' or 'CB2' ('default'로 지정하면 'FB1'로 생성됨.)
+       - 'FB1'/'FB2'는 HDD, 'CB1'/'CB2'는 SSD이며, 하위 호환을 위해 'HDD'와 'SSD'도 지정할 수 있음.('HDD'는 'FB1', 'SSD'는 'CB1'로 생성됨.)
+     - DiskSize : 'default' or 숫자(GB)만 기입. ('default'로 지정하면 100GB가 생성됨.)
+       - 'FB1'/'FB2'는 100~16380GB, 'CB1'/'CB2'는 10~16380GB 범위로 지정 가능함.
+   - Disk 정보 조회시 DiskType은 NCP volume type('FB1', 'CB1' 등)으로 표시됨.
 
   O NCP VPC driver를 이용해 LoadBalancer 생성시 다음 사항을 참고('Network' Type LoadBalancer 기준임)
    - (주의) NLB 생성을 위해서는 타 CSP와 다르게 LB 전용(LB type)의 subnet을 이용해야하므로, NLB 생성시 driver 자체에서 LB 전용 subnet 유무를 확인 후 없으면 자동으로 생성함.(해당 VPC의 마지막 LB 삭제시, 이 subnet도 자동 삭제됨)
@@ -185,12 +187,11 @@ ssh -i /private_key_경로/private_key_파일명(~~.pem) cb-user@VM의_public_ip
     - https://guide.ncloud-docs.com/docs/nas-use-linux-vpc
 
   O NCP VPC driver를 이용해 Kubernetes Cluster(NKS) 생성시 다음 사항을 참고
-   - NKS cluster는 KVM hypervisor로만 생성함. (NCP 기준 K8s 1.35 이상은 KVM 전용이며, XEN은 1.34만 지원)
+   - NKS cluster는 KVM hypervisor로만 생성함.
      - Cluster type은 KVM용 'SVR.VNKS.STAND.C004.M016.G003'(최대 250 node)으로 고정되며, KeyValueList의 'ClusterType'에 다른 값을 지정하면 error를 return함.
-     - 기존 XEN cluster의 조회, 삭제, node 수 변경은 가능하나, XEN cluster에 NodeGroup 추가는 지원하지 않음.
      - GetCluster() 결과의 KeyValueList에 'HypervisorCode'와 'ClusterType'이 포함됨.
    - NodeGroup의 VMSpec은 NKS가 KVM node pool에 허용하는 spec만 지정 가능함.
-     - 예) s4-g3(Intel), s4-g3a(AMD), c4-g3, m8-g3 등. XEN spec(예: c4-g2-h50)과 'ci' spec(예: ci4-g3)은 지원하지 않음.
+     - 예) s4-g3(Intel), s4-g3a(AMD), c4-g3, m8-g3 등. 'ci' spec(예: ci4-g3)은 지원하지 않음.
      - 허용되지 않는 spec을 지정하면, 해당 zone에서 사용 가능한 spec 목록을 포함한 error를 return함.
    - NodeGroup의 Image를 지정하지 않거나 'default'로 지정하면 'ubuntu-22.04-nksw' image를 사용함.
      - Image를 지정할 경우 image 이름 전체가 일치해야 함. (예: ubuntu-24.04-nksw, ubuntu-22.04-nks-gpu)

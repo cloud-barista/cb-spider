@@ -51,6 +51,22 @@ func (myImageHandler *NcpVpcMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 	// The root disk may still be 'optimizing' right after StartVM (which no longer waits for it);
 	// NCP rejects an image snapshot until it is attached.
 	vmHandler := NcpVpcVMHandler{RegionInfo: myImageHandler.RegionInfo, VMClient: myImageHandler.VMClient}
+
+	// CB-Spider creates NCP VMs on KVM only, so a MyImage of a XEN VM could not be used: reject it.
+	ncpVM, err := vmHandler.getNcpVMInfo(snapshotReqInfo.SourceVM.SystemId)
+	if err != nil {
+		newErr := fmt.Errorf("failed to get the source VM [%s]: %v", snapshotReqInfo.SourceVM.SystemId, err)
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return irs.MyImageInfo{}, newErr
+	}
+	if hypervisor := ncpServerHypervisor(ncpVM); hypervisor != hypervisorCodeKvm {
+		newErr := fmt.Errorf("VM [%s] is a %s VM: CB-Spider creates NCP MyImages from KVM VMs only", snapshotReqInfo.SourceVM.SystemId, hypervisorName(hypervisor))
+		cblogger.Error(newErr.Error())
+		LoggingError(callLogInfo, newErr)
+		return irs.MyImageInfo{}, newErr
+	}
+
 	if _, waitErr := vmHandler.waitForDiskAttach(snapshotReqInfo.SourceVM); waitErr != nil {
 		newErr := fmt.Errorf("Failed to Wait for the Root Disk of the source VM to be attached : [%v]", waitErr)
 		cblogger.Error(newErr.Error())
@@ -58,8 +74,7 @@ func (myImageHandler *NcpVpcMyImageHandler) SnapshotVM(snapshotReqInfo irs.MyIma
 		return irs.MyImageInfo{}, newErr
 	}
 
-	// Note) CreateMemberServerImageInstance() : For XEN/RHV
-	// Note) CreateServerImage() : For XEN/RHV/KVM
+	// Note) CreateServerImage() creates a server image of a KVM server (CB-Spider creates NCP VMs on KVM only).
 	// NCP VPC ServerImage API does not return source VM info; store it in description for later retrieval.
 	sourceVMDesc := "sourceVMId:" + snapshotReqInfo.SourceVM.SystemId
 	snapshotReq := vserver.CreateServerImageRequest{ // Not CreateBlockStorageSnapshotInstanceRequest{}
@@ -229,27 +244,29 @@ func (myImageHandler *NcpVpcMyImageHandler) CheckWindowsImage(myImageIID irs.IID
 	return isWindowsImage, nil
 }
 
-// isKvmMyImage returns true when the MyImage was created from a KVM-based VM.
-// BlockStorageMappingList in CreateServerInstances is only supported for KVM.
-func (myImageHandler *NcpVpcMyImageHandler) isKvmMyImage(myImageIID irs.IID) (bool, error) {
-	cblogger.Info("NCP VPC Cloud Driver: called isKvmMyImage()")
+// myImageHypervisor returns the hypervisor type code of the MyImage (e.g. KVM, XEN), or "" if unknown.
+// CB-Spider creates NCP VMs from KVM MyImages only.
+func (myImageHandler *NcpVpcMyImageHandler) myImageHypervisor(myImageIID irs.IID) (string, error) {
+	cblogger.Info("NCP VPC Cloud Driver: called myImageHypervisor()")
 
 	if strings.EqualFold(myImageIID.SystemId, "") {
-		return false, fmt.Errorf("Invalid SystemId")
+		return "", fmt.Errorf("Invalid SystemId")
 	}
 
-	myImageInfo, err := myImageHandler.GetMyImage(myImageIID)
+	imageHandler := NcpVpcImageHandler{RegionInfo: myImageHandler.RegionInfo, VMClient: myImageHandler.VMClient}
+	ncpImage, err := imageHandler.getNcpVpcImage(myImageIID.SystemId) // includes SELF (MyImage) images
 	if err != nil {
-		return false, fmt.Errorf("Failed to Get MyImage Info: [%v]", err)
+		return "", fmt.Errorf("Failed to Get MyImage Info: [%v]", err)
 	}
+	return ncpImageHypervisor(ncpImage), nil
+}
 
-	for _, keyInfo := range myImageInfo.KeyValueList {
-		if keyInfo.Key == "HypervisorType" {
-			cblogger.Infof("\n### HypervisorType : [%s]", keyInfo.Value)
-			return strings.Contains(strings.ToUpper(keyInfo.Value), "KVM"), nil
-		}
+// ncpServerHypervisor returns the hypervisor type code of the server (e.g. KVM, XEN), or "" if unknown.
+func ncpServerHypervisor(vm *vserver.ServerInstance) string {
+	if vm == nil || vm.HypervisorType == nil {
+		return ""
 	}
-	return false, nil
+	return strings.ToUpper(ncloud.StringValue(vm.HypervisorType.Code))
 }
 
 func (myImageHandler *NcpVpcMyImageHandler) DeleteMyImage(myImageIID irs.IID) (bool, error) {
