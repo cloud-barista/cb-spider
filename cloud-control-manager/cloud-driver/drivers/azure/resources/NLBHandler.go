@@ -1484,8 +1484,8 @@ func (nlbHandler *AzureNLBHandler) getLoadBalancingRuleInfoByNLB(nlb *armnetwork
 		nlbHandler.Ctx, nlbHandler.Region.Region, *nlb.Name, backendPoolName, nil)
 	if poolErr == nil &&
 		poolResp.BackendAddressPool.Properties != nil &&
-		azureBackendAddressVNetID(poolResp.BackendAddressPool.Properties.LoadBalancerBackendAddresses) != "" {
-		vpcID := azureBackendAddressVNetID(poolResp.BackendAddressPool.Properties.LoadBalancerBackendAddresses)
+		azureBackendAddressVNetID(poolResp.Properties.LoadBalancerBackendAddresses) != "" {
+		vpcID := azureBackendAddressVNetID(poolResp.Properties.LoadBalancerBackendAddresses)
 		var err error
 		vmIIds, err = nlbHandler.getVMIIDsByLoadBalancerBackendAddresses(
 			vpcID, poolResp.BackendAddressPool.Properties.LoadBalancerBackendAddresses)
