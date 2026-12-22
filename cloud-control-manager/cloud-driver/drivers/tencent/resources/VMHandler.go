@@ -533,6 +533,10 @@ func (vmHandler *TencentVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	return vmInfo, errVmInfo
 }
 
+// vmLookupErrorKey is the KeyValueList key set on a VM whose info could not be built
+// completely (e.g. the network interface lookup failed). Its value is the error message.
+const vmLookupErrorKey = "LookupError"
+
 func (vmHandler *TencentVMHandler) ExtractDescribeInstances(curVm *cvm.Instance) (irs.VMInfo, error) {
 
 	// Initialize only the fields that exist regardless of the VM state
@@ -633,7 +637,8 @@ func (vmHandler *TencentVMHandler) ExtractDescribeInstances(curVm *cvm.Instance)
 	if !reflect.ValueOf(curVm.PrivateIpAddresses).IsNil() && len(curVm.PrivateIpAddresses) > 0 {
 		primaryPrivIP = *curVm.PrivateIpAddresses[0]
 	}
-	vmInfo.NICs = vmHandler.fetchVMNICs(*curVm.InstanceId, primaryPrivIP)
+	nics, errNICs := vmHandler.fetchVMNICs(*curVm.InstanceId, primaryPrivIP)
+	vmInfo.NICs = nics
 
 	// Derive flat PrivateIPs / PublicIPs and primary IP from NIC list.
 	var allPrivateIPs, allPublicIPs []string
@@ -738,6 +743,10 @@ func (vmHandler *TencentVMHandler) ExtractDescribeInstances(curVm *cvm.Instance)
 	}
 
 	vmInfo.KeyValueList = irs.StructToKeyValueList(curVm)
+	if errNICs != nil {
+		// NIC details are missing; the IPs fall back to the instance fields above
+		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: "failed to get the network interfaces: " + errNICs.Error()})
+	}
 	// vmInfo.KeyValueList = keyValueList
 
 	return vmInfo, nil
@@ -746,7 +755,7 @@ func (vmHandler *TencentVMHandler) ExtractDescribeInstances(curVm *cvm.Instance)
 // fetchVMNICs calls DescribeNetworkInterfaces with an attachment.instance-id filter.
 // primaryPrivIP: the primary private IP from DescribeInstances — used to identify the
 // primary NIC reliably when Attachment.DeviceIndex / Primary fields are unreliable.
-func (vmHandler *TencentVMHandler) fetchVMNICs(instanceId string, primaryPrivIP string) []irs.VMNICInfo {
+func (vmHandler *TencentVMHandler) fetchVMNICs(instanceId string, primaryPrivIP string) ([]irs.VMNICInfo, error) {
 	req := tencentvpc.NewDescribeNetworkInterfacesRequest()
 	req.Filters = []*tencentvpc.Filter{
 		{
@@ -759,7 +768,7 @@ func (vmHandler *TencentVMHandler) fetchVMNICs(instanceId string, primaryPrivIP 
 	resp, err := vmHandler.VPCClient.DescribeNetworkInterfaces(req)
 	if err != nil {
 		cblogger.Warnf("fetchVMNICs: DescribeNetworkInterfaces failed for instance %s: %v", instanceId, err)
-		return nil
+		return nil, err
 	}
 
 	// First pass: identify which NIC contains the primary private IP.
@@ -833,7 +842,7 @@ func (vmHandler *TencentVMHandler) fetchVMNICs(instanceId string, primaryPrivIP 
 	sort.Slice(nics, func(i, j int) bool {
 		return nics[i].DeviceIndex < nics[j].DeviceIndex
 	})
-	return nics
+	return nics, nil
 }
 
 func (vmHandler *TencentVMHandler) ListVM() ([]*irs.VMInfo, error) {
@@ -882,7 +891,15 @@ func (vmHandler *TencentVMHandler) ListVM() ([]*irs.VMInfo, error) {
 
 	var vmInfoList []*irs.VMInfo
 	for _, curVm := range instanceSet {
-		vmInfo, _ := vmHandler.GetVM(irs.IID{SystemId: *curVm.InstanceId})
+		// Build the VM from the instance already in the list response. Calling GetVM per VM
+		// cost one more DescribeInstances each and, when that call failed, its error was
+		// ignored and a blank VMInfo was listed.
+		vmInfo, errVmInfo := vmHandler.ExtractDescribeInstances(curVm)
+		if errVmInfo != nil {
+			cblogger.Warnf("ListVM: failed to build the info of VM [%s]: %v", *curVm.InstanceId, errVmInfo)
+			vmInfo.IId.SystemId = *curVm.InstanceId
+			vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: errVmInfo.Error()})
+		}
 		vmInfoList = append(vmInfoList, &vmInfo)
 	}
 

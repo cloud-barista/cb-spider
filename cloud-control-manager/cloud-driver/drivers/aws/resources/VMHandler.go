@@ -596,6 +596,10 @@ func (vmHandler *AwsVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	return vmInfo, nil
 }
 
+// vmLookupErrorKey is the KeyValueList key set on a VM when a per-VM lookup (e.g. the root
+// disk) failed and the related fields are left empty. Its value is the error message.
+const vmLookupErrorKey = "LookupError"
+
 func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Instance) irs.VMInfo {
 	cblogger.Debug("Instance", instance)
 
@@ -612,6 +616,9 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Ins
 	}
 
 	vmInfo.StartTime = *instance.LaunchTime
+
+	// errors of the per-VM lookups below; reported in KeyValueList (key vmLookupErrorKey)
+	var lookupErrs []string
 
 	// a VM can be created without a key pair (issue #573)
 	if !reflect.ValueOf(instance.KeyName).IsNil() {
@@ -706,6 +713,8 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Ins
 					vmInfo.VMBlockDisk = *diskName
 					volumeInfo, err := DescribeVolumneById(vmHandler.Client, *volumeId)
 					if err != nil {
+						cblogger.Warnf("failed to get the root disk [%s] of VM [%s]: %v", *volumeId, aws.StringValue(instance.InstanceId), err)
+						lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the root disk %s: %v", *volumeId, err))
 					} else {
 						vmInfo.RootDiskSize = strconv.FormatInt(*volumeInfo.Size, 10)
 						vmInfo.RootDiskType = *volumeInfo.VolumeType
@@ -777,6 +786,9 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Ins
 	}
 
 	vmInfo.KeyValueList = irs.StructToKeyValueList(instance)
+	if len(lookupErrs) > 0 {
+		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: strings.Join(lookupErrs, "; ")})
+	}
 	for _, t := range instance.Tags {
 		vmInfo.TagList = append(vmInfo.TagList, irs.KeyValue{Key: aws.StringValue(t.Key), Value: aws.StringValue(t.Value)})
 	}
@@ -980,8 +992,10 @@ func (vmHandler *AwsVMHandler) ListVM() ([]*irs.VMInfo, error) {
 			if isTerminatedInstance(vm) { // AWS keeps terminated instances listed for about an hour
 				continue
 			}
-			cblogger.Info("[%s] EC2 information retrieve", *vm.InstanceId)
-			vmInfo, _ := vmHandler.GetVM(irs.IID{SystemId: *vm.InstanceId})
+			// Build the VM from the instance already in the list response. Calling GetVM per VM
+			// cost one more DescribeInstances each and, when that call failed, its error was
+			// ignored and a blank VMInfo was listed.
+			vmInfo := vmHandler.ExtractDescribeInstanceToVmInfo(vm)
 			vmInfoList = append(vmInfoList, &vmInfo)
 		}
 	}
