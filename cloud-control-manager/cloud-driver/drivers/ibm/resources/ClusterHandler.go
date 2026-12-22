@@ -2690,6 +2690,7 @@ func (ic *IbmClusterHandler) ensureSubnetPublicGateway(subnetId, vpcId string) e
 	}
 
 	// Create a new public gateway if none exists in the zone
+	createdNewPGW := false
 	if publicGatewayId == "" {
 		cblogger.Infof("Creating new public gateway in zone %s for VPC %s", *subnet.Zone.Name, vpcId)
 
@@ -2705,6 +2706,7 @@ func (ic *IbmClusterHandler) ensureSubnetPublicGateway(subnetId, vpcId string) e
 			return fmt.Errorf("failed to create public gateway: %w", createErr)
 		}
 		publicGatewayId = *newPublicGateway.ID
+		createdNewPGW = true
 		cblogger.Infof("Created new public gateway %s in zone %s", publicGatewayId, *subnet.Zone.Name)
 	}
 
@@ -2716,6 +2718,12 @@ func (ic *IbmClusterHandler) ensureSubnetPublicGateway(subnetId, vpcId string) e
 
 	_, _, setErr := ic.VpcService.SetSubnetPublicGatewayWithContext(ic.Ctx, setSubnetPublicGatewayOptions)
 	if setErr != nil {
+		if createdNewPGW {
+			delOpts := ic.VpcService.NewDeletePublicGatewayOptions(publicGatewayId)
+			if _, delErr := ic.VpcService.DeletePublicGatewayWithContext(ic.Ctx, delOpts); delErr != nil {
+				cblogger.Warnf("rollback ensureSubnetPublicGateway: failed to delete PGW %s: %v", publicGatewayId, delErr)
+			}
+		}
 		cblogger.Errorf("Failed to attach public gateway to subnet: %v", setErr)
 		return fmt.Errorf("failed to attach public gateway to subnet: %w", setErr)
 	}

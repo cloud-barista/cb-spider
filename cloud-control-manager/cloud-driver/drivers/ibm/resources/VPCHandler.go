@@ -153,6 +153,7 @@ func (vpcHandler *IbmVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 				for _, tag := range subnetInfo.TagList {
 					subnet, err := getRawSubnet(subnetInfo.IId, vpcHandler.VpcService, vpcHandler.Ctx)
 					if err != nil {
+						_, _ = vpcHandler.DeleteVPC(newVpcIId)
 						createErr := errors.New(fmt.Sprintf("Failed to get created Subnet info err = %s", err.Error()))
 						cblogger.Error(createErr.Error())
 						LoggingError(hiscallInfo, createErr)
@@ -160,6 +161,7 @@ func (vpcHandler *IbmVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 					}
 
 					if subnet.CRN == nil {
+						_, _ = vpcHandler.DeleteVPC(newVpcIId)
 						createErr := errors.New(fmt.Sprintf("Failed to get created Subnet's CRN"))
 						cblogger.Error(createErr.Error())
 						LoggingError(hiscallInfo, createErr)
@@ -390,6 +392,19 @@ func (vpcHandler *IbmVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 		}
 	} else if err != nil {
 		cblogger.Warnf("Failed to list prefix addresses for cleanup: %v", err)
+	}
+
+	// Clean up any detached public gateways left in this VPC before deleting it.
+	if pgws, listErr := getAllPublicGateways(vpcHandler.VpcService, vpcHandler.Ctx); listErr == nil {
+		for _, gw := range pgws {
+			if gw.ID != nil && gw.VPC != nil && gw.VPC.ID != nil && *gw.VPC.ID == *vpc.ID {
+				if cleanErr := vpcHandler.cleanupUnusedPublicGateway(*gw.ID, *vpc.ID); cleanErr != nil {
+					cblogger.Warnf("Failed to delete public gateway %s for VPC %s: %v", *gw.ID, *vpc.ID, cleanErr)
+				}
+			}
+		}
+	} else {
+		cblogger.Warnf("Failed to list public gateways for VPC %s cleanup: %v", *vpc.ID, listErr)
 	}
 
 	// Delete VPC

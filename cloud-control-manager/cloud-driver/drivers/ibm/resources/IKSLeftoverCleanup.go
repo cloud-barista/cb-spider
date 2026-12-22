@@ -32,8 +32,9 @@ import (
 // IKS does not always remove them (they were seen still present two hours after a cluster delete
 // finished), and while they exist the subnets and the VPC cannot be deleted.
 var (
-	iksLoadBalancerNamePattern   = regexp.MustCompile(`^kube-([a-z0-9]{20})-.+$`)
-	iksClusterSecurityGroupNames = regexp.MustCompile(`^kube-(?:lbaas-)?([a-z0-9]{20})$`)
+	iksLoadBalancerNamePattern    = regexp.MustCompile(`^kube-([a-z0-9]{20})-.+$`)
+	iksClusterSecurityGroupNames  = regexp.MustCompile(`^kube-(?:lbaas-)?([a-z0-9]{20})$`)
+	iksClusterEndpointGatewayName = regexp.MustCompile(`^iks-([a-z0-9]{20})$`)
 )
 
 const (
@@ -56,6 +57,15 @@ func iksClusterIDOfLoadBalancer(name string) (string, bool) {
 // ("kube-<clusterID>" or "kube-lbaas-<clusterID>").
 func iksClusterIDOfSecurityGroup(name string) (string, bool) {
 	m := iksClusterSecurityGroupNames.FindStringSubmatch(name)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// iksClusterIDOfEndpointGateway returns the cluster ID for per-cluster "iks-<clusterID>" VPEs.
+func iksClusterIDOfEndpointGateway(name string) (string, bool) {
+	m := iksClusterEndpointGatewayName.FindStringSubmatch(name)
 	if m == nil {
 		return "", false
 	}
@@ -115,7 +125,12 @@ func selectDeletableIKSLeftovers(found iksLeftovers, vpcID string, clusterExists
 		return vpcWideDeletable
 	}
 	for _, gw := range found.endpointGateways {
-		if isIKSEndpointGateway(core.StringNilMapper(gw.Name), vpcID) && vpcWide() {
+		name := core.StringNilMapper(gw.Name)
+		if id, ok := iksClusterIDOfEndpointGateway(name); ok {
+			if !clusterExists[id] {
+				out.endpointGateways = append(out.endpointGateways, gw)
+			}
+		} else if isIKSEndpointGateway(name, vpcID) && vpcWide() {
 			out.endpointGateways = append(out.endpointGateways, gw)
 		}
 	}
@@ -240,7 +255,8 @@ func (vpcHandler *IbmVPCHandler) findIKSLeftovers(vpcID string, subnetIDs map[st
 		return found, fmt.Errorf("failed to list the endpoint gateways: %w", err)
 	}
 	for _, gw := range gws {
-		if isIKSEndpointGateway(core.StringNilMapper(gw.Name), vpcID) {
+		name := core.StringNilMapper(gw.Name)
+		if _, ok := iksClusterIDOfEndpointGateway(name); ok || isIKSEndpointGateway(name, vpcID) {
 			found.endpointGateways = append(found.endpointGateways, gw)
 		}
 	}

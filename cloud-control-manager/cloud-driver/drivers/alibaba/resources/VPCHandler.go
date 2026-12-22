@@ -94,10 +94,17 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	}
 	callogger.Info(call.String(callLogInfo))
 
+	rollbackVPC := func() {
+		if _, delErr := VPCHandler.DeleteVPC(irs.IID{SystemId: response.VpcId}); delErr != nil {
+			cblogger.Warnf("rollback CreateVPC: failed to delete VPC %s: %v", response.VpcId, delErr)
+		}
+	}
+
 	// A new VPC is Pending and no Subnet can be added, so wait until it is Available
 	err = VPCHandler.WaitForRun(response.VpcId)
 	if err != nil {
 		cblogger.Error(err)
+		rollbackVPC()
 		return irs.VPCInfo{}, err
 	}
 
@@ -112,6 +119,7 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 
 		cblogger.Info(resSubnet)
 		if errSubnet != nil {
+			rollbackVPC()
 			return irs.VPCInfo{}, errSubnet
 		}
 	}
@@ -120,6 +128,7 @@ func (VPCHandler *AlibabaVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.V
 	retVpcInfo, errVpc := VPCHandler.GetVPC(irs.IID{SystemId: response.VpcId})
 	if errVpc != nil {
 		cblogger.Error(errVpc)
+		rollbackVPC()
 		return irs.VPCInfo{}, errVpc
 	}
 	retVpcInfo.IId.NameId = vpcReqInfo.IId.NameId // NameId must be returned as requested

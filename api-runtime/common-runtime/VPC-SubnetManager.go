@@ -668,11 +668,11 @@ func CreateVPC(connectionName string, rsType string, reqInfo cres.VPCReqInfo, ID
 				return nil, fmt.Errorf("%s", err.Error()+", "+err3.Error())
 			}
 			// (3) for Subnet IID
-			// delete all subnets of target VPC
-			_, err := infostore.DeleteByConditions(&SubnetIIDInfo{}, CONNECTION_NAME_COLUMN, connectionName, OWNER_VPC_NAME_COLUMN, info.IId.NameId)
-			if err != nil {
-				cblog.Error(err)
-				return nil, err
+			// delete all subnets of target VPC using requested VPC NameId
+			_, err4 := infostore.DeleteByConditions(&SubnetIIDInfo{}, CONNECTION_NAME_COLUMN, connectionName, OWNER_VPC_NAME_COLUMN, reqIId.NameId)
+			if err4 != nil {
+				cblog.Error(err4)
+				return nil, fmt.Errorf("%s, %s", err.Error(), err4.Error())
 			}
 			cblog.Error(err)
 			return nil, err
