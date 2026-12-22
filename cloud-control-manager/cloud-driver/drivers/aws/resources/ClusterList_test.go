@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/eks"
 	"github.com/aws/aws-sdk-go/service/elbv2"
+	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 	"github.com/sirupsen/logrus"
 )
 
@@ -193,5 +194,34 @@ func TestClusterListIIDReadsEveryPage(t *testing.T) {
 	}
 	if len(iids) != 2 || iids[1].SystemId != "c2" {
 		t.Fatalf("got %d IIDs, want c1 and c2", len(iids))
+	}
+}
+
+// TestListNodeGroupKeepsFailedAndDropsGone checks that ListNodeGroup leaves out a node group
+// deleted after the list call (404) and keeps one whose lookup fails otherwise, with a LookupError.
+func TestListNodeGroupKeepsFailedAndDropsGone(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	client := fakeEKS(t, func(r *request.Request) {
+		switch out := r.Data.(type) {
+		case *eks.ListNodegroupsOutput:
+			out.Nodegroups = aws.StringSlice([]string{"ng-gone", "ng-bad"})
+		case *eks.DescribeNodegroupOutput:
+			if aws.StringValue(r.Params.(*eks.DescribeNodegroupInput).NodegroupName) == "ng-gone" {
+				r.Error = awserr.New(eks.ErrCodeResourceNotFoundException, "no node group", nil)
+			} else {
+				r.Error = awserr.New(eks.ErrCodeServerException, "eks backend error", nil)
+			}
+		default:
+			t.Errorf("unexpected operation %s", r.Operation.Name)
+		}
+	})
+	list, err := (&AwsClusterHandler{Client: client}).ListNodeGroup(irs.IID{SystemId: "c1"})
+	if err != nil {
+		t.Fatalf("ListNodeGroup failed: %v", err)
+	}
+	if len(list) != 1 || list[0].IId.SystemId != "ng-bad" || !hasLookupError(list[0].KeyValueList) {
+		t.Fatalf("got %d node groups, want only ng-bad with a LookupError", len(list))
 	}
 }

@@ -234,7 +234,7 @@ func (NLBHandler *AlibabaNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 
 		cblogger.Info("result count ", result.TotalCount)
 		loadBalancers = append(loadBalancers, result.LoadBalancers.LoadBalancer...)
-		if len(loadBalancers) >= result.TotalCount {
+		if len(result.LoadBalancers.LoadBalancer) == 0 || len(loadBalancers) >= result.TotalCount {
 			break
 		}
 		curPage++
@@ -243,18 +243,46 @@ func (NLBHandler *AlibabaNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	callogger.Info(call.String(callLogInfo))
 
-	var nlbInfoList []*irs.NLBInfo
-	for _, curLB := range loadBalancers { // the list call returns little; details come from GetNLB
+	nlbInfoList := []*irs.NLBInfo{}
+	for i := range loadBalancers { // the list call returns little; details come from GetNLB
+		curLB := &loadBalancers[i]
 		nlbInfo, nlbErr := NLBHandler.GetNLB(irs.IID{SystemId: curLB.LoadBalancerId})
-
 		if nlbErr != nil {
-			return nil, nlbErr
+			cblogger.Error(nlbErr)
+			// An NLB deleted after the list call is left out. The not-found must be the NLB's
+			// own: a missing listener or backend keeps the NLB.
+			if isAlibabaNotFoundError(nlbErr) && NLBHandler.isNLBGone(curLB.LoadBalancerId) {
+				continue
+			}
+			// Any other failure keeps the NLB with the fields of the list result and the error.
+			nlbInfo = irs.NLBInfo{
+				IId:    irs.IID{NameId: curLB.LoadBalancerName, SystemId: curLB.LoadBalancerId},
+				VpcIID: irs.IID{SystemId: curLB.VpcId},
+				Scope:  SCOPE_REGION,
+				Type:   SPIDER_LoadBalancerType_PRIVATE,
+			}
+			if strings.EqualFold(ALI_LoadBalancerAddressType_INTERNET, curLB.AddressType) {
+				nlbInfo.Type = SPIDER_LoadBalancerType_PUBLIC
+			}
+			nlbInfo.KeyValueList = append(irs.StructToKeyValueList(curLB), irs.KeyValue{Key: nlbLookupErrorKey,
+				Value: fmt.Sprintf("failed to get the NLB details: %v", nlbErr)})
 		}
 		nlbInfoList = append(nlbInfoList, &nlbInfo)
 	}
 
 	return nlbInfoList, nil
 }
+// nlbLookupErrorKey is the KeyValueList key that ListNLB sets on an NLB whose details could not be read.
+const nlbLookupErrorKey = "LookupError"
+
+// isNLBGone reports whether the load balancer itself no longer exists.
+func (NLBHandler *AlibabaNLBHandler) isNLBGone(nlbID string) bool {
+	request := slb.CreateDescribeLoadBalancerAttributeRequest()
+	request.LoadBalancerId = nlbID
+	_, err := NLBHandler.Client.DescribeLoadBalancerAttribute(request)
+	return err != nil && isAlibabaNotFoundError(err)
+}
+
 func (NLBHandler *AlibabaNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
 	var nlbInfo irs.NLBInfo
 	vmGroup := irs.VMGroupInfo{}

@@ -13,8 +13,11 @@ package resources
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
+	"github.com/alibabacloud-go/tea/tea"
+	sdkerrors "github.com/aliyun/alibaba-cloud-sdk-go/sdk/errors"
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk/requests"
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/ecs"
 	call "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/call-log"
@@ -318,7 +321,7 @@ func (securityHandler *AlibabaSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 		}
 
 		securityGroups = append(securityGroups, result.SecurityGroups.SecurityGroup...)
-		if len(securityGroups) >= result.TotalCount {
+		if len(result.SecurityGroups.SecurityGroup) == 0 || len(securityGroups) >= result.TotalCount {
 			break
 		}
 		curPage++
@@ -327,18 +330,50 @@ func (securityHandler *AlibabaSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	callogger.Debug(call.String(callLogInfo))
 
-	var securityInfoList []*irs.SecurityInfo
-	for _, curSecurityGroup := range securityGroups {
-		curSecurityInfo, errSecurityInfo := securityHandler.ExtractSecurityInfo(&curSecurityGroup)
+	securityInfoList := []*irs.SecurityInfo{}
+	for i := range securityGroups {
+		curSecurityGroup := &securityGroups[i]
+		curSecurityInfo, errSecurityInfo := securityHandler.ExtractSecurityInfo(curSecurityGroup)
 		if errSecurityInfo != nil {
 			cblogger.Error(errSecurityInfo)
-			return nil, errSecurityInfo
+			// A security group deleted after the list call is left out. Any other rule lookup
+			// failure keeps the group, without rules, and reports the error.
+			if isAlibabaNotFoundError(errSecurityInfo) {
+				continue
+			}
+			curSecurityInfo = irs.SecurityInfo{
+				IId:    irs.IID{NameId: curSecurityGroup.SecurityGroupName, SystemId: curSecurityGroup.SecurityGroupId},
+				VpcIID: irs.IID{SystemId: curSecurityGroup.VpcId},
+			}
+			curSecurityInfo.KeyValueList = append(irs.StructToKeyValueList(curSecurityGroup), irs.KeyValue{Key: securityLookupErrorKey,
+				Value: fmt.Sprintf("failed to get the rules: %v", errSecurityInfo)})
 		}
 
 		securityInfoList = append(securityInfoList, &curSecurityInfo)
 	}
 
 	return securityInfoList, nil
+}
+
+// securityLookupErrorKey is the KeyValueList key that ListSecurity sets on a group whose rules could not be read.
+const securityLookupErrorKey = "LookupError"
+
+// isAlibabaNotFoundError reports whether an Alibaba API error says the resource does not exist:
+// error codes such as InvalidSecurityGroupId.NotFound or ErrorClusterNotFound, or HTTP 404.
+// It covers both the classic SDK (ServerError) and the tea-based SDK (SDKError).
+func isAlibabaNotFoundError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var serverErr *sdkerrors.ServerError
+	if errors.As(err, &serverErr) {
+		return strings.Contains(serverErr.ErrorCode(), "NotFound") || serverErr.HttpStatus() == 404
+	}
+	var teaErr *tea.SDKError
+	if errors.As(err, &teaErr) {
+		return strings.Contains(tea.StringValue(teaErr.Code), "NotFound") || tea.IntValue(teaErr.StatusCode) == 404
+	}
+	return strings.Contains(err.Error(), ".NotFound")
 }
 
 func (securityHandler *AlibabaSecurityHandler) GetSecurity(securityIID irs.IID) (irs.SecurityInfo, error) {

@@ -372,21 +372,37 @@ func (nlbHandler *AzureNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		}
 	}
 
-	nlbInfoList := make([]*irs.NLBInfo, len(nlbList))
-	var err error
-
-	for i, rawNLB := range nlbList {
-		nlbInfoList[i], err = nlbHandler.setterNLB(rawNLB)
-		if err != nil {
-			getErr := errors.New(fmt.Sprintf("Failed to List NLB. err = %s", err.Error()))
-			cblogger.Error(getErr)
-			LoggingError(hiscallInfo, getErr)
-			return nil, getErr
+	// An NLB whose details cannot be read no longer fails the whole list. A not-found of the
+	// NLB itself leaves it out; any other failure keeps the NLB with its name, ID and the error.
+	nlbInfoList := make([]*irs.NLBInfo, 0, len(nlbList))
+	for _, rawNLB := range nlbList {
+		if rawNLB == nil {
+			continue
 		}
+		nlbInfo, err := nlbHandler.setterNLB(rawNLB)
+		if err != nil {
+			cblogger.Error(fmt.Errorf("failed to get the details of NLB %s: %w", toStrValue(rawNLB.Name), err))
+			if nlbHandler.isNLBGone(rawNLB) {
+				continue
+			}
+			nlbInfo = &irs.NLBInfo{
+				IId:   irs.IID{NameId: toStrValue(rawNLB.Name), SystemId: toStrValue(rawNLB.ID)},
+				Scope: string(NLBRegionType),
+				KeyValueList: []irs.KeyValue{{Key: "LookupError",
+					Value: fmt.Sprintf("failed to get the NLB details: %v", err)}},
+			}
+		}
+		nlbInfoList = append(nlbInfoList, nlbInfo)
 	}
 
 	LoggingInfo(hiscallInfo, start)
 	return nlbInfoList, nil
+}
+
+// isNLBGone reports whether the load balancer itself no longer exists.
+func (nlbHandler *AzureNLBHandler) isNLBGone(rawNLB *armnetwork.LoadBalancer) bool {
+	_, err := nlbHandler.getRawNLB(irs.IID{NameId: toStrValue(rawNLB.Name), SystemId: toStrValue(rawNLB.ID)})
+	return err != nil && isAzureNotFound(err)
 }
 
 func (nlbHandler *AzureNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {

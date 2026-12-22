@@ -865,6 +865,9 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 	return vmInfo, nil
 }
 
+// vmLookupErrorKey is the KeyValueList key that ListVM sets on a VM it could not convert.
+const vmLookupErrorKey = "LookupError"
+
 func (vmHandler *AlibabaVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	cblogger.Infof("Start")
 
@@ -900,18 +903,21 @@ func (vmHandler *AlibabaVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	var vmInfoList []*irs.VMInfo
-	for _, curInstance := range resultInstanceList {
-		//for _, curInstance := range response.Instances.Instance {
-
-		cblogger.Info("[%s] ECS information retrieval", curInstance.InstanceId)
-		vmInfo, errVmInfo := vmHandler.GetVM(irs.IID{SystemId: curInstance.InstanceId})
+	// Build each item from the DescribeInstances result instead of a GetVM call per VM: a VM
+	// deleted after the list call failed the whole list. A VM that cannot be converted is kept
+	// with its IID and the error in its KeyValueList.
+	vmInfoList := []*irs.VMInfo{}
+	for i := range resultInstanceList {
+		curInstance := &resultInstanceList[i]
+		vmInfo, errVmInfo := vmHandler.ExtractDescribeInstances(curInstance)
 		if errVmInfo != nil {
 			cblogger.Error(errVmInfo.Error())
-			return nil, errVmInfo
+			vmInfo = irs.VMInfo{
+				IId: irs.IID{NameId: curInstance.InstanceName, SystemId: curInstance.InstanceId},
+				KeyValueList: []irs.KeyValue{{Key: vmLookupErrorKey,
+					Value: fmt.Sprintf("failed to read the VM %s: %v", curInstance.InstanceId, errVmInfo)}},
+			}
 		}
-		cblogger.Debug(vmInfo)
-
 		vmInfoList = append(vmInfoList, &vmInfo)
 	}
 	cblogger.Debug(vmInfoList)
@@ -1061,8 +1067,9 @@ func (vmHandler *AlibabaVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 			cblogger.Infof("Cur VM:[%s] / ECS Status : [%s]", vm.InstanceId, vm.Status)
 			vmStatus, errStatus := vmHandler.ConvertVMStatusString(vm.Status)
 			if errStatus != nil {
+				// An unknown status must not fail the status list of every VM.
 				cblogger.Error(errStatus.Error())
-				return nil, errStatus
+				vmStatus = irs.Failed
 			}
 			curVmStatusInfo := irs.VMStatusInfo{IId: irs.IID{SystemId: vm.InstanceId}, VmStatus: vmStatus}
 			vmInfoList = append(vmInfoList, &curVmStatusInfo)

@@ -136,16 +136,37 @@ func (clusterHandler *TencentClusterHandler) ListCluster() ([]*irs.ClusterInfo, 
 
 	cluster_info_list := make([]*irs.ClusterInfo, 0, len(res.Response.Clusters))
 	for _, cluster := range res.Response.Clusters {
+		if cluster == nil || cluster.ClusterId == nil {
+			continue
+		}
 		clusterInfo, err := getClusterInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, *cluster.ClusterId)
 		if err != nil {
-			err := fmt.Errorf("failed to Get ClusterInfo :  %v", err)
-			cblogger.Error(err)
-			return nil, err
+			cblogger.Error(fmt.Errorf("failed to Get ClusterInfo :  %v", err))
+			// A cluster deleted after the list call is left out. Any other failure keeps the
+			// cluster with the fields of the list result and the error.
+			if clusterHandler.isClusterGone(*cluster.ClusterId) {
+				continue
+			}
+			clusterInfo = &irs.ClusterInfo{
+				IId:     irs.IID{NameId: derefString(cluster.ClusterName), SystemId: *cluster.ClusterId},
+				Version: derefString(cluster.ClusterVersion),
+				KeyValueList: []irs.KeyValue{{Key: "LookupError",
+					Value: fmt.Sprintf("failed to get the cluster details: %v", err)}},
+			}
 		}
 		cluster_info_list = append(cluster_info_list, clusterInfo)
 	}
 
 	return cluster_info_list, nil
+}
+
+// isClusterGone reports whether the cluster itself no longer exists.
+func (clusterHandler *TencentClusterHandler) isClusterGone(clusterId string) bool {
+	res, err := tencent.GetCluster(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterId)
+	if err != nil {
+		return isTencentNotFoundError(err)
+	}
+	return res != nil && res.Response != nil && res.Response.TotalCount != nil && *res.Response.TotalCount == 0
 }
 
 func (clusterHandler *TencentClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {

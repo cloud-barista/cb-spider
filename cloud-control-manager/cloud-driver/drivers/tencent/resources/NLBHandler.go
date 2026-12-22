@@ -328,8 +328,10 @@ func (NLBHandler *TencentNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			nlbInfo, nlbErr = NLBHandler.nlbInfoFromLoadBalancer(curNLB)
 		}()
 
-		if nlbErr != nil && isTencentNotFoundError(nlbErr) {
+		if nlbErr != nil && (isTencentNotFoundError(nlbErr) || errors.Is(nlbErr, errTencentNLBGone)) &&
+			NLBHandler.isNLBGone(derefString(curNLB.LoadBalancerId)) {
 			// The NLB was deleted after DescribeLoadBalancers (e.g. InvalidParameter.LBIdNotFound): leave it out.
+			// A not-found of a sub-resource (target, listener) keeps the NLB.
 			cblogger.Infof("NLB [%s] is gone, so it is left out: %v", *curNLB.LoadBalancerId, nlbErr)
 			continue
 		}
@@ -388,6 +390,20 @@ func (NLBHandler *TencentNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error)
 }
 
 const nlbLookupErrorKey = "LookupError"
+
+// errTencentNLBGone is returned when DescribeLoadBalancers no longer returns the NLB.
+var errTencentNLBGone = errors.New("no LoadBalancer found")
+
+// isNLBGone reports whether the load balancer itself no longer exists.
+func (NLBHandler *TencentNLBHandler) isNLBGone(nlbID string) bool {
+	request := clb.NewDescribeLoadBalancersRequest()
+	request.LoadBalancerIds = common.StringPtrs([]string{nlbID})
+	response, err := NLBHandler.Client.DescribeLoadBalancers(request)
+	if err != nil {
+		return isTencentNotFoundError(err)
+	}
+	return response.Response == nil || len(response.Response.LoadBalancerSet) == 0
+}
 
 // nlbInfoFromLoadBalancer builds the NLB info from a DescribeLoadBalancers item,
 // reading its VPC, listener, health checker and targets.
@@ -1054,15 +1070,14 @@ func (NLBHandler *TencentNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Li
 		return irs.ListenerInfo{}, err
 	}
 
-	// Check if Listeners exist
-	if response.Response.Listeners == nil || len(response.Response.Listeners) == 0 {
-		return irs.ListenerInfo{}, errors.New("No listeners found for NLB: " + nlbIID.SystemId)
-	}
-
-	// protocol port set
-	resListenerInfo := irs.ListenerInfo{
-		Protocol: *response.Response.Listeners[0].Protocol,
-		Port:     strconv.FormatInt(*response.Response.Listeners[0].Port, 10),
+	// An NLB without a listener (e.g. one still being set up or whose listener was removed)
+	// leaves the protocol and port empty: a missing sub-resource is not a lookup error.
+	resListenerInfo := irs.ListenerInfo{}
+	if len(response.Response.Listeners) > 0 && response.Response.Listeners[0] != nil {
+		resListenerInfo.Protocol = derefString(response.Response.Listeners[0].Protocol)
+		if response.Response.Listeners[0].Port != nil {
+			resListenerInfo.Port = strconv.FormatInt(*response.Response.Listeners[0].Port, 10)
+		}
 	}
 
 	// Get the VIP (listener IP)
@@ -1076,7 +1091,7 @@ func (NLBHandler *TencentNLBHandler) ExtractListenerInfo(nlbIID irs.IID) (irs.Li
 
 	// Check if LoadBalancerSet exists
 	if ipResponse.Response.LoadBalancerSet == nil || len(ipResponse.Response.LoadBalancerSet) == 0 {
-		return irs.ListenerInfo{}, errors.New("No LoadBalancer found: " + nlbIID.SystemId)
+		return irs.ListenerInfo{}, fmt.Errorf("%w: %s", errTencentNLBGone, nlbIID.SystemId)
 	}
 
 	// Set IP from LoadBalancerVips if available
@@ -1159,9 +1174,9 @@ func (NLBHandler *TencentNLBHandler) ExtractHealthCheckerInfo(nlbIID irs.IID) (i
 
 	cblogger.Debug(response.ToJsonString())
 
-	// Guard against empty listeners during NLB termination or listener deletion.
-	if response.Response.Listeners == nil || len(response.Response.Listeners) == 0 {
-		return irs.HealthCheckerInfo{}, fmt.Errorf("no listeners found for NLB: %s", nlbIID.SystemId)
+	// An NLB without a listener has no health check: leave it empty instead of failing.
+	if len(response.Response.Listeners) == 0 || response.Response.Listeners[0] == nil {
+		return irs.HealthCheckerInfo{}, nil
 	}
 
 	tencentHealthCheck := response.Response.Listeners[0].HealthCheck

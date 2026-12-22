@@ -255,17 +255,26 @@ func (ach *AlibabaClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	//
 	// Get ClusterInfo List
 	//
-	var clusterInfoList []*irs.ClusterInfo
+	clusterInfoList := []*irs.ClusterInfo{}
 	for _, cluster := range clusters {
-		if strings.EqualFold(tea.StringValue(cluster.State), clusterStateDeleted) {
+		if cluster == nil || strings.EqualFold(tea.StringValue(cluster.State), clusterStateDeleted) {
 			continue // already deleted
 		}
-		clusterInfo, err := ach.getClusterInfo(regionId, tea.StringValue(cluster.ClusterId))
+		clusterId := tea.StringValue(cluster.ClusterId)
+		clusterInfo, err := ach.getClusterInfo(regionId, clusterId)
 		if err != nil {
-			err := fmt.Errorf("failed to List Cluster: %v", err)
 			cblogger.Error(err)
-			LoggingError(hiscallInfo, err)
-			return nil, err
+			// A cluster deleted after the list call is left out. Any other failure keeps the
+			// cluster with the fields of the list result and the error.
+			if ach.isClusterGone(clusterId) {
+				continue
+			}
+			clusterInfo = &irs.ClusterInfo{
+				IId:     irs.IID{NameId: tea.StringValue(cluster.Name), SystemId: clusterId},
+				Version: tea.StringValue(cluster.CurrentVersion),
+				KeyValueList: []irs.KeyValue{{Key: clusterLookupErrorKey,
+					Value: fmt.Sprintf("failed to get the cluster details: %v", err)}},
+			}
 		}
 
 		clusterInfoList = append(clusterInfoList, clusterInfo)
@@ -274,6 +283,19 @@ func (ach *AlibabaClusterHandler) ListCluster() ([]*irs.ClusterInfo, error) {
 	LoggingInfo(hiscallInfo, start)
 
 	return clusterInfoList, nil
+}
+
+// clusterLookupErrorKey is the KeyValueList key set on a cluster or node group whose details could not be read.
+const clusterLookupErrorKey = "LookupError"
+
+// isClusterGone reports whether the cluster itself no longer exists: its detail call returns
+// not found, or ACK still shows it with the state "deleted".
+func (ach *AlibabaClusterHandler) isClusterGone(clusterId string) bool {
+	cluster, err := aliDescribeClusterDetail(ach.CsClient, clusterId)
+	if err != nil {
+		return isAlibabaNotFoundError(err)
+	}
+	return cluster != nil && strings.EqualFold(tea.StringValue(cluster.State), clusterStateDeleted)
 }
 
 func (ach *AlibabaClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {
@@ -909,22 +931,39 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 		kubeconfig = userKubeconfig
 	}
 
+	// A VPC, VSwitch or security group that no longer exists leaves its name empty; any other
+	// lookup error fails the call.
+	vpcName := ""
 	vpcAttr, err := aliDescribeVpcAttribute(ach.VpcClient, regionId, tea.StringValue(cluster.VpcId))
 	if err != nil {
-		err = fmt.Errorf("failed to get ClusterInfo: %v", err)
-		return nil, err
+		if !isAlibabaNotFoundError(err) {
+			return nil, fmt.Errorf("failed to get the VPC %s: %w", tea.StringValue(cluster.VpcId), err)
+		}
+	} else if vpcAttr != nil {
+		vpcName = tea.StringValue(vpcAttr.VpcName)
 	}
 
+	vswitchName := ""
 	vswitchAttr, err := aliDescribeVSwitchAttributes(ach.VpcClient, regionId, tea.StringValue(cluster.VswitchId))
 	if err != nil {
-		err = fmt.Errorf("failed to get ClusterInfo: %v", err)
-		return nil, err
+		if !isAlibabaNotFoundError(err) {
+			return nil, fmt.Errorf("failed to get the VSwitch %s: %w", tea.StringValue(cluster.VswitchId), err)
+		}
+	} else if vswitchAttr != nil {
+		vswitchName = tea.StringValue(vswitchAttr.VSwitchName)
 	}
 
-	var secGroupAttr *ecs2014.DescribeSecurityGroupAttributeResponseBody
+	securityGroupName := ""
 	{
-		const maxSGRetries = 10
+		// While the cluster is being created its security group may not be readable yet, so
+		// retry then (up to 100s). Otherwise one attempt: a retry per cluster made a list wait
+		// 100s for every cluster whose security group was gone.
+		maxSGRetries := 1
+		if strings.EqualFold(tea.StringValue(cluster.State), clusterStateInitial) {
+			maxSGRetries = 10
+		}
 		const sgRetryInterval = 10 * time.Second
+		var secGroupAttr *ecs2014.DescribeSecurityGroupAttributeResponseBody
 		var sgErr error
 		for attempt := 1; attempt <= maxSGRetries; attempt++ {
 			secGroupAttr, sgErr = aliDescribeSecurityGroupAttribute(ach.EcsClient, regionId, tea.StringValue(cluster.SecurityGroupId))
@@ -937,8 +976,11 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 			}
 		}
 		if sgErr != nil {
-			err = fmt.Errorf("failed to get ClusterInfo: %v", sgErr)
-			return nil, err
+			if !isAlibabaNotFoundError(sgErr) {
+				return nil, fmt.Errorf("failed to get the security group %s: %w", tea.StringValue(cluster.SecurityGroupId), sgErr)
+			}
+		} else if secGroupAttr != nil {
+			securityGroupName = tea.StringValue(secGroupAttr.SecurityGroupName)
 		}
 	}
 
@@ -950,18 +992,18 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 		Version: tea.StringValue(cluster.CurrentVersion),
 		Network: irs.NetworkInfo{
 			VpcIID: irs.IID{
-				NameId:   tea.StringValue(vpcAttr.VpcName),
+				NameId:   vpcName,
 				SystemId: tea.StringValue(cluster.VpcId),
 			},
 			SubnetIIDs: []irs.IID{
 				{
-					NameId:   tea.StringValue(vswitchAttr.VSwitchName),
+					NameId:   vswitchName,
 					SystemId: tea.StringValue(cluster.VswitchId),
 				},
 			},
 			SecurityGroupIIDs: []irs.IID{
 				{
-					NameId:   tea.StringValue(secGroupAttr.SecurityGroupName),
+					NameId:   securityGroupName,
 					SystemId: tea.StringValue(cluster.SecurityGroupId),
 				},
 			},
@@ -1016,8 +1058,17 @@ func (ach *AlibabaClusterHandler) getClusterInfo(regionId, clusterId string) (*i
 		ngId := tea.StringValue(np.NodepoolInfo.NodepoolId)
 		nodeGroupInfo, err := ach.getNodeGroupInfo(clusterId, ngId)
 		if err != nil {
-			err = fmt.Errorf("failed to get ClusterInfo: %v", err)
-			return nil, err
+			cblogger.Error(err)
+			// A node pool deleted after the list call is left out. Any other failure keeps
+			// the node pool, with its ID and the error.
+			if isAlibabaNotFoundError(err) {
+				continue
+			}
+			nodeGroupInfo = &irs.NodeGroupInfo{
+				IId: irs.IID{NameId: tea.StringValue(np.NodepoolInfo.Name), SystemId: ngId},
+				KeyValueList: []irs.KeyValue{{Key: clusterLookupErrorKey,
+					Value: fmt.Sprintf("failed to get the node pool %s: %v", ngId, err)}},
+			}
 		}
 
 		clusterInfo.NodeGroupList = append(clusterInfo.NodeGroupList, *nodeGroupInfo)

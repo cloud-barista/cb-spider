@@ -746,33 +746,32 @@ func (vmHandler *AzureVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 
 	LoggingInfo(hiscallInfo, start)
 
-	var vmStatusList []*irs.VMStatusInfo
+	vmStatusList := []*irs.VMStatusInfo{}
 
 	for _, vm := range vmList {
-		if vm.Properties.InstanceView != nil {
-			statusStr := getVmStatus(*vm.Properties.InstanceView)
-			status := statusStr
-			vmStatusInfo := irs.VMStatusInfo{
-				IId: irs.IID{
-					NameId:   *vm.Name,
-					SystemId: *vm.ID,
-				},
-				VmStatus: status,
-			}
-			vmStatusList = append(vmStatusList, &vmStatusInfo)
-		} else {
-			vmIdArr := strings.Split(*vm.ID, "/")
-			vmName := vmIdArr[8]
-			status, _ := vmHandler.GetVMStatus(irs.IID{NameId: vmName, SystemId: *vm.ID})
-			vmStatusInfo := irs.VMStatusInfo{
-				IId: irs.IID{
-					NameId:   *vm.Name,
-					SystemId: *vm.ID,
-				},
-				VmStatus: status,
-			}
-			vmStatusList = append(vmStatusList, &vmStatusInfo)
+		if vm == nil || vm.Name == nil || vm.ID == nil {
+			continue
 		}
+		var status irs.VMStatus
+		if vm.Properties != nil && vm.Properties.InstanceView != nil {
+			status = getVmStatus(*vm.Properties.InstanceView)
+		} else {
+			resp, err := vmHandler.Client.InstanceView(vmHandler.Ctx, vmHandler.Region.Region, *vm.Name, nil)
+			if err != nil {
+				// A VM deleted after the list call is left out instead of being listed as Failed.
+				if isAzureNotFound(err) {
+					continue
+				}
+				cblogger.Error(fmt.Errorf("failed to get the status of VM %s: %w", *vm.Name, err))
+				status = irs.Failed
+			} else {
+				status = getVmStatus(resp.VirtualMachineInstanceView)
+			}
+		}
+		vmStatusList = append(vmStatusList, &irs.VMStatusInfo{
+			IId:      irs.IID{NameId: *vm.Name, SystemId: *vm.ID},
+			VmStatus: status,
+		})
 	}
 	return vmStatusList, nil
 }

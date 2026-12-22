@@ -445,13 +445,23 @@ func (VPCHandler *AwsVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	var vNetworkInfoList []*irs.VPCInfo
+	// Build each item from the DescribeVpcs result instead of a GetVPC call per VPC: a VPC
+	// deleted after the list call failed the whole list with InvalidVpcID.NotFound (#2027).
+	// A failed subnet lookup keeps the VPC and is reported in its KeyValueList.
+	vNetworkInfoList := []*irs.VPCInfo{}
 	for _, curVpc := range result.Vpcs {
-		cblogger.Infof("Retrieve VPC Info [%s] ", *curVpc.VpcId)
-		vNetworkInfo, vpcErr := VPCHandler.GetVPC(irs.IID{SystemId: *curVpc.VpcId})
-		if vpcErr != nil {
-			return nil, vpcErr
+		if curVpc == nil || curVpc.VpcId == nil {
+			continue
 		}
+		vNetworkInfo := ExtractVpcDescribeInfo(curVpc)
+		subnetInfoList, errSubnet := VPCHandler.ListSubnet(vNetworkInfo.IId.SystemId)
+		if errSubnet != nil {
+			vNetworkInfo.KeyValueList = append(vNetworkInfo.KeyValueList,
+				irs.KeyValue{Key: vpcLookupErrorKey, Value: fmt.Sprintf("failed to list the subnets: %v", errSubnet)})
+		} else {
+			vNetworkInfo.SubnetInfoList = subnetInfoList
+		}
+		vNetworkInfo.TagList, _ = VPCHandler.TagHandler.ListTag(irs.VPC, vNetworkInfo.IId)
 		vNetworkInfoList = append(vNetworkInfoList, &vNetworkInfo)
 	}
 
@@ -516,19 +526,22 @@ func (VPCHandler *AwsVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 	return awsVpcInfo, nil
 }
 
+// vpcLookupErrorKey is the KeyValueList key that ListVPC sets on a VPC whose subnet lookup failed.
+const vpcLookupErrorKey = "LookupError"
+
 // ExtractVpcDescribeInfo converts an EC2 VPC into a VPCInfo.
 func ExtractVpcDescribeInfo(vpcInfo *ec2.Vpc) irs.VPCInfo {
 	awsVpcInfo := irs.VPCInfo{
-		IId:       irs.IID{SystemId: *vpcInfo.VpcId},
-		IPv4_CIDR: *vpcInfo.CidrBlock,
+		IId:       irs.IID{SystemId: aws.StringValue(vpcInfo.VpcId)},
+		IPv4_CIDR: aws.StringValue(vpcInfo.CidrBlock),
 	}
 
 	// Name is stored only in the "Name" tag; NameId is not set here
 
 	cblogger.Debug("retrieve Name Tag")
 	for _, t := range vpcInfo.Tags {
-		if *t.Key == "Name" {
-			awsVpcInfo.IId.NameId = *t.Value
+		if t != nil && aws.StringValue(t.Key) == "Name" {
+			awsVpcInfo.IId.NameId = aws.StringValue(t.Value)
 			cblogger.Debug("VPC Name : ", awsVpcInfo.IId.NameId)
 			break
 		}

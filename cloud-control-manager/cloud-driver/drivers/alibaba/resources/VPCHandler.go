@@ -232,8 +232,8 @@ func (VPCHandler *AlibabaVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		ErrorMSG:     "",
 	}
 
-	var vpcInfoList []*irs.VPCInfo
-	var vpcIds []string
+	vpcInfoList := []*irs.VPCInfo{}
+	var vpcs []vpc.Vpc
 	curPage := 1
 	callLogStart := call.Start()
 	for {
@@ -245,11 +245,9 @@ func (VPCHandler *AlibabaVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 			return nil, err
 		}
 
-		for _, curVpc := range result.Vpcs.Vpc {
-			vpcIds = append(vpcIds, curVpc.VpcId)
-		}
+		vpcs = append(vpcs, result.Vpcs.Vpc...)
 
-		if len(vpcIds) >= result.TotalCount {
+		if len(result.Vpcs.Vpc) == 0 || len(vpcs) >= result.TotalCount {
 			break
 		}
 		curPage++
@@ -258,11 +256,13 @@ func (VPCHandler *AlibabaVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 	callogger.Info(call.String(callLogInfo))
 
-	for _, vpcId := range vpcIds {
-		cblogger.Infof("[%s] VPC information retrieval", vpcId)
-		vpcInfo, vpcErr := VPCHandler.GetVPC(irs.IID{SystemId: vpcId})
-		if vpcErr != nil {
-			return nil, vpcErr
+	// Build each item from the DescribeVpcs result instead of a GetVPC call per VPC: a VPC
+	// deleted after the list call failed the whole list. A failed VSwitch lookup keeps the VPC
+	// and is reported in its KeyValueList.
+	for i := range vpcs {
+		vpcInfo, subnetErr := VPCHandler.extractVpcWithSubnets(&vpcs[i])
+		if subnetErr != nil {
+			vpcInfo.KeyValueList = append(vpcInfo.KeyValueList, irs.KeyValue{Key: vpcLookupErrorKey, Value: subnetErr.Error()})
 		}
 		vpcInfoList = append(vpcInfoList, &vpcInfo)
 	}
@@ -440,13 +440,23 @@ func (VPCHandler *AlibabaVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 		return irs.VPCInfo{}, errors.New("Notfound: '" + vpcIID.SystemId + "' VPC Not found")
 	}
 
-	vpcInfo := ExtractVpcDescribeInfo(&result.Vpcs.Vpc[0])
+	vpcInfo, subnetErr := VPCHandler.extractVpcWithSubnets(&result.Vpcs.Vpc[0])
+	if subnetErr != nil {
+		return irs.VPCInfo{}, subnetErr
+	}
+	return vpcInfo, nil
+}
 
-	//==========================
-	// Handle the Subnets of the VPC
-	//==========================
+// vpcLookupErrorKey is the KeyValueList key that ListVPC sets on a VPC whose VSwitch lookup failed.
+const vpcLookupErrorKey = "LookupError"
+
+// extractVpcWithSubnets converts a VPC and reads its VSwitches. A VSwitch that no longer exists
+// is skipped. On another VSwitch error it returns the VPC without subnets and the error.
+func (VPCHandler *AlibabaVPCHandler) extractVpcWithSubnets(aliVpc *vpc.Vpc) (irs.VPCInfo, error) {
+	vpcInfo := ExtractVpcDescribeInfo(aliVpc)
+
 	var subnetInfoList []irs.SubnetInfo
-	for _, curSubnet := range result.Vpcs.Vpc[0].VSwitchIds.VSwitchId {
+	for _, curSubnet := range aliVpc.VSwitchIds.VSwitchId {
 		cblogger.Infof("[%s] VSwitch Information retrieval", curSubnet)
 		// subnetInfo, errSubnet := VPCHandler.GetSubnet(curSubnet)
 		subnetInfo, errSubnet := GetSubnet(VPCHandler.Client, curSubnet, VPCHandler.Region.Zone)
@@ -459,7 +469,7 @@ func (VPCHandler *AlibabaVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 			}
 			cblogger.Errorf("[%s] VSwitch Information retrieval failed", curSubnet)
 			cblogger.Error(errSubnet)
-			return irs.VPCInfo{}, errSubnet
+			return vpcInfo, fmt.Errorf("failed to get the VSwitch %s: %w", curSubnet, errSubnet)
 		}
 		subnetInfoList = append(subnetInfoList, subnetInfo)
 	}

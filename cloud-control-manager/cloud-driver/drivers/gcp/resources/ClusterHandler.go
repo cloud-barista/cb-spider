@@ -571,6 +571,10 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 			instanceList, err := GetInstancesOfInstanceGroup(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, instanceGroupValue)
 			if err != nil {
 				cblogger.Error(err)
+				// The instance group may not exist yet (cluster being created) or any more: no nodes.
+				if isGCPNotFoundError(err) {
+					continue
+				}
 				return nodeGroupInfo, err
 			}
 			cblogger.Info("instanceList: ", instanceList)
@@ -578,6 +582,10 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 				instanceInfo, err := GetInstance(ClusterHandler.Client, ClusterHandler.Credential, ClusterHandler.Region, instance)
 				if err != nil {
 					cblogger.Error(err)
+					// A node removed after the instance group was listed (e.g. scale-in) is left out.
+					if isGCPNotFoundError(err) {
+						continue
+					}
 					return nodeGroupInfo, err
 				}
 				cblogger.Info("instanceInfo: ", instanceInfo)
@@ -1249,12 +1257,20 @@ func convertNodeGroup(client *compute.Service, credential idrv.CredentialInfo, r
 				}
 				instanceList, err := GetInstancesOfInstanceGroup(client, credential, region, instanceGroupValue)
 				if err != nil {
+					if isGCPNotFoundError(err) {
+						nodeGroupInfo.Nodes = []irs.IID{}
+						continue
+					}
 					return nodeGroupList, err
 				}
 				cblogger.Info("instanceList ", instanceList)
 				for _, instance := range instanceList {
 					instanceInfo, err := GetInstance(client, credential, region, instance)
 					if err != nil {
+						// A node removed after the instance group was listed (e.g. scale-in) is left out.
+						if isGCPNotFoundError(err) {
+							continue
+						}
 						return nodeGroupList, err
 					}
 					// Instance ID of the nodeGroup

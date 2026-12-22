@@ -855,6 +855,12 @@ func (NLBHandler *AwsNLBHandler) ExtractVMGroupInfo(nlbIID irs.IID) (TargetGroup
 		// VM lists by health state
 		targetHealthInfo, errHealthInfo := NLBHandler.ExtractVMGroupHealthInfo(*result.TargetGroups[0].TargetGroupArn)
 		if errHealthInfo != nil {
+			// The target group was deleted after DescribeTargetGroups: there are no targets
+			// to report, which is not a lookup error of the NLB.
+			var aerr awserr.Error
+			if errors.As(errHealthInfo, &aerr) && aerr.Code() == elbv2.ErrCodeTargetGroupNotFoundException {
+				return TargetGroupInfo{}, nil
+			}
 			return TargetGroupInfo{}, errHealthInfo
 		}
 		targetGroupInfo.VMGroup.VMs = targetHealthInfo.AllVMs

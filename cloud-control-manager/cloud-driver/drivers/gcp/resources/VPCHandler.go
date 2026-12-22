@@ -433,26 +433,37 @@ func (vVPCHandler *GCPVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	}
 	callLogStart := call.Start()
 
-	var vpcInfo []*irs.VPCInfo
+	vpcInfo := []*irs.VPCInfo{}
 
 	err := vVPCHandler.Client.Networks.List(projectID).Pages(vVPCHandler.Ctx, func(vpcList *compute.NetworkList) error {
 		for _, item := range vpcList.Items {
 			// Use Networks.List() result directly instead of calling GetVPC()
 			subnetInfoList := []irs.SubnetInfo{}
+			var subnetErrs []string
 
-			// Get subnet information if subnets exist
-			if item.Subnetworks != nil {
-				for _, subnetURL := range item.Subnetworks {
-					str := strings.Split(subnetURL, "/")
-					region := str[len(str)-3]
-					subnet := str[len(str)-1]
-					infoSubnet, err := vVPCHandler.Client.Subnetworks.Get(projectID, region, subnet).Do()
-					if err != nil {
-						cblogger.Error(err)
-						return err
-					}
-					subnetInfoList = append(subnetInfoList, mappingSubnet(infoSubnet))
+			// Get subnet information if subnets exist. A subnet deleted after the list call is
+			// skipped; any other subnet error keeps the VPC and is reported in its KeyValueList,
+			// instead of failing the whole list.
+			if item == nil {
+				continue
+			}
+			for _, subnetURL := range item.Subnetworks {
+				str := strings.Split(subnetURL, "/")
+				if len(str) < 3 {
+					continue
 				}
+				region := str[len(str)-3]
+				subnet := str[len(str)-1]
+				infoSubnet, err := vVPCHandler.Client.Subnetworks.Get(projectID, region, subnet).Do()
+				if err != nil {
+					cblogger.Error(err)
+					if isGCPNotFoundError(err) {
+						continue
+					}
+					subnetErrs = append(subnetErrs, fmt.Sprintf("failed to get the subnet %s: %v", subnet, err))
+					continue
+				}
+				subnetInfoList = append(subnetInfoList, mappingSubnet(infoSubnet))
 			}
 
 			networkInfo := irs.VPCInfo{
@@ -465,6 +476,9 @@ func (vVPCHandler *GCPVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 			}
 			// Use StructToKeyValueList for VPC metadata
 			networkInfo.KeyValueList = irs.StructToKeyValueList(item)
+			if len(subnetErrs) > 0 {
+				networkInfo.KeyValueList = append(networkInfo.KeyValueList, irs.KeyValue{Key: "LookupError", Value: strings.Join(subnetErrs, "; ")})
+			}
 
 			vpcInfo = append(vpcInfo, &networkInfo)
 		}
@@ -477,7 +491,7 @@ func (vVPCHandler *GCPVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 
 		callogger.Info(call.String(callLogInfo))
 
-		return vpcInfo, err
+		return nil, err
 	}
 	callogger.Info(call.String(callLogInfo))
 

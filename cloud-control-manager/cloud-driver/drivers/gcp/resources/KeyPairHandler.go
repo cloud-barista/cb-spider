@@ -85,21 +85,25 @@ func (keyPairHandler *GCPKeyPairHandler) ListKey() ([]*irs.KeyPairInfo, error) {
 		return nil, err
 	}
 
-	var keyPairInfoList []*irs.KeyPairInfo
+	keyPairInfoList := []*irs.KeyPairInfo{}
 	keyValueList, err := keypair.ListKey(CBKeyPairProvider, hashString)
 	if err != nil {
 		cblogger.Error(err)
 		return nil, err
 	}
 
+	// Build each item from the listed key-value instead of a GetKey call per key: a key deleted
+	// after the list call failed the whole list.
 	for _, keyValue := range keyValueList {
-		keypairInfo, err := keyPairHandler.GetKey(irs.IID{SystemId: keyValue.Key})
-		if err != nil {
-			cblogger.Error("Fail GetKey")
-			cblogger.Error(err)
-			return nil, err
+		if keyValue == nil {
+			continue
 		}
-		keyPairInfoList = append(keyPairInfoList, &keypairInfo)
+		keyPairName := strings.ToLower(keyValue.Key)
+		keyPairInfoList = append(keyPairInfoList, &irs.KeyPairInfo{
+			IId:        irs.IID{NameId: keyPairName, SystemId: keyPairName},
+			PublicKey:  "",
+			PrivateKey: keyValue.Value,
+		})
 	}
 
 	return keyPairInfoList, nil

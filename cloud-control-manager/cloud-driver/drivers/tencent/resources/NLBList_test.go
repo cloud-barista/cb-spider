@@ -98,9 +98,18 @@ func TestListNLBHandlesNotFound(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		switch action := r.Header.Get("X-TC-Action"); action {
 		case "DescribeLoadBalancers":
-			_, _ = w.Write([]byte(`{"Response":{"TotalCount":2,"RequestId":"r1","LoadBalancerSet":[` +
-				`{"LoadBalancerId":"lb-1","LoadBalancerName":"nlb-1","LoadBalancerType":"OPEN","VpcId":"vpc-gone","CreateTime":"2026-12-22 01:02:03"},` +
-				`{"LoadBalancerId":"lb-2","LoadBalancerName":"nlb-2","LoadBalancerType":"OPEN","VpcId":"vpc-gone","CreateTime":"2026-12-22 01:02:03"}]}}`))
+			switch {
+			case strings.Contains(string(body), `"lb-2"`):
+				// lb-2 was deleted after the list call: a lookup by its ID returns nothing.
+				_, _ = w.Write([]byte(`{"Response":{"TotalCount":0,"LoadBalancerSet":[],"RequestId":"r6"}}`))
+			case strings.Contains(string(body), `"lb-1"`):
+				_, _ = w.Write([]byte(`{"Response":{"TotalCount":1,"RequestId":"r7","LoadBalancerSet":[` +
+					`{"LoadBalancerId":"lb-1","LoadBalancerName":"nlb-1","LoadBalancerType":"OPEN","VpcId":"vpc-gone","CreateTime":"2026-12-22 01:02:03"}]}}`))
+			default:
+				_, _ = w.Write([]byte(`{"Response":{"TotalCount":2,"RequestId":"r1","LoadBalancerSet":[` +
+					`{"LoadBalancerId":"lb-1","LoadBalancerName":"nlb-1","LoadBalancerType":"OPEN","VpcId":"vpc-gone","CreateTime":"2026-12-22 01:02:03"},` +
+					`{"LoadBalancerId":"lb-2","LoadBalancerName":"nlb-2","LoadBalancerType":"OPEN","VpcId":"vpc-gone","CreateTime":"2026-12-22 01:02:03"}]}}`))
+			}
 		case "DescribeVpcs":
 			_, _ = w.Write([]byte(`{"Response":{"TotalCount":0,"VpcSet":[],"RequestId":"r2"}}`))
 		case "DescribeListeners":
@@ -204,5 +213,60 @@ func TestDescribeImagesReadsEveryPage(t *testing.T) {
 	}
 	if len(images) != 2 || calls != 2 || *images[1].ImageId != "img-2" {
 		t.Fatalf("got %d images in %d calls, want img-1 and img-2 in 2 calls", len(images), calls)
+	}
+}
+
+// TestListSecurityKeepsGroupWhoseRulesFail checks that ListSecurity builds items from the list
+// result, leaves out a group deleted after the list call and keeps one whose rules fail otherwise.
+func TestListSecurityKeepsGroupWhoseRulesFail(t *testing.T) {
+	if cblogger == nil {
+		cblogger = logrus.New()
+	}
+	if calllogger == nil {
+		calllogger = logrus.New()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body, _ := io.ReadAll(r.Body)
+		switch action := r.Header.Get("X-TC-Action"); action {
+		case "DescribeSecurityGroups":
+			_, _ = w.Write([]byte(`{"Response":{"TotalCount":3,"RequestId":"r1","SecurityGroupSet":[` +
+				`{"SecurityGroupId":"sg-ok","SecurityGroupName":"ok"},` +
+				`{"SecurityGroupId":"sg-gone","SecurityGroupName":"gone"},` +
+				`{"SecurityGroupId":"sg-bad","SecurityGroupName":"bad"}]}}`))
+		case "DescribeSecurityGroupPolicies":
+			switch {
+			case strings.Contains(string(body), `"sg-gone"`):
+				_, _ = w.Write([]byte(`{"Response":{"Error":{"Code":"ResourceNotFound","Message":"sg not found"},"RequestId":"r2"}}`))
+			case strings.Contains(string(body), `"sg-bad"`):
+				_, _ = w.Write([]byte(`{"Response":{"Error":{"Code":"InternalError","Message":"policy backend error"},"RequestId":"r3"}}`))
+			default:
+				_, _ = w.Write([]byte(`{"Response":{"SecurityGroupPolicySet":{"Ingress":[],"Egress":[]},"RequestId":"r4"}}`))
+			}
+		default:
+			t.Errorf("unexpected action %s", action)
+			_, _ = w.Write([]byte(`{"Response":{"Error":{"Code":"InvalidAction","Message":"unexpected"},"RequestId":"r5"}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	vpcClient, err := tencentvpc.NewClient(common.NewCredential("id", "key"), "ap-test", fakeTencentProfile(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := (&TencentSecurityHandler{Client: vpcClient}).ListSecurity()
+	if err != nil {
+		t.Fatalf("ListSecurity failed: %v", err)
+	}
+	if len(list) != 2 || list[0].IId.SystemId != "sg-ok" || list[1].IId.SystemId != "sg-bad" {
+		t.Fatalf("got %d groups, want sg-ok and sg-bad", len(list))
+	}
+	lookupErr := ""
+	for _, kv := range list[1].KeyValueList {
+		if kv.Key == "LookupError" {
+			lookupErr = kv.Value
+		}
+	}
+	if !strings.Contains(lookupErr, "policy backend error") {
+		t.Errorf("sg-bad LookupError = %q, want the policy error", lookupErr)
 	}
 }
