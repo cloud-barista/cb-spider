@@ -411,7 +411,7 @@ csps:
       image_name: "104630229"
       spec_name: "s2-g3"
     disk_test:
-      disk_type: "SSD"
+      disk_type: "CB1"
       disk_size: "100"
     nlb_test:
       type: "PUBLIC"

@@ -103,10 +103,12 @@ NCP:
   region: Region / Zone
   credential: ClientId / ClientSecret
   credentialcsp: ncloud_access_key / ncloud_secret_key
-  rootdisktype: SSD
-  rootdisksize: SSD|10|2000|GB
-  disktype: SSD / HDD
-  disksize: SSD|10|16380|GB / HDD|100|16380|GB
+  # KVM block storage only: FB1/FB2 are HDD, CB1/CB2 are SSD; FB1/FB2 cannot be a root disk.
+  # HDD and SSD are still accepted as aliases of FB1 and CB1.
+  rootdisktype: CB1 / CB2
+  rootdisksize: CB1|10|2000|GB / CB2|10|2000|GB
+  disktype: FB1 / FB2 / CB1 / CB2
+  disksize: FB1|100|16380|GB / FB2|100|16380|GB / CB1|10|16380|GB / CB2|10|16380|GB
   # idmaxlength: VPC / Subnet / SecurityGroup / KeyPair / VM / NIC / PublicIP / Disk / NLB / MyImage / Cluster / NodeGroup / FileSystem / RDBMS
   idmaxlength: 30 / 30 / 30 / 30 / 30 / 30 / 0 / 30 / 30 / 30 / 20 / 20 / 20 / 30
 

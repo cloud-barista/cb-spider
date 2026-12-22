@@ -54,6 +54,40 @@ func (imageHandler *NcpVpcImageHandler) GetImage(imageIID irs.IID) (irs.ImageInf
 	return mappingImageInfo(ncpImage), nil
 }
 
+// ncpImageHypervisor returns the hypervisor type code of the image (e.g. KVM, XEN), or "" if unknown.
+func ncpImageHypervisor(image *vserver.ServerImage) string {
+	if image == nil || image.HypervisorType == nil {
+		return ""
+	}
+	return strings.ToUpper(ncloud.StringValue(image.HypervisorType.Code))
+}
+
+// isKvmImage reports whether the image runs on the KVM hypervisor.
+// CB-Spider creates NCP VMs on KVM images only; other images are still listed.
+func isKvmImage(image *vserver.ServerImage) bool {
+	return ncpImageHypervisor(image) == hypervisorCodeKvm
+}
+
+// checkKvmImage returns an error unless the image exists and is a KVM image.
+func (imageHandler *NcpVpcImageHandler) checkKvmImage(imageId string) error {
+	ncpImage, err := imageHandler.getNcpVpcImage(imageId)
+	if err != nil {
+		return fmt.Errorf("failed to get the image [%s]: %v", imageId, err)
+	}
+	if !isKvmImage(ncpImage) {
+		return fmt.Errorf("image [%s] is a %s image: CB-Spider creates NCP VMs on KVM images only", imageId, hypervisorName(ncpImageHypervisor(ncpImage)))
+	}
+	return nil
+}
+
+// hypervisorName returns the hypervisor type for an error message.
+func hypervisorName(hypervisor string) string {
+	if hypervisor == "" {
+		return "non-KVM"
+	}
+	return hypervisor
+}
+
 func (imageHandler *NcpVpcImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 	cblogger.Info("NCP VPC Cloud driver: called ListImage()!")
 	InitLog()
@@ -137,8 +171,9 @@ func mappingImageInfo(serverImage *vserver.ServerImage) irs.ImageInfo {
 	var diskType string
 	if len(serverImage.BlockStorageMappingList) > 0 {
 		blockStorageMapping := serverImage.BlockStorageMappingList[0]
-		if blockStorageMapping.BlockStorageVolumeType != nil && blockStorageMapping.BlockStorageVolumeType.CodeName != nil {
-			diskType = *blockStorageMapping.BlockStorageVolumeType.CodeName
+		// Report the NCP volume type code (e.g. CB1), the same value DiskType and RootDiskType use.
+		if blockStorageMapping.BlockStorageVolumeType != nil && blockStorageMapping.BlockStorageVolumeType.Code != nil {
+			diskType = *blockStorageMapping.BlockStorageVolumeType.Code
 		} else {
 			diskType = "NA"
 		}
