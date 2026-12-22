@@ -613,7 +613,12 @@ func (vmHandler *GCPVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 			for _, s := range serverList.Items {
 				if s.Name != "" {
 					vmId := s.Name
-					status, _ := vmHandler.GetVMStatus(irs.IID{NameId: vmId, SystemId: vmId})
+					// Use the status in the list response: GetVMStatus looks only in the connection's
+					// zone, so VMs in the other zones were reported as Failed.
+					status, errStatus := vmHandler.instanceVMStatus(projectID, zoneItem.Name, s)
+					if errStatus != nil {
+						cblogger.Warnf("ListVMStatus: VM [%s]: %v", vmId, errStatus)
+					}
 					vmStatusInfo := irs.VMStatusInfo{
 						IId: irs.IID{
 							NameId:   vmId,
@@ -631,7 +636,8 @@ func (vmHandler *GCPVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 			callLogInfo.ErrorMSG = err.Error()
 			callogger.Info(call.String(callLogInfo))
 			cblogger.Error(err)
-			continue // skip to next zone
+			// fail instead of returning a list without the VMs of this zone
+			return nil, fmt.Errorf("failed to list the VMs in zone %s: %w", zoneItem.Name, err)
 		}
 		callogger.Info(call.String(callLogInfo))
 	}
@@ -706,13 +712,17 @@ func (vmHandler *GCPVMHandler) GetVMStatus(vmID irs.IID) (irs.VMStatus, error) {
 	}
 	callogger.Info(call.String(callLogInfo))
 
-	// Get powerState, provisioningState
-	vmStatus, errStatus := ConvertVMStatusString(instanceView.Status)
-	// GCP reports an instance being deleted as STOPPING, DEPROVISIONING and then TERMINATED (= stopped),
-	// exactly like a stop. Only in those states, check for a running delete operation to report Terminating.
-	if errStatus == nil && (strings.EqualFold(instanceView.Status, "STOPPING") || strings.EqualFold(instanceView.Status, "DEPROVISIONING") ||
-		strings.EqualFold(instanceView.Status, "TERMINATED")) {
-		if vmHandler.isBeingDeleted(projectID, zone, instanceView.Id) {
+	return vmHandler.instanceVMStatus(projectID, zone, instanceView)
+}
+
+// instanceVMStatus converts the status of an instance in the given zone.
+// GCP reports an instance being deleted as STOPPING, DEPROVISIONING and then TERMINATED (= stopped),
+// exactly like a stop. Only in those states, check for a running delete operation to report Terminating.
+func (vmHandler *GCPVMHandler) instanceVMStatus(projectID string, zone string, instance *compute.Instance) (irs.VMStatus, error) {
+	vmStatus, errStatus := ConvertVMStatusString(instance.Status)
+	if errStatus == nil && (strings.EqualFold(instance.Status, "STOPPING") || strings.EqualFold(instance.Status, "DEPROVISIONING") ||
+		strings.EqualFold(instance.Status, "TERMINATED")) {
+		if vmHandler.isBeingDeleted(projectID, zone, instance.Id) {
 			vmStatus = irs.Terminating
 		}
 	}
@@ -780,7 +790,10 @@ func (vmHandler *GCPVMHandler) ListVM() ([]*irs.VMInfo, error) {
 		callLogInfo.ElapsedTime = call.Elapsed(callLogStart)
 		if err != nil {
 			cblogger.Errorf("Error fetching VM instances in zone %s: %v", zoneItem.Name, err)
-			continue // try next zone
+			callLogInfo.ErrorMSG = err.Error()
+			callogger.Info(call.String(callLogInfo))
+			// fail instead of returning a list without the VMs of this zone
+			return nil, fmt.Errorf("failed to list the VMs in zone %s: %w", zoneItem.Name, err)
 		}
 
 		callogger.Info(call.String(callLogInfo))
@@ -899,9 +912,11 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	diskType := ""
 	rootDiskSize := ""
 	diskInfo, err := vmHandler.getDiskInfo(server.Disks[0].Source)
+	var rootDiskErr error
 	if err != nil {
 		cblogger.Infof("Failed to get the boot disk of the VM [%s], so the root disk info is left empty : [%v]", server.Name, err)
 		diskInfo = nil
+		rootDiskErr = err
 	} else {
 		diskTypeArr := strings.Split(diskInfo.Type, "/")
 		diskType = diskTypeArr[len(diskTypeArr)-1]
@@ -1035,8 +1050,15 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 	vmInfo.TagList = tags
 
 	vmInfo.KeyValueList = irs.StructToKeyValueList(server)
+	if rootDiskErr != nil {
+		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: "failed to get the boot disk: " + rootDiskErr.Error()})
+	}
 	return vmInfo
 }
+
+// vmLookupErrorKey is the KeyValueList key set on a VM when a per-VM lookup (e.g. the boot
+// disk) failed and the related fields are left empty. Its value is the error message.
+const vmLookupErrorKey = "LookupError"
 
 // gcpBuildVMNICInfos builds a []VMNICInfo from GCP NetworkInterfaces, including DeviceIndex,
 // PrivateIPs, PublicIPs (from AccessConfigs), and SubnetIID.
@@ -1104,7 +1126,16 @@ func (vmHandler *GCPVMHandler) getDiskInfo(diskname string) (*compute.Disk, erro
 	}
 	cblogger.Infof("result : [%s]", result)
 
-	info, err := GetDiskInfo(vmHandler.Client, vmHandler.Credential, vmHandler.Region, result)
+	// The disk is in the VM's zone, which can differ from the connection's zone:
+	// take the zone from the disk URL (.../zones/<zone>/disks/<name>).
+	region := vmHandler.Region
+	for i := 0; i+1 < len(dArr); i++ {
+		if dArr[i] == "zones" && dArr[i+1] != "" {
+			region.TargetZone = dArr[i+1]
+			break
+		}
+	}
+	info, err := GetDiskInfo(vmHandler.Client, vmHandler.Credential, region, result)
 
 	cblogger.Infof("********************************** Disk Information ****************")
 	cblogger.Debug(info)
@@ -1190,7 +1221,9 @@ func (vmHandler *GCPVMHandler) ListIID() ([]*irs.IID, error) {
 
 		if err != nil {
 			cblogger.Errorf("Error fetching VM instances in zone %s: %v", zoneItem.Name, err)
-			continue // try next zone
+			LoggingError(hiscallInfo, err)
+			// fail instead of returning a list without the VMs of this zone
+			return nil, fmt.Errorf("failed to list the VMs in zone %s: %w", zoneItem.Name, err)
 		}
 
 		calllogger.Info(call.String(hiscallInfo))
