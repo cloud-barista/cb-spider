@@ -50,7 +50,7 @@ func (diskHandler *NcpVpcDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.
 	// ### In case of KVM based VM and Bockstorage
 	// ### Bloack storage size : In case of KVM Block Storage : Min : 100, Max : 16380 GB(in 10 GB increments)
 	// The API manual is incorrect.
-	reqDiskType := diskReqInfo.DiskType  // Option : 'default', FB1, FB2, CB1, CB2 or the aliases 'HDD'(FB1) and 'SSD'(CB1)
+	reqDiskType := diskReqInfo.DiskType // Option : 'default', FB1, FB2, CB1, CB2 or the aliases 'HDD'(FB1) and 'SSD'(CB1)
 	reqDiskSizeGbStr := diskReqInfo.DiskSize
 
 	reqDiskTypeKVM, err := ncpKvmVolumeType(reqDiskType, false)
