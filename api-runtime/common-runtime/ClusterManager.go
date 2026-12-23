@@ -1532,8 +1532,14 @@ func translateRootDiskInfo(providerName string, reqInfo *cres.NodeGroupInfo) err
 		// TYPE2, ...
 		if strings.Contains(strings.ToUpper(reqInfo.RootDiskType), "TYPE") {
 			strType := strings.ToUpper(reqInfo.RootDiskType)
-			typeNum, _ := strconv.Atoi(strings.ReplaceAll(strType, "TYPE", "")) // "TYPE2" => "2" => 2
+			typeNum, convErr := strconv.Atoi(strings.ReplaceAll(strType, "TYPE", "")) // "TYPE2" => "2" => 2
+			if convErr != nil || typeNum < 1 {
+				return fmt.Errorf("RootDiskType '%s' is not valid: use TYPE1, TYPE2, ..., DEFAULT or a disk type of the CSP", reqInfo.RootDiskType)
+			}
 			typeMax := len(cloudOSMetaInfo.RootDiskType)
+			if typeMax == 0 {
+				return fmt.Errorf("RootDiskType '%s' is not valid: %s has no root disk types; use DEFAULT", reqInfo.RootDiskType, providerName)
+			}
 			if typeNum > typeMax {
 				typeNum = typeMax
 			}
