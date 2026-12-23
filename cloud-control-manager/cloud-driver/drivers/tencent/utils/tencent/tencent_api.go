@@ -550,3 +550,61 @@ func GetClusterKubeconfig(secret_id string, secret_key string, region_id string,
 // Tencent TKE UIN account IDs (e.g. 100000123456) are returned as integers by
 // the DescribeClusterKubeconfig API but kubectl expects them as strings.
 var reKubeconfigIntegerField = regexp.MustCompile(`(?m)^([ \t]*(?:user|name|current-context): )(\d+)[ \t]*$`)
+
+// ListUpgradeAbleInstances returns the cluster nodes that an upgrade of the given type can upgrade:
+// "major" (in place, to the control plane's minor version) or "hot" (in place, to its patch version).
+func ListUpgradeAbleInstances(secret_id string, secret_key string, region_id string, cluster_id string, upgrade_type string) ([]*tke.UpgradeAbleInstancesItem, error) {
+	credential := common.NewCredential(secret_id, secret_key)
+	cpf := profile.NewClientProfile()
+	cpf.HttpProfile.Endpoint = "tke.tencentcloudapi.com"
+	client, _ := tke.NewClient(credential, region_id, cpf)
+
+	var items []*tke.UpgradeAbleInstancesItem
+	var offset int64
+	const limit int64 = 100
+	for {
+		request := tke.NewCheckInstancesUpgradeAbleRequest()
+		request.ClusterId = common.StringPtr(cluster_id)
+		request.UpgradeType = common.StringPtr(upgrade_type)
+		request.Offset = common.Int64Ptr(offset)
+		request.Limit = common.Int64Ptr(limit)
+		response, err := client.CheckInstancesUpgradeAble(request)
+		if err != nil {
+			return nil, err
+		}
+		page := response.Response.UpgradeAbleInstances
+		items = append(items, page...)
+		if len(page) == 0 || response.Response.Total == nil || int64(len(items)) >= *response.Response.Total {
+			return items, nil
+		}
+		offset += limit
+	}
+}
+
+// UpgradeClusterInstances starts an upgrade task of the given type for the given nodes.
+func UpgradeClusterInstances(secret_id string, secret_key string, region_id string, cluster_id string, upgrade_type string, instance_ids []string) (*tke.UpgradeClusterInstancesResponse, error) {
+	credential := common.NewCredential(secret_id, secret_key)
+	cpf := profile.NewClientProfile()
+	cpf.HttpProfile.Endpoint = "tke.tencentcloudapi.com"
+	client, _ := tke.NewClient(credential, region_id, cpf)
+
+	request := tke.NewUpgradeClusterInstancesRequest()
+	request.ClusterId = common.StringPtr(cluster_id)
+	request.Operation = common.StringPtr("create")
+	request.UpgradeType = common.StringPtr(upgrade_type)
+	request.InstanceIds = common.StringPtrs(instance_ids)
+	return client.UpgradeClusterInstances(request)
+}
+
+// GetUpgradeInstanceProgress returns the progress of the cluster's node upgrade task.
+func GetUpgradeInstanceProgress(secret_id string, secret_key string, region_id string, cluster_id string) (*tke.GetUpgradeInstanceProgressResponse, error) {
+	credential := common.NewCredential(secret_id, secret_key)
+	cpf := profile.NewClientProfile()
+	cpf.HttpProfile.Endpoint = "tke.tencentcloudapi.com"
+	client, _ := tke.NewClient(credential, region_id, cpf)
+
+	request := tke.NewGetUpgradeInstanceProgressRequest()
+	request.ClusterId = common.StringPtr(cluster_id)
+	request.Limit = common.Int64Ptr(100)
+	return client.GetUpgradeInstanceProgress(request)
+}

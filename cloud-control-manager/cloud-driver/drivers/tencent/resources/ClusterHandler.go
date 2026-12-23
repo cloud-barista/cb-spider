@@ -438,16 +438,15 @@ func (clusterHandler *TencentClusterHandler) UpgradeCluster(clusterIID irs.IID, 
 	callLogInfo := GetCallLogScheme(clusterHandler.RegionInfo, call.CLUSTER, clusterIID.NameId, "UpgradeCluster()")
 
 	start := call.Start()
-	res, err := tencent.UpgradeCluster(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId, newVersion)
+	err := clusterHandler.upgradeCluster(clusterIID.SystemId, newVersion)
 	callLogInfo.ElapsedTime = call.Elapsed(start)
 	if err != nil {
-		err := fmt.Errorf("failed to Upgrade Cluster:  %v", err)
+		err := fmt.Errorf("failed to Upgrade Cluster:  %w", err)
 		cblogger.Error(err)
 		callLogInfo.ErrorMSG = err.Error()
 		calllogger.Error(call.String(callLogInfo))
 		return irs.ClusterInfo{}, err
 	}
-	cblogger.Debug(res.ToJsonString())
 	calllogger.Info(call.String(callLogInfo))
 
 	clusterInfo, err := getClusterInfo(clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region, clusterIID.SystemId)
@@ -458,6 +457,183 @@ func (clusterHandler *TencentClusterHandler) UpgradeCluster(clusterIID irs.IID, 
 	}
 
 	return *clusterInfo, nil
+}
+
+const (
+	tencentUpgradeWaitTimeout  = 60 * time.Minute
+	tencentUpgradeWaitInterval = 30 * time.Second
+	tencentNodeCheckRetry      = 6
+
+	// node upgrade types of TKE: in place to the control plane's minor version, or to its patch version
+	tencentNodeUpgradeMajor = "major"
+	tencentNodeUpgradeHot   = "hot"
+)
+
+// upgradeCluster upgrades the control plane, then the workers. TKE's cluster version update
+// upgrades only the control plane: the nodes keep their version until they are upgraded on their own.
+func (clusterHandler *TencentClusterHandler) upgradeCluster(clusterId string, newVersion string) error {
+	ak, sk, region := clusterHandler.CredentialInfo.ClientId, clusterHandler.CredentialInfo.ClientSecret, clusterHandler.RegionInfo.Region
+	if clusterId == "" {
+		return errors.New("cluster SystemId is required")
+	}
+
+	status, version, err := getTencentClusterStatusAndVersion(ak, sk, region, clusterId)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(status, "Running") {
+		return fmt.Errorf("cannot upgrade a cluster in %s status", status)
+	}
+
+	if !isTencentVersion(version, newVersion) {
+		res, err := tencent.UpgradeCluster(ak, sk, region, clusterId, newVersion)
+		if err != nil {
+			return fmt.Errorf("failed to upgrade the control plane: %w", err)
+		}
+		cblogger.Debug(res.ToJsonString())
+		err = waitTencentUpgrade("the control plane", func() (bool, string, error) {
+			status, version, err := getTencentClusterStatusAndVersion(ak, sk, region, clusterId)
+			if err != nil {
+				return false, "", err
+			}
+			return strings.EqualFold(status, "Running") && isTencentVersion(version, newVersion), status + " " + version, nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	// a node on an older minor version needs a major upgrade, one on an older patch version a hot upgrade
+	for _, upgradeType := range []string{tencentNodeUpgradeMajor, tencentNodeUpgradeHot} {
+		instanceIds, err := listTencentNodesToUpgrade(ak, sk, region, clusterId, upgradeType, newVersion)
+		if err != nil {
+			return err
+		}
+		if len(instanceIds) == 0 {
+			continue
+		}
+		cblogger.Infof("starting the %s upgrade of nodes %v of cluster %s", upgradeType, instanceIds, clusterId)
+		if _, err := tencent.UpgradeClusterInstances(ak, sk, region, clusterId, upgradeType, instanceIds); err != nil {
+			return fmt.Errorf("failed to upgrade the nodes %v: %w", instanceIds, err)
+		}
+		err = waitTencentUpgrade(fmt.Sprintf("the %s upgrade of the nodes %v", upgradeType, instanceIds), func() (bool, string, error) {
+			return getTencentNodeUpgradeProgress(ak, sk, region, clusterId)
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	// A node the upgrade could not reach would stay on the old version without an error. TKE may
+	// still list an upgraded node for a short while, so look again before reporting it.
+	var left []string
+	for i := 0; i < tencentNodeCheckRetry; i++ {
+		left = nil
+		for _, upgradeType := range []string{tencentNodeUpgradeMajor, tencentNodeUpgradeHot} {
+			instanceIds, err := listTencentNodesToUpgrade(ak, sk, region, clusterId, upgradeType, newVersion)
+			if err != nil {
+				return err
+			}
+			left = append(left, instanceIds...)
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		time.Sleep(tencentUpgradeWaitInterval)
+	}
+	return fmt.Errorf("the nodes %v are not on version %s after the upgrade", left, newVersion)
+}
+
+func getTencentClusterStatusAndVersion(ak, sk, region, clusterId string) (string, string, error) {
+	res, err := tencent.GetCluster(ak, sk, region, clusterId)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to get cluster %s: %w", clusterId, err)
+	}
+	if res.Response.TotalCount == nil || *res.Response.TotalCount == 0 || len(res.Response.Clusters) == 0 {
+		return "", "", fmt.Errorf("cluster not found: cluster_id: %s", clusterId)
+	}
+	cluster := res.Response.Clusters[0]
+	return derefString(cluster.ClusterStatus), derefString(cluster.ClusterVersion), nil
+}
+
+// listTencentNodesToUpgrade returns the nodes that the given upgrade type can upgrade and that are
+// not on the new version yet.
+func listTencentNodesToUpgrade(ak, sk, region, clusterId, upgradeType, newVersion string) ([]string, error) {
+	items, err := tencent.ListUpgradeAbleInstances(ak, sk, region, clusterId, upgradeType)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the nodes to upgrade (%s): %w", upgradeType, err)
+	}
+	var instanceIds []string
+	for _, item := range items {
+		if item == nil || item.InstanceId == nil || isTencentVersion(derefString(item.Version), newVersion) {
+			continue
+		}
+		instanceIds = append(instanceIds, *item.InstanceId)
+	}
+	return instanceIds, nil
+}
+
+// isTencentVersion reports whether a version TKE shows (e.g. "1.36.2-tke.2") is the given version
+// (e.g. "1.36.2"), ignoring a "v" prefix and the TKE build suffix.
+func isTencentVersion(version string, want string) bool {
+	norm := func(v string) string {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		if i := strings.Index(v, "-"); i >= 0 {
+			v = v[:i]
+		}
+		return v
+	}
+	return version != "" && norm(version) == norm(want)
+}
+
+// getTencentNodeUpgradeProgress reports whether the node upgrade task is done. A task that times
+// out, is aborted or is paused (for example by its pre-check) is an error.
+func getTencentNodeUpgradeProgress(ak, sk, region, clusterId string) (bool, string, error) {
+	res, err := tencent.GetUpgradeInstanceProgress(ak, sk, region, clusterId)
+	if err != nil {
+		return false, "", fmt.Errorf("failed to get the node upgrade progress: %w", err)
+	}
+	r := res.Response
+	state := derefString(r.LifeState)
+	progress := fmt.Sprintf("%s %d/%d", state, derefInt64(r.Done), derefInt64(r.Total))
+	switch state {
+	case "done":
+		return true, progress, nil
+	case "timeout", "aborted", "paused", "pausing":
+		var details []string
+		for _, instance := range r.Instances {
+			if instance == nil || derefString(instance.LifeState) == "done" {
+				continue
+			}
+			detail := derefString(instance.InstanceID) + " " + derefString(instance.LifeState)
+			if instance.CheckResult != nil {
+				if b, err := json.Marshal(instance.CheckResult); err == nil {
+					detail += " " + string(b)
+				}
+			}
+			details = append(details, detail)
+		}
+		return false, progress, fmt.Errorf("the node upgrade ended %s: %s", state, strings.Join(details, "; "))
+	}
+	return false, progress, nil
+}
+
+// waitTencentUpgrade polls done until it reports true, returns an error, or the timeout passes.
+func waitTencentUpgrade(what string, done func() (bool, string, error)) error {
+	state := ""
+	for waited := time.Duration(0); waited < tencentUpgradeWaitTimeout; waited += tencentUpgradeWaitInterval {
+		ok, s, err := done()
+		if err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		state = s
+		if ok {
+			return nil
+		}
+		cblogger.Infof("waiting for %s to finish the upgrade (%s)", what, state)
+		time.Sleep(tencentUpgradeWaitInterval)
+	}
+	return fmt.Errorf("%s did not finish the upgrade in %v (last state: %s)", what, tencentUpgradeWaitTimeout, state)
 }
 
 // extractNetworkIDsFromTags reads back the SecurityGroup/Subnet IDs that
@@ -1076,6 +1252,13 @@ func derefString(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func derefInt64(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+	return *v
 }
 
 func getCreateClusterRequest(clusterHandler *TencentClusterHandler, clusterInfo irs.ClusterInfo) (request *tke.CreateClusterRequest, err error) {
