@@ -36,17 +36,24 @@ func newFakeOCIServer(t *testing.T, routes map[string]string, errors map[string]
 		w.Header().Set("Content-Type", "application/json")
 		if code, ok := errors[path]; ok {
 			w.WriteHeader(code)
-			fmt.Fprintf(w, `{"code":"Fake%d","message":"fake error %d"}`, code, code)
+			writeFakeBody(t, w, fmt.Sprintf(`{"code":"Fake%d","message":"fake error %d"}`, code, code))
 			return
 		}
 		body, ok := routes[path]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"code":"NotAuthorizedOrNotFound","message":"not found"}`)
+			writeFakeBody(t, w, `{"code":"NotAuthorizedOrNotFound","message":"not found"}`)
 			return
 		}
-		fmt.Fprint(w, body)
+		writeFakeBody(t, w, body)
 	}))
+}
+
+// writeFakeBody writes a fake API response body and reports a failed write.
+func writeFakeBody(t *testing.T, w http.ResponseWriter, body string) {
+	if _, err := fmt.Fprint(w, body); err != nil {
+		t.Error(err)
+	}
 }
 
 func lookupErrorOf(kvs []irs.KeyValue) string {

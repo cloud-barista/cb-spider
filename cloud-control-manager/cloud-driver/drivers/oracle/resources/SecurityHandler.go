@@ -83,7 +83,7 @@ func (handler *OracleSecurityHandler) isNsgGone(nsgID string) bool {
 	if err != nil {
 		return isNotFound(err)
 	}
-	return resp.NetworkSecurityGroup.LifecycleState == core.NetworkSecurityGroupLifecycleStateTerminated
+	return resp.LifecycleState == core.NetworkSecurityGroupLifecycleStateTerminated
 }
 
 func (handler *OracleSecurityHandler) GetSecurity(iid irs.IID) (irs.SecurityInfo, error) {

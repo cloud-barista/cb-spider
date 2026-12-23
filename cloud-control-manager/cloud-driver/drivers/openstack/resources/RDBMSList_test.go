@@ -36,7 +36,9 @@ func TestListRDBMSKeepsInstanceWhoseFlavorLookupFails(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/instances", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"instances":[{"id":"db-1","name":"db1","status":"ACTIVE","flavor":{"id":"f-1"},"datastore":{"type":"mysql","version":"8.0"},"volume":{"size":10}}]}`)
+		if _, err := fmt.Fprint(w, `{"instances":[{"id":"db-1","name":"db1","status":"ACTIVE","flavor":{"id":"f-1"},"datastore":{"type":"mysql","version":"8.0"},"volume":{"size":10}}]}`); err != nil {
+			t.Error(err)
+		}
 	})
 	mux.HandleFunc("/flavors/detail", func(w http.ResponseWriter, r *http.Request) {
 		if flavorsFail {
@@ -44,7 +46,9 @@ func TestListRDBMSKeepsInstanceWhoseFlavorLookupFails(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"flavors":[{"id":"f-2","name":"m1.small"}]}`)
+		if _, err := fmt.Fprint(w, `{"flavors":[{"id":"f-2","name":"m1.small"}]}`); err != nil {
+			t.Error(err)
+		}
 	})
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
