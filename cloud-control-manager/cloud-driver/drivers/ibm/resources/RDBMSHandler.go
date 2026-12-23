@@ -960,6 +960,10 @@ func (handler *IbmRDBMSHandler) listResourceInstances(serviceID string) ([]resou
 			if inst.State != nil && isIBMInstanceRemovedState(*inst.State) {
 				continue
 			}
+			// The Resource Controller lists the instances of every region: keep the connection's region
+			if inst.RegionID != nil && handler.Region.Region != "" && *inst.RegionID != handler.Region.Region {
+				continue
+			}
 			allInstances = append(allInstances, inst)
 		}
 

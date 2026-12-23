@@ -1635,9 +1635,9 @@ func (vmHandler *NcpVpcVMHandler) getVmRootDiskInfo(vmId *string) (*string, *str
 	var storageSize string
 	var deviceName *string
 	for _, disk := range storageResult.BlockStorageInstanceList {
-		if strings.EqualFold(*disk.ServerInstanceNo, *vmId) && strings.EqualFold(*disk.BlockStorageType.Code, "BASIC") {
+		if disk.BlockStorageType != nil && strings.EqualFold(ncloud.StringValue(disk.ServerInstanceNo), ncloud.StringValue(vmId)) && strings.EqualFold(ncloud.StringValue(disk.BlockStorageType.Code), "BASIC") {
 			storageInstanceNo = disk.BlockStorageInstanceNo
-			storageSize = strconv.FormatFloat(float64(*disk.BlockStorageSize)/(1024*1024*1024), 'f', 0, 64)
+			storageSize = strconv.FormatFloat(float64(ncloud.Int64Value(disk.BlockStorageSize))/(1024*1024*1024), 'f', 0, 64)
 			deviceName = disk.DeviceName
 			diskType = ncpDiskType(disk.BlockStorageVolumeType, disk.BlockStorageDiskDetailType)
 			break
