@@ -1046,7 +1046,7 @@ func checkValidationNodeGroups(nodeGroups []irs.NodeGroupInfo, virtualMachineSiz
 			return fmt.Errorf("VMSpec for nodeGroup must have at least 2 cores")
 		}
 		// RootDiskType is not provided; PremiumSSD
-		if nodeGroup.RootDiskType != "" && strings.ToLower(nodeGroup.RootDiskType) != "default" && strings.ToLower(nodeGroup.RootDiskType) != "PremiumSSD" {
+		if nodeGroup.RootDiskType != "" && !strings.EqualFold(nodeGroup.RootDiskType, "default") && !strings.EqualFold(nodeGroup.RootDiskType, PremiumSSD) {
 			return fmt.Errorf("the RootDiskType of the Azure Cluster NodeGroup provides Premium SSDs only. Set the RootDiskType of NodeGroup to default or Premium SSD")
 		}
 		// RootDiskSize
