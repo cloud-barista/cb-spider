@@ -399,11 +399,13 @@ func (ach *AlibabaClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error
 	return true, nil
 }
 
-func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo irs.NodeGroupInfo) (irs.NodeGroupInfo, error) {
+func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo irs.NodeGroupInfo) (_ irs.NodeGroupInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 

@@ -180,7 +180,6 @@ func (imageHandler *NhnCloudImageHandler) mappingImageInfo(image images.Image) *
 	} else if osPlatform == "windows" {
 		platform = irs.Windows
 	}
-	platform = irs.Linux_UNIX
 
 	imageInfo := &irs.ImageInfo{
 		// IID deprecation is postponed, so IID changes are reverted.

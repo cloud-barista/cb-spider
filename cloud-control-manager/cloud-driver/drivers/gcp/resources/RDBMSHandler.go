@@ -287,6 +287,9 @@ func (handler *GCPRDBMSHandler) ListIID() ([]*irs.IID, error) {
 	var iidList []*irs.IID
 	err := handler.Client.Instances.List(projectId).Pages(context.Background(), func(resp *sqladmin.InstancesListResponse) error {
 		for _, instance := range resp.Items {
+			if !handler.inConnectionRegion(instance) {
+				continue
+			}
 			iid := &irs.IID{
 				NameId:   instance.Name,
 				SystemId: instance.Name,
@@ -552,6 +555,12 @@ func (handler *GCPRDBMSHandler) rollbackCreatedRDBMS(rdbmsIID irs.IID, cause err
 	return fmt.Errorf("%w (partially-created RDBMS was rolled back and deleted)", cause)
 }
 
+// inConnectionRegion reports whether a Cloud SQL instance is in the connection's region.
+// Instances.List returns the instances of every region in the project.
+func (handler *GCPRDBMSHandler) inConnectionRegion(instance *sqladmin.DatabaseInstance) bool {
+	return handler.Region.Region == "" || instance.Region == "" || instance.Region == handler.Region.Region
+}
+
 func (handler *GCPRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 	hiscallInfo := GetCallLogScheme(handler.Region, call.RDBMS, "ListRDBMS", "Instances.List()")
 	start := call.Start()
@@ -560,6 +569,9 @@ func (handler *GCPRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 	var rdbmsList []*irs.RDBMSInfo
 	err := handler.Client.Instances.List(projectId).Pages(context.Background(), func(resp *sqladmin.InstancesListResponse) error {
 		for _, instance := range resp.Items {
+			if !handler.inConnectionRegion(instance) {
+				continue
+			}
 			rdbmsInfo := handler.convertToRDBMSInfo(instance)
 			rdbmsList = append(rdbmsList, &rdbmsInfo)
 		}

@@ -568,6 +568,10 @@ imageOwnerAlias values: self, system, others, marketplace
 MyImage is distinguished by imageOwnerAlias = self (isMyImage).
 Update the discriminator when system, others or marketplace are supported.
 */
+// aliMyImageAllStatuses lists every image status that DescribeImages accepts.
+// An unknown status causes an InvalidParameter error, so Spider's Error status is not included.
+const aliMyImageAllStatuses = ALIBABA_IMAGE_STATE_CREATING + "," + ALIBABA_IMAGE_STATE_WAITING + "," + ALIBABA_IMAGE_STATE_AVAILABLE + "," + ALIBABA_IMAGE_STATE_UNAVAILABLE + "," + ALIBABA_IMAGE_STATE_CREATEFAILED + "," + ALIBABA_IMAGE_STATE_DEPRECATED
+
 func DescribeImages(client *ecs.Client, regionInfo idrv.RegionInfo, imageIIDs []irs.IID, isMyImage bool) ([]ecs.Image, error) {
 	request := ecs.CreateDescribeImagesRequest()
 	request.Scheme = "https"
@@ -583,9 +587,10 @@ func DescribeImages(client *ecs.Client, regionInfo idrv.RegionInfo, imageIIDs []
 			request.ImageId = strings.Join(imageIIDList, ",")
 		}
 	}
-	// MyImage filter
+	// MyImage filter: list every status, because DescribeImages lists only Available images when no status is given
 	if isMyImage {
 		request.ImageOwnerAlias = "self"
+		request.Status = aliMyImageAllStatuses
 	}
 	request.PageNumber = requests.NewInteger(1)
 	request.PageSize = requests.NewInteger(100)
@@ -618,9 +623,10 @@ func DescribeImagesIdOnly(client *ecs.Client, regionInfo idrv.RegionInfo, isMyIm
 	request.PageSize = requests.NewInteger(100)
 	request.RegionId = regionInfo.Region
 
-	// MyImage filter
+	// MyImage filter: list every status, because DescribeImages lists only Available images when no status is given
 	if isMyImage {
 		request.ImageOwnerAlias = "self"
+		request.Status = aliMyImageAllStatuses
 	}
 
 	var totalCount = 0
@@ -695,7 +701,7 @@ func listMyImagesAnyStatus(client *ecs.Client, regionInfo idrv.RegionInfo, image
 	request.RegionId = regionInfo.Region
 	request.ImageId = imageIID.SystemId
 	request.ImageOwnerAlias = "self"
-	request.Status = ALIBABA_IMAGE_STATE_CREATING + "," + ALIBABA_IMAGE_STATE_WAITING + "," + ALIBABA_IMAGE_STATE_AVAILABLE + "," + ALIBABA_IMAGE_STATE_UNAVAILABLE + "," + ALIBABA_IMAGE_STATE_CREATEFAILED + "," + ALIBABA_IMAGE_STATE_DEPRECATED
+	request.Status = aliMyImageAllStatuses
 	result, err := client.DescribeImages(request)
 	if err != nil {
 		return nil, err
@@ -746,7 +752,7 @@ func DescribeImageStatus(client *ecs.Client, regionInfo idrv.RegionInfo, myImage
 
 	if aliImageStatus == "" || aliImageStatus == "ALL" {
 		// An unknown status causes an InvalidParameter error, so Spider's Error status is excluded
-		request.Status = ALIBABA_IMAGE_STATE_CREATING + "," + ALIBABA_IMAGE_STATE_WAITING + "," + ALIBABA_IMAGE_STATE_AVAILABLE + "," + ALIBABA_IMAGE_STATE_UNAVAILABLE + "," + ALIBABA_IMAGE_STATE_CREATEFAILED + "," + ALIBABA_IMAGE_STATE_DEPRECATED
+		request.Status = aliMyImageAllStatuses
 	} else {
 		request.Status = aliImageStatus
 	}

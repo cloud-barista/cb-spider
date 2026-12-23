@@ -875,12 +875,14 @@ func (diskHandler *NcpVpcDiskHandler) isBasicBlockStorage(diskIID irs.IID) (bool
 		return false, newErr
 	}
 
-	if strings.EqualFold(*ncpDiskInfo.BlockStorageType.Code, "BASIC") {  // Ex) Basic, SVRBS, ...
-		return true, nil
-	} else {
-		cblogger.Infof("# BlockStorageType : [%s]", *ncpDiskInfo.BlockStorageType.CodeName) // Ex) Basic BS, Server BS, ...
-		return false, nil
+	if ncpDiskInfo.BlockStorageType == nil {
+		return false, fmt.Errorf("the disk %s has no block storage type", diskIID.SystemId)
 	}
+	if strings.EqualFold(ncloud.StringValue(ncpDiskInfo.BlockStorageType.Code), "BASIC") { // Ex) Basic, SVRBS, ...
+		return true, nil
+	}
+	cblogger.Infof("# BlockStorageType : [%s]", ncloud.StringValue(ncpDiskInfo.BlockStorageType.CodeName)) // Ex) Basic BS, Server BS, ...
+	return false, nil
 }
 
 func (diskHandler *NcpVpcDiskHandler) ListIID() ([]*irs.IID, error) {

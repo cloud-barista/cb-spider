@@ -23,3 +23,19 @@ func TestNhnImagePropertyMissingOrWrongType(t *testing.T) {
 		t.Errorf("nil properties gave %q, want empty", got)
 	}
 }
+
+// TestMappingImageInfoReportsOSType checks that the OS platform comes from the os_type property.
+func TestMappingImageInfoReportsOSType(t *testing.T) {
+	InitLog()
+	handler := &NhnCloudImageHandler{}
+	cases := map[string]string{"windows": "Windows", "linux": "Linux/UNIX", "": "NA"}
+	for osType, want := range cases {
+		image := images.Image{ID: "img-1", Name: "img-1", Status: "active", Properties: map[string]interface{}{}}
+		if osType != "" {
+			image.Properties["os_type"] = osType
+		}
+		if got := string(handler.mappingImageInfo(image).OSPlatform); got != want {
+			t.Errorf("os_type %q: OSPlatform = %q, want %q", osType, got, want)
+		}
+	}
+}

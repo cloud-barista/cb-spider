@@ -145,6 +145,10 @@ func (diskHandler *AzureDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 		}
 
 		for _, disk := range page.Value {
+			// Skip an item without a name or ID: it cannot be identified
+			if disk == nil || disk.Name == nil || disk.ID == nil {
+				continue
+			}
 			diskList = append(diskList, disk)
 		}
 	}
@@ -430,13 +434,16 @@ func GetRawDisk(diskIID irs.IID, resourceGroup string, client *armcompute.DisksC
 }
 
 func setterDiskInfo(disk *armcompute.Disk) (*irs.DiskInfo, error) {
+	if disk == nil || disk.Name == nil || disk.ID == nil {
+		return nil, errors.New("the disk has no name or ID")
+	}
 	diskStatus := irs.DiskInfo{
 		IId: irs.IID{
 			NameId:   *disk.Name,
 			SystemId: *disk.ID,
 		},
 	}
-	if disk.SKU != nil {
+	if disk.SKU != nil && disk.SKU.Name != nil {
 		diskStatus.DiskType = GetDiskInfoType(*disk.SKU.Name)
 	}
 	if disk.Properties != nil {
@@ -455,14 +462,16 @@ func setterDiskInfo(disk *armcompute.Disk) (*irs.DiskInfo, error) {
 			case "Migrating", "Updating":
 				diskStatus.Status = irs.DiskAttached
 			case "Succeeded":
-				if *disk.Properties.DiskState == armcompute.DiskStateUnattached {
+				if disk.Properties.DiskState != nil && *disk.Properties.DiskState == armcompute.DiskStateUnattached {
 					diskStatus.Status = irs.DiskAvailable
 				} else {
 					diskStatus.Status = irs.DiskAttached
 				}
 			}
 		}
-		diskStatus.CreatedTime = *disk.Properties.TimeCreated
+		if disk.Properties.TimeCreated != nil {
+			diskStatus.CreatedTime = *disk.Properties.TimeCreated
+		}
 	}
 	if disk.ManagedBy != nil && *disk.ManagedBy != "" {
 		vmName, err := GetVMNameById(*disk.ManagedBy)
@@ -473,7 +482,7 @@ func setterDiskInfo(disk *armcompute.Disk) (*irs.DiskInfo, error) {
 			}
 		}
 	}
-	if len(disk.Zones) > 0 {
+	if len(disk.Zones) > 0 && disk.Zones[0] != nil {
 		diskStatus.Zone = *disk.Zones[0]
 	}
 	if disk.Tags != nil {

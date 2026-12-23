@@ -1134,7 +1134,6 @@ func (vmHandler *TencentVMHandler) ListIID() ([]*irs.IID, error) {
 			cblogger.Error(err)
 			return nil, err
 		}
-		cblogger.Debug("VM Count : ", *response.Response.TotalCount)
 
 		for _, curVm := range response.Response.InstanceSet {
 			iid := irs.IID{SystemId: *curVm.InstanceId}

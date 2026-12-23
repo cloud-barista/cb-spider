@@ -845,7 +845,6 @@ func (securityHandler *TencentSecurityHandler) ListIID() ([]*irs.IID, error) {
 			cblogger.Error(err)
 			return nil, err
 		}
-		cblogger.Debug("SecurityGroup Count : ", *response.Response.TotalCount)
 
 		for _, securityGroup := range response.Response.SecurityGroupSet {
 			iid := irs.IID{SystemId: *securityGroup.SecurityGroupId}

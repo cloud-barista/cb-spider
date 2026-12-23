@@ -313,7 +313,6 @@ func (keyPairHandler *TencentKeyPairHandler) ListIID() ([]*irs.IID, error) {
 			cblogger.Error(err)
 			return nil, err
 		}
-		cblogger.Debug("keyPair Count : ", *response.Response.TotalCount)
 
 		for _, pair := range response.Response.KeyPairSet {
 			iid := irs.IID{SystemId: *pair.KeyId}

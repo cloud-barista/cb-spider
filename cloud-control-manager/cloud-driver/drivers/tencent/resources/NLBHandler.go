@@ -1223,7 +1223,6 @@ func (NLBHandler *TencentNLBHandler) ListIID() ([]*irs.IID, error) {
 			calllogger.Error(call.String(callLogInfo))
 			return nil, err
 		}
-		cblogger.Debug("NLB count : ", *response.Response.TotalCount)
 
 		for _, curNLB := range response.Response.LoadBalancerSet {
 			iid := irs.IID{SystemId: *curNLB.LoadBalancerId}

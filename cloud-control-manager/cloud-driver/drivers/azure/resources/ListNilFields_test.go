@@ -83,3 +83,26 @@ func TestBackendAddressVNetIDSkipsNICAddresses(t *testing.T) {
 		t.Errorf("VNet ID = %q, want empty", got)
 	}
 }
+
+// TestSetterDiskInfoWithoutOptionalFields checks that a disk without SKU name, disk state,
+// creation time or zone is mapped, and that a disk without a name or ID gives an error.
+func TestSetterDiskInfoWithoutOptionalFields(t *testing.T) {
+	succeeded := "Succeeded"
+	disk := &armcompute.Disk{
+		Name:       testStrPtr("disk-1"),
+		ID:         testStrPtr("/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/disk-1"),
+		SKU:        &armcompute.DiskSKU{},
+		Zones:      []*string{nil},
+		Properties: &armcompute.DiskProperties{ProvisioningState: &succeeded},
+	}
+	info, err := setterDiskInfo(disk)
+	if err != nil {
+		t.Fatalf("setterDiskInfo() error = %v", err)
+	}
+	if info.IId.NameId != "disk-1" || info.Status != irs.DiskAttached {
+		t.Errorf("setterDiskInfo() = %+v", info)
+	}
+	if _, err := setterDiskInfo(&armcompute.Disk{}); err == nil {
+		t.Error("setterDiskInfo() of a disk without a name gave no error")
+	}
+}
