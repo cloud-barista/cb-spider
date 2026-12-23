@@ -48,6 +48,7 @@ const (
 	clusterStateFailed         = "failed"
 	clusterStateRunning        = "running"
 	clusterStateUpdating       = "updating"
+	clusterStateUpgrading      = "upgrading" // seen for about 10 minutes while UpgradeCluster upgrades the control plane and the nodes
 	clusterStateUpdatingFailed = "updating_failed"
 	clusterStateScaling        = "scaling"
 	clusterStateWaiting        = "waiting"
@@ -868,7 +869,8 @@ func (ach *AlibabaClusterHandler) getClusterInfoWithoutNodeGroupList(regionId, c
 	clusterStatus := irs.ClusterInactive
 	if strings.EqualFold(tea.StringValue(cluster.State), clusterStateInitial) {
 		clusterStatus = irs.ClusterCreating
-	} else if strings.EqualFold(tea.StringValue(cluster.State), clusterStateUpdating) {
+	} else if strings.EqualFold(tea.StringValue(cluster.State), clusterStateUpdating) ||
+		strings.EqualFold(tea.StringValue(cluster.State), clusterStateUpgrading) {
 		clusterStatus = irs.ClusterUpdating
 	} else if strings.EqualFold(tea.StringValue(cluster.State), clusterStateFailed) {
 		clusterStatus = irs.ClusterInactive
