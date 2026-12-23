@@ -456,12 +456,11 @@ func (VPCHandler *AwsVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		vNetworkInfo := ExtractVpcDescribeInfo(curVpc)
 		subnetInfoList, errSubnet := VPCHandler.ListSubnet(vNetworkInfo.IId.SystemId)
 		if errSubnet != nil {
-			vNetworkInfo.KeyValueList = append(vNetworkInfo.KeyValueList,
-				irs.KeyValue{Key: vpcLookupErrorKey, Value: fmt.Sprintf("failed to list the subnets: %v", errSubnet)})
+			vNetworkInfo.KeyValueList = appendLookupError(vNetworkInfo.KeyValueList, fmt.Sprintf("failed to list the subnets: %v", errSubnet))
 		} else {
 			vNetworkInfo.SubnetInfoList = subnetInfoList
 		}
-		vNetworkInfo.TagList, _ = VPCHandler.TagHandler.ListTag(irs.VPC, vNetworkInfo.IId)
+		vNetworkInfo.TagList = itemTags(VPCHandler.TagHandler, irs.VPC, vNetworkInfo.IId, &vNetworkInfo.KeyValueList)
 		vNetworkInfoList = append(vNetworkInfoList, &vNetworkInfo)
 	}
 

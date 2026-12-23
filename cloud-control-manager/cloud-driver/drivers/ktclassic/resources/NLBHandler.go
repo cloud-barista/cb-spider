@@ -136,10 +136,10 @@ func (nlbHandler *KtCloudNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 
 	if len(nlbResp.Listnlbsresponse.NLB) < 1 {
 		cblogger.Info("# KT Cloud NLB does Not Exist!!")
-		return nil, nil // Not Return Error
+		return []*irs.NLBInfo{}, nil // Not Return Error
 	}
 
-	var nlbInfoList []*irs.NLBInfo
+	nlbInfoList := []*irs.NLBInfo{}
 	for _, nlb := range nlbResp.Listnlbsresponse.NLB {
 		nlbInfo, err := nlbHandler.mappingNlbInfo(&nlb)
 		if err != nil {
@@ -821,10 +821,10 @@ func (nlbHandler *KtCloudNLBHandler) ListIID() ([]*irs.IID, error) {
 
 	if len(nlbResp.Listnlbsresponse.NLB) < 1 {
 		cblogger.Info("### There is No NLB!!")
-		return nil, nil
+		return []*irs.IID{}, nil
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, nlb := range nlbResp.Listnlbsresponse.NLB {
 		iid := &irs.IID{
 			NameId:   nlb.Name,

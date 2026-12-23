@@ -764,6 +764,8 @@ func (nvch *NcpVpcClusterHandler) convertCluster(targetCluster *vnks.Cluster) (i
 	workerNodeRes, err := nvch.ClusterClient.V2Api.ClustersUuidNodesGet(nvch.Ctx, ncloud.String(ncloud.StringValue(targetCluster.Uuid)))
 	if err != nil {
 		cblogger.Warnf("failed to get worker nodes for cluster %s: %v (nodes will be empty)", ncloud.StringValue(targetCluster.Uuid), err)
+		// Report the failed lookup instead of leaving the nodes silently empty.
+		clusterInfo.KeyValueList = append(clusterInfo.KeyValueList, irs.KeyValue{Key: clusterLookupErrorKey, Value: "failed to get the worker nodes: " + err.Error()})
 	}
 
 	nodesByPoolId := map[string][]irs.IID{}

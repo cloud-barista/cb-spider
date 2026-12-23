@@ -259,7 +259,7 @@ func (handler *OracleVPCHandler) getVcn(iid irs.IID) (core.Vcn, error) {
 }
 
 func (handler *OracleVPCHandler) vpcInfo(vcn core.Vcn) (irs.VPCInfo, error) {
-	subnets := handler.listSubnetsWithRetry(stringValue(vcn.Id))
+	subnets, subnetErr := handler.listSubnetsWithRetry(stringValue(vcn.Id))
 	subnetInfos := make([]irs.SubnetInfo, 0, len(subnets))
 	for _, subnet := range subnets {
 		subnetInfos = append(subnetInfos, irs.SubnetInfo{IId: irs.IID{NameId: stringValue(subnet.DisplayName), SystemId: stringValue(subnet.Id)}, Zone: stringValue(subnet.AvailabilityDomain), IPv4_CIDR: stringValue(subnet.CidrBlock), TagList: tagList(subnet.FreeformTags)})
@@ -268,18 +268,32 @@ func (handler *OracleVPCHandler) vpcInfo(vcn core.Vcn) (irs.VPCInfo, error) {
 	if cidr == "" && len(vcn.CidrBlocks) > 0 {
 		cidr = vcn.CidrBlocks[0]
 	}
-	return irs.VPCInfo{IId: irs.IID{NameId: stringValue(vcn.DisplayName), SystemId: stringValue(vcn.Id)}, IPv4_CIDR: cidr, SubnetInfoList: subnetInfos, TagList: tagList(vcn.FreeformTags)}, nil
+	info := irs.VPCInfo{IId: irs.IID{NameId: stringValue(vcn.DisplayName), SystemId: stringValue(vcn.Id)}, IPv4_CIDR: cidr, SubnetInfoList: subnetInfos, TagList: tagList(vcn.FreeformTags)}
+	if subnetErr != nil {
+		// Report the failed subnet listing on the VPC instead of showing it without subnets.
+		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: vpcLookupErrorKey, Value: subnetErr.Error()})
+	}
+	return info, nil
 }
 
-func (handler *OracleVPCHandler) listSubnets(vcnID string) []core.Subnet {
-	resp, err := handler.Client.ListSubnets(handler.Ctx, core.ListSubnetsRequest{CompartmentId: common.String(handler.CompartmentID), VcnId: common.String(vcnID), LifecycleState: core.SubnetLifecycleStateAvailable})
-	if err != nil {
-		if cblogger != nil {
-			cblogger.Warnf("failed to list Oracle subnets for VCN %s: %v", vcnID, err)
+// vpcLookupErrorKey is the KeyValueList key set on a VPC whose subnets could not be listed.
+const vpcLookupErrorKey = "LookupError"
+
+// listSubnets lists the available subnets of a VCN, reading every page.
+func (handler *OracleVPCHandler) listSubnets(vcnID string) ([]core.Subnet, error) {
+	req := core.ListSubnetsRequest{CompartmentId: common.String(handler.CompartmentID), VcnId: common.String(vcnID), LifecycleState: core.SubnetLifecycleStateAvailable}
+	var subnets []core.Subnet
+	for {
+		resp, err := handler.Client.ListSubnets(handler.Ctx, req)
+		if err != nil {
+			return nil, statusErr("failed to list Oracle subnets", err)
 		}
-		return nil
+		subnets = append(subnets, resp.Items...)
+		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
+			return subnets, nil
+		}
+		req.Page = resp.OpcNextPage
 	}
-	return resp.Items
 }
 
 func (handler *OracleVPCHandler) listSubnetsForDelete(vcnID string) []core.Subnet {
@@ -299,15 +313,15 @@ func (handler *OracleVPCHandler) listSubnetsForDelete(vcnID string) []core.Subne
 	return subnets
 }
 
-func (handler *OracleVPCHandler) listSubnetsWithRetry(vcnID string) []core.Subnet {
+func (handler *OracleVPCHandler) listSubnetsWithRetry(vcnID string) ([]core.Subnet, error) {
 	for attempt := 0; attempt < subnetListRetryCount; attempt++ {
-		subnets := handler.listSubnets(vcnID)
-		if len(subnets) > 0 {
-			return subnets
+		subnets, err := handler.listSubnets(vcnID)
+		if err == nil && len(subnets) > 0 {
+			return subnets, nil
 		}
 		select {
 		case <-handler.Ctx.Done():
-			return nil
+			return nil, handler.Ctx.Err()
 		case <-time.After(time.Second):
 		}
 	}

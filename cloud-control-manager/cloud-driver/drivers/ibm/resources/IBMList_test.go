@@ -224,3 +224,74 @@ func TestClusterListIIDSkipsDeletedCluster(t *testing.T) {
 		t.Errorf("ListIID() = %+v, want c-live and c-deleting", iids)
 	}
 }
+
+// A failed tag lookup is reported in the LookupError entry instead of leaving the tags silently empty.
+func TestListVPCReportsFailedTagLookup(t *testing.T) {
+	vpcService, searchService := newFakeIbmServices(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/vpcs"):
+			writeIbmJSON(w, http.StatusOK, `{"vpcs":[{"id":"r006-vpc-1","name":"vpc-1","crn":"crn:v1:vpc-1"}],"limit":50}`)
+		case strings.HasSuffix(r.URL.Path, "/subnets"):
+			writeIbmJSON(w, http.StatusOK, `{"subnets":[],"limit":50,"total_count":0}`)
+		case strings.HasSuffix(r.URL.Path, "/resources/search"):
+			writeIbmJSON(w, http.StatusInternalServerError, `{"errors":[{"code":"internal_error","message":"search failure"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	handler := &IbmVPCHandler{
+		Region:        idrv.RegionInfo{Region: "us-east"},
+		VpcService:    vpcService,
+		SearchService: searchService,
+		Ctx:           context.Background(),
+	}
+
+	list, err := handler.ListVPC()
+	if err != nil {
+		t.Fatalf("ListVPC() error = %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("ListVPC() = %+v, want one VPC", list)
+	}
+	if msg := lookupErrorOf(list[0].KeyValueList); !strings.Contains(msg, "failed to get the tags") {
+		t.Fatalf("LookupError = %q, want the failed tag lookup", msg)
+	}
+}
+
+// The VM sub-lookups report a failure, but a sub-resource that is not found (404) is not an error.
+func TestIbmVMSubLookupErrors(t *testing.T) {
+	status := http.StatusInternalServerError
+	vpcService, _ := newFakeIbmServices(t, func(w http.ResponseWriter, r *http.Request) {
+		writeIbmJSON(w, status, `{"errors":[{"code":"fake","message":"fake failure"}]}`)
+	})
+	handler := &IbmVMHandler{Region: idrv.RegionInfo{Region: "us-east"}, VpcService: vpcService, Ctx: context.Background()}
+	instance := vpcv1.Instance{
+		ID: core.StringPtr("vm-1"),
+		BootVolumeAttachment: &vpcv1.VolumeAttachmentReferenceInstanceContext{
+			Volume: &vpcv1.VolumeReferenceVolumeAttachmentContext{ID: core.StringPtr("vol-1")},
+		},
+	}
+
+	if _, err := handler.getKeyIId(instance); err == nil || !strings.Contains(err.Error(), "the key pair") {
+		t.Fatalf("getKeyIId() error = %v, want the failed key pair lookup", err)
+	}
+	if _, err := handler.getBootVolumeInfo(instance); err == nil || !strings.Contains(err.Error(), "the boot volume") {
+		t.Fatalf("getBootVolumeInfo() error = %v, want the failed boot volume lookup", err)
+	}
+
+	status = http.StatusNotFound
+	if iid, err := handler.getKeyIId(instance); err != nil || iid.SystemId != "" {
+		t.Fatalf("getKeyIId() = %+v, %v; want an empty key pair and no error for 404", iid, err)
+	}
+	if volume, err := handler.getBootVolumeInfo(instance); err != nil || volume != nil {
+		t.Fatalf("getBootVolumeInfo() = %v, %v; want no volume and no error for 404", volume, err)
+	}
+}
+
+func TestAppendLookupErrorJoinsMessages(t *testing.T) {
+	kvs := appendLookupError(nil, "LookupError", "first")
+	kvs = appendLookupError(kvs, "LookupError", "second")
+	if len(kvs) != 1 || kvs[0].Value != "first; second" {
+		t.Fatalf("appendLookupError() = %+v, want one entry with both messages", kvs)
+	}
+}

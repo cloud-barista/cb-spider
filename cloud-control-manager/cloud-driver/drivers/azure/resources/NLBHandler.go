@@ -1461,7 +1461,7 @@ func (nlbHandler *AzureNLBHandler) getLoadBalancingRuleInfoByNLB(nlb *armnetwork
 
 	frontendIP, err := nlbHandler.getFrontendIPByNLB(nlb)
 	if err != nil {
-		return nil, nil, nil, errors.New("invalid LoadBalancer")
+		return nil, nil, nil, fmt.Errorf("failed to get the frontend IP: %w", err)
 	}
 
 	cbOnlyOneLoadBalancingRule := LoadBalancingRules[0]
@@ -1568,13 +1568,15 @@ func (nlbHandler *AzureNLBHandler) getFrontendIPByNLB(nlb *armnetwork.LoadBalanc
 	if cbOnlyOneFrontendIPConfigurations.Properties.PublicIPAddress != nil {
 		publicName := GetResourceNameById(*cbOnlyOneFrontendIPConfigurations.Properties.PublicIPAddress.ID)
 		rawPublicIP, err := nlbHandler.getRawPublicIP(irs.IID{NameId: publicName})
-		if err == nil {
-			// A dynamic public IP has no address until it is assigned.
-			if rawPublicIP.Properties == nil || rawPublicIP.Properties.IPAddress == nil {
-				return "", nil
-			}
-			return *rawPublicIP.Properties.IPAddress, nil
+		if err != nil {
+			// Keep the cause: it used to be replaced by "invalid LoadBalancer".
+			return "", fmt.Errorf("failed to get the public IP %s: %w", publicName, err)
 		}
+		// A dynamic public IP has no address until it is assigned.
+		if rawPublicIP.Properties == nil || rawPublicIP.Properties.IPAddress == nil {
+			return "", nil
+		}
+		return *rawPublicIP.Properties.IPAddress, nil
 	} else if cbOnlyOneFrontendIPConfigurations.Properties.PrivateIPAddress != nil {
 		return *cbOnlyOneFrontendIPConfigurations.Properties.PrivateIPAddress, nil
 	}

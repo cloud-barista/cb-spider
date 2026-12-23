@@ -274,9 +274,15 @@ func (keyPairHandler *IbmKeyPairHandler) setKeyInfo(key vpcv1.Key, privateKey st
 	keypairInfo.TagList = tags
 
 	keypairInfo.KeyValueList = irs.StructToKeyValueList(key)
+	if err != nil {
+		keypairInfo.KeyValueList = appendLookupError(keypairInfo.KeyValueList, keyLookupErrorKey, "failed to get the tags: "+err.Error())
+	}
 
 	return keypairInfo, nil
 }
+
+// keyLookupErrorKey is the KeyValueList key that reports the failed sub-resource lookups of a key pair.
+const keyLookupErrorKey = "LookupError"
 
 func checkValidKeyReqInfo(keyReqInfo irs.KeyPairReqInfo) error {
 	if keyReqInfo.IId.NameId == "" {

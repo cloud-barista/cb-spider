@@ -196,11 +196,14 @@ func (vpcHandler *KtCloudVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error)
 
 	byteValue, readErr := io.ReadAll(jsonFile)
 	if readErr != nil {
-		cblogger.Error("Failed to Read the S/G file : "+jsonFileName, readErr)
+		cblogger.Error("Failed to Read the VPC file : "+jsonFileName, readErr)
+		return irs.VPCInfo{}, readErr
 	}
 
 	var vpcFileInfo VPCFileInfo
-	json.Unmarshal(byteValue, &vpcFileInfo)
+	if err := json.Unmarshal(byteValue, &vpcFileInfo); err != nil {
+		return irs.VPCInfo{}, fmt.Errorf("failed to decode the VPC file %s: %w", jsonFileName, err)
+	}
 
 	vpcInfo, vpcInfoError := vpcHandler.mappingVPCInfo(vpcFileInfo)
 	if vpcInfoError != nil {
@@ -229,7 +232,7 @@ func (vpcHandler *KtCloudVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		return nil, readRrr
 	}
 
-	var vpcInfoList []*irs.VPCInfo
+	vpcInfoList := []*irs.VPCInfo{}
 	if len(dirFiles) > 0 {
 		var vpcIID irs.IID
 		for _, file := range dirFiles {
@@ -255,7 +258,7 @@ func (vpcHandler *KtCloudVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		}
 		return vpcInfoList, nil
 	}
-	return nil, nil
+	return []*irs.VPCInfo{}, nil
 }
 
 func (vpcHandler *KtCloudVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
@@ -452,7 +455,7 @@ func (vpcHandler *KtCloudVPCHandler) ListIID() ([]*irs.IID, error) {
 	}
 
 	// Since KT Cloud's VPC information is managed as a file in CB, SystemId is the same as NameId.
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	if len(dirFiles) > 0 {
 		for _, file := range dirFiles {
 			vpcId := strings.TrimSuffix(file.Name(), ".json") // Remove suffix from the string
@@ -460,5 +463,5 @@ func (vpcHandler *KtCloudVPCHandler) ListIID() ([]*irs.IID, error) {
 		}
 		return iidList, nil
 	}
-	return nil, nil
+	return []*irs.IID{}, nil
 }

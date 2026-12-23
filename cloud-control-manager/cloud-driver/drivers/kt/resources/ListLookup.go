@@ -20,6 +20,18 @@ func lookupErrorKV(err error) irs.KeyValue {
 	return irs.KeyValue{Key: listLookupErrorKey, Value: err.Error()}
 }
 
+// appendLookupError adds err to the LookupError of kvs, joining it to an existing one with "; ",
+// so that an item carries a single LookupError.
+func appendLookupError(kvs []irs.KeyValue, err error) []irs.KeyValue {
+	for i := range kvs {
+		if kvs[i].Key == listLookupErrorKey {
+			kvs[i].Value += "; " + err.Error()
+			return kvs
+		}
+	}
+	return append(kvs, lookupErrorKV(err))
+}
+
 // decodeSGFileName returns the S/G name stored in a local S/G file name.
 // It returns false for a file that was not written by the S/G handler (no ".json" suffix or not base64).
 func decodeSGFileName(fileName string) (string, bool) {

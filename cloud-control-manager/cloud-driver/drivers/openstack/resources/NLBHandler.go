@@ -809,29 +809,60 @@ func (nlbHandler *OpenStackNLBHandler) setterNLB(rawNLB loadbalancers.LoadBalanc
 		CreatedTime: rawNLB.CreatedAt,
 		TagList:     tags,
 	}
+	// A part that does not exist (no pool, listener, monitor or floating IP, or a 404) leaves
+	// it empty; any other lookup failure is reported in the KeyValueList, without failing GetNLB.
+	var partErrs []string
 	vpcIId, err := nlbHandler.getVPCIID(rawNLB)
 	if err == nil {
 		nlbInfo.VpcIID = vpcIId
+	} else if !isNLBPartMissing(err) {
+		partErrs = append(partErrs, "failed to get the VPC: "+err.Error())
 	}
 	vmGroup, err := nlbHandler.getVMGroup(rawNLB)
 	if err == nil {
 		nlbInfo.VMGroup = vmGroup
+	} else if !isNLBPartMissing(err) {
+		partErrs = append(partErrs, "failed to get the VM group: "+err.Error())
 	}
 	listenInfo, err := nlbHandler.getListenerInfo(rawNLB)
 	if err == nil {
 		nlbInfo.Listener = listenInfo
+	} else if !isNLBPartMissing(err) {
+		partErrs = append(partErrs, "failed to get the listener: "+err.Error())
 	}
 	healthInfo, err := nlbHandler.getHealthCheckerInfo(rawNLB)
 	if err == nil {
 		nlbInfo.HealthChecker = healthInfo
+	} else if !isNLBPartMissing(err) {
+		partErrs = append(partErrs, "failed to get the health checker: "+err.Error())
 	}
 
 	nlbInfo.KeyValueList = irs.StructToKeyValueList(rawNLB)
+	if len(partErrs) > 0 {
+		nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: strings.Join(partErrs, "; ")})
+	}
 
 	return nlbInfo, nil
 }
 
+// nlbLookupErrorKey is the KeyValueList key set on an NLB whose parts could not be read.
+const nlbLookupErrorKey = "LookupError"
+
+// nlbPartMissingError marks a pool, listener or monitor that the NLB does not have.
+type nlbPartMissingError struct{ msg string }
+
+func (e nlbPartMissingError) Error() string { return e.msg }
+
+// isNLBPartMissing reports whether a part lookup failed only because the part does not exist.
+func isNLBPartMissing(err error) bool {
+	var missing nlbPartMissingError
+	return errors.As(err, &missing) || errors.Is(err, errNLBFloatingIPNotFound) || isNotFoundErr(err)
+}
+
 func (nlbHandler *OpenStackNLBHandler) getVPCIID(nlb loadbalancers.LoadBalancer) (irs.IID, error) {
+	if nlb.VipNetworkID == "" {
+		return irs.IID{}, nlbPartMissingError{msg: "no VIP network"}
+	}
 	network, err := networks.Get(context.TODO(), nlbHandler.NetworkClient, nlb.VipNetworkID).Extract()
 	if err != nil {
 		return irs.IID{}, err
@@ -845,7 +876,7 @@ func (nlbHandler *OpenStackNLBHandler) getVPCIID(nlb loadbalancers.LoadBalancer)
 
 func (nlbHandler *OpenStackNLBHandler) getVMGroup(nlb loadbalancers.LoadBalancer) (irs.VMGroupInfo, error) {
 	if len(nlb.Pools) < 1 {
-		return irs.VMGroupInfo{}, errors.New("not Exist Pool")
+		return irs.VMGroupInfo{}, nlbPartMissingError{msg: "not Exist Pool"}
 	}
 	cbOnlyOnePool := nlb.Pools[0]
 	poolId := cbOnlyOnePool.ID
@@ -917,7 +948,7 @@ func (nlbHandler *OpenStackNLBHandler) getRawVMByIP(ip string) (*servers.Server,
 
 func (nlbHandler *OpenStackNLBHandler) getListenerInfo(nlb loadbalancers.LoadBalancer) (irs.ListenerInfo, error) {
 	if len(nlb.Listeners) < 1 {
-		return irs.ListenerInfo{}, errors.New("not Exist Listener")
+		return irs.ListenerInfo{}, nlbPartMissingError{msg: "not Exist Listener"}
 	}
 	ip, err := nlbHandler.getNLBRawPublicIP(irs.IID{
 		SystemId: nlb.ID,
@@ -942,7 +973,7 @@ func (nlbHandler *OpenStackNLBHandler) getListenerInfo(nlb loadbalancers.LoadBal
 
 func (nlbHandler *OpenStackNLBHandler) getHealthCheckerInfo(nlb loadbalancers.LoadBalancer) (irs.HealthCheckerInfo, error) {
 	if len(nlb.Pools) < 1 {
-		return irs.HealthCheckerInfo{}, errors.New("not Exist Pool")
+		return irs.HealthCheckerInfo{}, nlbPartMissingError{msg: "not Exist Pool"}
 	}
 	cbOnlyOnePool := nlb.Pools[0]
 	poolId := cbOnlyOnePool.ID
@@ -989,8 +1020,11 @@ func (nlbHandler *OpenStackNLBHandler) getRawPoolMonitorById(monitorId string) (
 		return nil, err
 	}
 	list, err := monitors.ExtractMonitors(page)
+	if err != nil {
+		return nil, err
+	}
 	if len(list) != 1 {
-		return nil, errors.New("not Exist Listener")
+		return nil, nlbPartMissingError{msg: "not Exist Listener"}
 	}
 	return &list[0], nil
 }
@@ -1004,8 +1038,11 @@ func (nlbHandler *OpenStackNLBHandler) getRawPoolMemberById(poolId string, membe
 		return nil, err
 	}
 	list, err := pools.ExtractMembers(page)
+	if err != nil {
+		return nil, err
+	}
 	if len(list) != 1 {
-		return nil, errors.New("not Exist Listener")
+		return nil, nlbPartMissingError{msg: "not Exist Listener"}
 	}
 	return &list[0], nil
 }
@@ -1019,8 +1056,11 @@ func (nlbHandler *OpenStackNLBHandler) getRawPoolById(poolId string) (*pools.Poo
 		return nil, err
 	}
 	list, err := pools.ExtractPools(page)
+	if err != nil {
+		return nil, err
+	}
 	if len(list) != 1 {
-		return nil, errors.New("not Exist Listener")
+		return nil, nlbPartMissingError{msg: "not Exist Listener"}
 	}
 	return &list[0], nil
 }
@@ -1033,8 +1073,11 @@ func (nlbHandler *OpenStackNLBHandler) getRawListenerById(listenerId string) (*l
 		return nil, err
 	}
 	list, err := listeners.ExtractListeners(page)
+	if err != nil {
+		return nil, err
+	}
 	if len(list) != 1 {
-		return nil, errors.New("not Exist Listener")
+		return nil, nlbPartMissingError{msg: "not Exist Listener"}
 	}
 	return &list[0], nil
 }

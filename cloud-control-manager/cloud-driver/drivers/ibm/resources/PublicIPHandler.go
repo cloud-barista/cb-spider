@@ -626,16 +626,20 @@ func ownedVMFromHref(href string) irs.IID {
 
 // fillOwnedVM sets OwnedVM of a floating IP bound to a VNI. The floating IP target names only the
 // VNI, so the VNI is read to find the instance network attachment it belongs to.
-// A failed lookup only leaves OwnedVM empty.
+// A failed lookup leaves OwnedVM empty and, unless the VNI is not found, is reported in the
+// LookupError entry of the KeyValueList.
 func (h *IbmPublicIPHandler) fillOwnedVM(info *irs.PublicIPInfo) {
 	if info.Status != irs.PublicIPAssociated || info.OwnedVM.SystemId != "" || info.OwnedNIC.SystemId == "" {
 		return
 	}
 	vniID := info.OwnedNIC.SystemId
-	vni, _, err := h.VpcService.GetVirtualNetworkInterfaceWithContext(h.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{ID: &vniID})
+	vni, res, err := h.VpcService.GetVirtualNetworkInterfaceWithContext(h.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{ID: &vniID})
 	if err != nil || vni == nil || vni.Target == nil {
 		if err != nil {
 			cblogger.Warnf("failed to get VNI %s to find the VM of PublicIP %s: %v", vniID, info.IId.SystemId, err)
+		}
+		if lookupErr := ibmSubLookupError("the network interface "+vniID+" of the owner VM", res, err); lookupErr != nil {
+			info.KeyValueList = appendLookupError(info.KeyValueList, publicIPLookupErrorKey, lookupErr.Error())
 		}
 		return
 	}
@@ -648,3 +652,6 @@ func (h *IbmPublicIPHandler) fillOwnedVM(info *irs.PublicIPInfo) {
 	}
 	info.OwnedVM = ownedVMFromHref(href)
 }
+
+// publicIPLookupErrorKey is the KeyValueList key that reports the failed sub-resource lookups of a public IP.
+const publicIPLookupErrorKey = "LookupError"

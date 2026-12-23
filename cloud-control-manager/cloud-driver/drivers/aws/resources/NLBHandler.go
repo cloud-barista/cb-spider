@@ -636,7 +636,7 @@ func (NLBHandler *AwsNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 			nlbInfo = awsNLBBaseInfo(curNLB)
 			nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: errNLBInfo.Error()})
 		}
-		nlbInfo.TagList, _ = NLBHandler.TagHandler.ListTag(irs.NLB, nlbInfo.IId)
+		nlbInfo.TagList = itemTags(NLBHandler.TagHandler, irs.NLB, nlbInfo.IId, &nlbInfo.KeyValueList)
 
 		results = append(results, &nlbInfo)
 	}

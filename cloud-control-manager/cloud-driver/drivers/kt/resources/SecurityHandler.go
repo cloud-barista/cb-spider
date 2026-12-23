@@ -275,7 +275,7 @@ func (securityHandler *KTVpcSecurityHandler) ListSecurity() ([]*irs.SecurityInfo
 	callLogInfo := getCallLogScheme(securityHandler.RegionInfo.Zone, call.SECURITYGROUP, "ListSecurity()", "ListSecurity()")
 
 	var securityIID irs.IID
-	var securityGroupList []*irs.SecurityInfo
+	securityGroupList := []*irs.SecurityInfo{}
 
 	if strings.EqualFold(securityHandler.RegionInfo.Zone, "") {
 		newErr := fmt.Errorf("Invalid Region Info!!")
@@ -1268,7 +1268,7 @@ func (securityHandler *KTVpcSecurityHandler) ListIID() ([]*irs.IID, error) {
 		return nil, readErr
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, file := range dirFiles {
 		// Skip a file that the S/G handler did not write: it is not a S/G.
 		sgFileName, ok := decodeSGFileName(file.Name())

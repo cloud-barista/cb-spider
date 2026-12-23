@@ -545,7 +545,7 @@ func (ClusterHandler *AwsClusterHandler) GetCluster(clusterIID irs.IID) (irs.Clu
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(result.Cluster)
 	clusterInfo.Network.KeyValueList = irs.StructToKeyValueList(result.Cluster.ResourcesVpcConfig)
 
-	clusterInfo.TagList, _ = ClusterHandler.TagHandler.ListTag(irs.CLUSTER, clusterInfo.IId)
+	clusterInfo.TagList = itemTags(ClusterHandler.TagHandler, irs.CLUSTER, clusterInfo.IId, &clusterInfo.KeyValueList)
 
 	// While the cluster is being deleted, its node groups and addons are being deleted too.
 	// Looking them up would only cost API calls on every delete poll, and a lookup error

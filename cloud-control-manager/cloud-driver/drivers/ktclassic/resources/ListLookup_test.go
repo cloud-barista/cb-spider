@@ -2,11 +2,13 @@ package resources
 
 import (
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
+	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 	"github.com/sirupsen/logrus"
 )
 
@@ -75,5 +77,63 @@ func TestListVPCSkipsFilesThatAreNotVPCs(t *testing.T) {
 		if kv.Key == listLookupErrorKey {
 			t.Fatalf("vpc-01 should not carry a LookupError: %+v", list[0])
 		}
+	}
+}
+
+// A S/G or VPC file that cannot be decoded is kept in the list with a LookupError,
+// and an empty directory gives an empty (non-nil) list.
+func TestListKeepsUndecodableFilesAndReturnsEmptyLists(t *testing.T) {
+	initListTestLogger()
+	root := t.TempDir()
+	t.Setenv("CBSPIDER_ROOT", root)
+	zone := "test-zone"
+
+	sgHandler := KtCloudSecurityHandler{RegionInfo: idrv.RegionInfo{Zone: zone}}
+	vpcHandler := KtCloudVPCHandler{RegionInfo: idrv.RegionInfo{Zone: zone}}
+	for _, d := range []string{sgDir, vpcDir} {
+		if err := os.MkdirAll(filepath.Join(root, d, zone), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sgs, err := sgHandler.ListSecurity()
+	if err != nil || sgs == nil || len(sgs) != 0 {
+		t.Fatalf("expected an empty S/G list, got %v, %v", sgs, err)
+	}
+	vpcs, err := vpcHandler.ListVPC()
+	if err != nil || vpcs == nil || len(vpcs) != 0 {
+		t.Fatalf("expected an empty VPC list, got %v, %v", vpcs, err)
+	}
+
+	sgFile := base64.StdEncoding.EncodeToString([]byte("sg-broken")) + ".json"
+	if err := os.WriteFile(filepath.Join(root, sgDir, zone, sgFile), []byte(`{broken`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, vpcDir, zone, "vpc-broken.json"), []byte(`{broken`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sgs, err = sgHandler.ListSecurity()
+	if err != nil || len(sgs) != 1 || !hasListLookupError(sgs[0].KeyValueList) {
+		t.Fatalf("expected sg-broken with a LookupError, got %+v, %v", sgs, err)
+	}
+	vpcs, err = vpcHandler.ListVPC()
+	if err != nil || len(vpcs) != 1 || !hasListLookupError(vpcs[0].KeyValueList) {
+		t.Fatalf("expected vpc-broken with a LookupError, got %+v, %v", vpcs, err)
+	}
+}
+
+func hasListLookupError(kvs []irs.KeyValue) bool {
+	for _, kv := range kvs {
+		if kv.Key == listLookupErrorKey {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAppendLookupErrorKeepsOneEntry(t *testing.T) {
+	kvs := appendLookupError(nil, errors.New("first"))
+	kvs = appendLookupError(kvs, errors.New("second"))
+	if len(kvs) != 1 || kvs[0].Value != "first; second" {
+		t.Fatalf("expected one joined LookupError, got %+v", kvs)
 	}
 }

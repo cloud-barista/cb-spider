@@ -153,7 +153,7 @@ func (diskHandler *KTVpcDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 		return nil, newErr
 	}
 
-	var volumeInfoList []*irs.DiskInfo
+	volumeInfoList := []*irs.DiskInfo{}
 	for _, volume := range ktVolumeList {
 		volumeInfo, err := diskHandler.mappingDiskInfo(volume)
 		if err != nil {
@@ -616,6 +616,10 @@ func (diskHandler *KTVpcDiskHandler) mappingDiskInfo(volume volumes2.Volume) (ir
 			if err != nil {
 				// Expected while the attached VM is being (or was just) deleted, so not logged as an error
 				cblogger.Infof("Failed to Get the VM [%s] of the Disk attachment : [%v]", attachment.ServerID, err)
+				if !isKTNotFoundErr(err) {
+					// Not 'not found': report it instead of leaving the owner VM silently empty.
+					diskInfo.KeyValueList = appendLookupError(diskInfo.KeyValueList, fmt.Errorf("failed to get the VM %s of the disk attachment: %w", attachment.ServerID, err))
+				}
 			} else if !strings.EqualFold(ktVm.Name, "") {
 				diskInfo.OwnerVM = irs.IID{
 					NameId:   ktVm.Name,
@@ -743,10 +747,10 @@ func (diskHandler *KTVpcDiskHandler) ListIID() ([]*irs.IID, error) {
 
 	if len(ktVolumeList) < 1 {
 		cblogger.Info("### There is No Disk!!")
-		return nil, nil
+		return []*irs.IID{}, nil
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, volume := range ktVolumeList {
 		iid := &irs.IID{}
 		if strings.EqualFold(volume.Name, "") { // Bootable disk

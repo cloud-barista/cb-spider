@@ -408,6 +408,7 @@ func (diskHandler *OpenstackDiskHandler) setterDisk(rawVolume volumes3.Volume) (
 		CreatedTime: rawVolume.CreatedAt,
 	}
 
+	var ownerVMErr error
 	if rawVolume.Attachments != nil && len(rawVolume.Attachments) > 0 {
 		vmId := rawVolume.Attachments[0].ServerID
 		vm, err := servers.Get(context.TODO(), diskHandler.ComputeClient, vmId).Extract()
@@ -416,6 +417,10 @@ func (diskHandler *OpenstackDiskHandler) setterDisk(rawVolume volumes3.Volume) (
 				NameId:   vm.Name,
 				SystemId: vm.ID,
 			}
+		} else if !isNotFoundErr(err) {
+			// Keep the owner VM ID from the attachment, and report the failed name lookup.
+			info.OwnerVM = irs.IID{SystemId: vmId}
+			ownerVMErr = fmt.Errorf("failed to get the owner VM %s: %w", vmId, err)
 		}
 	}
 	// status (“available”, “error”, “creating”, “reserved”, “deleting”, “in-use”, “attaching”, “detaching”, “error_deleting” or “maintenance”)
@@ -439,9 +444,15 @@ func (diskHandler *OpenstackDiskHandler) setterDisk(rawVolume volumes3.Volume) (
 	}
 
 	info.KeyValueList = irs.StructToKeyValueList(rawVolume)
+	if ownerVMErr != nil {
+		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: diskLookupErrorKey, Value: ownerVMErr.Error()})
+	}
 
 	return info, nil
 }
+
+// diskLookupErrorKey is the KeyValueList key set on a disk whose owner VM could not be read.
+const diskLookupErrorKey = "LookupError"
 
 func checkExistDiskV2(diskIID irs.IID, volume2Client *gophercloud.ServiceClient) (bool, error) {
 	pager, err := volumes2.List(volume2Client, volumes2.ListOpts{}).AllPages(context.TODO())

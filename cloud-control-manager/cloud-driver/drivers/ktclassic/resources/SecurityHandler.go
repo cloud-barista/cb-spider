@@ -190,7 +190,9 @@ func (securityHandler *KtCloudSecurityHandler) GetSecurity(securityIID irs.IID) 
 		cblogger.Error("Failed to Read the S/G file : "+sgFileName, readErr)
 		return irs.SecurityInfo{}, readErr
 	}
-	json.Unmarshal(byteValue, &sg)
+	if err := json.Unmarshal(byteValue, &sg); err != nil {
+		return irs.SecurityInfo{}, fmt.Errorf("failed to decode the S/G file %s: %w", sgFileName, err)
+	}
 
 	securityGroupInfo, mapError := securityHandler.mappingSecurityInfo(sg)
 	if mapError != nil {
@@ -204,7 +206,7 @@ func (securityHandler *KtCloudSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 	cblogger.Info("KT Classic driver: called ListSecurity()!!")
 
 	var securityIID irs.IID
-	var securityGroupList []*irs.SecurityInfo
+	securityGroupList := []*irs.SecurityInfo{}
 
 	if strings.EqualFold(securityHandler.RegionInfo.Zone, "") {
 		newErr := fmt.Errorf("Failed to Get Zone info. from the connection info.")
@@ -379,7 +381,7 @@ func (securityHandler *KtCloudSecurityHandler) ListIID() ([]*irs.IID, error) {
 		return nil, readErr
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, file := range dirFiles {
 		// Skip a file that the S/G handler did not write: it is not a S/G.
 		sgFileName, ok := decodeSGFileName(file.Name())

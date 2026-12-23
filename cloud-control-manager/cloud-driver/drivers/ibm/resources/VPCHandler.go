@@ -673,6 +673,9 @@ func (vpcHandler *IbmVPCHandler) setVPCInfo(vpc vpcv1.VPC, vpcService *vpcv1.Vpc
 	vpcInfo.TagList = tags
 
 	vpcInfo.KeyValueList = irs.StructToKeyValueList(vpc)
+	if err != nil {
+		vpcInfo.KeyValueList = appendLookupError(vpcInfo.KeyValueList, vpcLookupErrorKey, "failed to get the tags: "+err.Error())
+	}
 
 	rawSubnets, err := getVPCRawSubnets(vpc, vpcService, ctx)
 	if err != nil {
@@ -681,6 +684,7 @@ func (vpcHandler *IbmVPCHandler) setVPCInfo(vpc vpcv1.VPC, vpcService *vpcv1.Vpc
 	}
 	if len(rawSubnets) > 0 {
 		var newSubnetInfos []irs.SubnetInfo
+		var subnetTagErrs []string
 		for _, subnet := range rawSubnets {
 			subnetInfo := irs.SubnetInfo{
 				IId: irs.IID{
@@ -696,6 +700,7 @@ func (vpcHandler *IbmVPCHandler) setVPCInfo(vpc vpcv1.VPC, vpcService *vpcv1.Vpc
 			tags, err := listTagWithKnownCRN(&tagHandler, irs.SUBNET, subnetInfo.IId, subnet.CRN)
 			if err != nil {
 				cblogger.Warn("failed to get tags of the subnet (" + subnetInfo.IId.NameId + ")")
+				subnetTagErrs = append(subnetTagErrs, "failed to get the tags of the subnet "+subnetInfo.IId.NameId+": "+err.Error())
 			}
 			subnetInfo.TagList = tags
 
@@ -709,6 +714,9 @@ func (vpcHandler *IbmVPCHandler) setVPCInfo(vpc vpcv1.VPC, vpcService *vpcv1.Vpc
 		}
 
 		vpcInfo.KeyValueList = append(vpcInfo.KeyValueList, subnetKeyValueList...)
+		for _, msg := range subnetTagErrs {
+			vpcInfo.KeyValueList = appendLookupError(vpcInfo.KeyValueList, vpcLookupErrorKey, msg)
+		}
 	}
 
 	return vpcInfo, nil

@@ -43,7 +43,7 @@ func (h *KTVpcPublicIPHandler) ListIID() ([]*irs.IID, error) {
 	}	
 	pager := ips.List(h.NetworkClient, listOpts)
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	err := pager.EachPage(func(page pagination.Page) (bool, error) {
 		fipList, err := ips.ExtractFloatingIPs(page)
 		if err != nil {
@@ -104,7 +104,7 @@ func (h *KTVpcPublicIPHandler) ListPublicIP() ([]*irs.PublicIPInfo, error) {
 	}
 	pager := ips.List(h.NetworkClient, listOpts)
 
-	var infoList []*irs.PublicIPInfo
+	infoList := []*irs.PublicIPInfo{}
 	err := pager.EachPage(func(page pagination.Page) (bool, error) {
 		fipList, err := ips.ExtractFloatingIPs(page)
 		if err != nil {

@@ -68,8 +68,13 @@ func TestListNLBKeepsNLBWhoseDetailsFail(t *testing.T) {
 			if aws.StringValue(r.Params.(*elbv2.DescribeTargetGroupsInput).Names[0]) == "bad-nlb" {
 				r.Error = awserr.New("Throttling", "Rate exceeded", nil)
 			}
-		case *elbv2.DescribeListenersOutput, *elbv2.DescribeTagsOutput:
-			// no listener, no tags
+		case *elbv2.DescribeListenersOutput:
+			// no listener
+		case *elbv2.DescribeTagsOutput:
+			// AWS returns one tag description per requested load balancer, also when it has no tags.
+			for _, arn := range r.Params.(*elbv2.DescribeTagsInput).ResourceArns {
+				out.TagDescriptions = append(out.TagDescriptions, &elbv2.TagDescription{ResourceArn: arn})
+			}
 		default:
 			t.Errorf("unexpected operation %s", r.Operation.Name)
 		}

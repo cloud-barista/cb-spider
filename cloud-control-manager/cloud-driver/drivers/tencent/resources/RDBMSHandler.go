@@ -1003,9 +1003,14 @@ func (handler *TencentRDBMSHandler) convertToRDBMSInfo(inst *cdb.InstanceInfo) i
 	// KeyValueList
 	rdbmsInfo.KeyValueList = irs.StructToKeyValueList(inst)
 
-	// TagList
-	if handler.TagHandler != nil {
-		rdbmsInfo.TagList, _ = handler.TagHandler.ListTag(irs.RDBMS, rdbmsInfo.IId)
+	// TagList: a failed tag lookup is reported in the LookupError entry.
+	if handler.TagHandler != nil && rdbmsInfo.IId.SystemId != "" {
+		tags, err := handler.TagHandler.ListTag(irs.RDBMS, rdbmsInfo.IId)
+		if err != nil && !isTencentNotFoundError(err) {
+			cblogger.Errorf("failed to get the tags of RDBMS %s: %v", rdbmsInfo.IId.SystemId, err)
+			rdbmsInfo.KeyValueList = addLookupError(rdbmsInfo.KeyValueList, "failed to get the tags: "+err.Error())
+		}
+		rdbmsInfo.TagList = tags
 	}
 
 	return rdbmsInfo
@@ -1106,6 +1111,10 @@ func (handler *TencentRDBMSHandler) enrichBackupInfo(rdbmsInfo *irs.RDBMSInfo) {
 	response, err := handler.Client.DescribeBackupConfig(request)
 	if err != nil {
 		cblogger.Debug("Failed to retrieve backup config: ", err)
+		// An instance being deleted (isolated) has no backup config to read: not a lookup failure.
+		if !isTencentNotFoundError(err) && rdbmsInfo.Status != irs.RDBMSDeleting {
+			rdbmsInfo.KeyValueList = addLookupError(rdbmsInfo.KeyValueList, "failed to get the backup config: "+err.Error())
+		}
 		return
 	}
 

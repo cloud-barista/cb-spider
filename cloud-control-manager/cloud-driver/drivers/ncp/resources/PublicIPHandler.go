@@ -299,6 +299,7 @@ func (h *NcpVpcPublicIPHandler) extractPublicIPInfo(pip *vserver.PublicIpInstanc
 		CreatedTime:     time.Time{},
 	}
 
+	var ownerVMErr error
 	if pip.ServerInstanceNo != nil && ncloud.StringValue(pip.ServerInstanceNo) != "" {
 		instanceNo := ncloud.StringValue(pip.ServerInstanceNo)
 		vmName := instanceNo
@@ -306,7 +307,9 @@ func (h *NcpVpcPublicIPHandler) extractPublicIPInfo(pip *vserver.PublicIpInstanc
 			RegionCode:           ncloud.String(h.RegionInfo.Region),
 			ServerInstanceNoList: []*string{ncloud.String(instanceNo)},
 		})
-		if err == nil && len(vmResp.ServerInstanceList) > 0 && vmResp.ServerInstanceList[0].ServerName != nil {
+		if err != nil {
+			ownerVMErr = err
+		} else if vmResp != nil && len(vmResp.ServerInstanceList) > 0 && vmResp.ServerInstanceList[0] != nil && vmResp.ServerInstanceList[0].ServerName != nil {
 			vmName = *vmResp.ServerInstanceList[0].ServerName
 		}
 		info.OwnedVM = irs.IID{NameId: vmName, SystemId: instanceNo}
@@ -319,10 +322,17 @@ func (h *NcpVpcPublicIPHandler) extractPublicIPInfo(pip *vserver.PublicIpInstanc
 	if pip.PublicIpInstanceStatus != nil {
 		kvList = append(kvList, irs.KeyValue{Key: "Status", Value: ncloud.StringValue(pip.PublicIpInstanceStatus.Code)})
 	}
+	if ownerVMErr != nil {
+		// Report the failed lookup: the owner VM name is left as its ID.
+		kvList = append(kvList, irs.KeyValue{Key: publicIPLookupErrorKey, Value: "failed to get the owner VM: " + ownerVMErr.Error()})
+	}
 	info.KeyValueList = kvList
 
 	return info
 }
+
+// publicIPLookupErrorKey is the KeyValueList key that reports the failed sub-resource lookups of a public IP.
+const publicIPLookupErrorKey = "LookupError"
 
 func ncpPublicIPNameId(pip *vserver.PublicIpInstance) string {
 	if pip.PublicIpDescription != nil && ncloud.StringValue(pip.PublicIpDescription) != "" {

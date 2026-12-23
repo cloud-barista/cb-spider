@@ -243,7 +243,7 @@ func (handler *OracleVMHandler) ListVM() ([]*irs.VMInfo, error) {
 		// have none, and its NIC fields are left empty.
 		info, err := handler.buildVMInfo(instance, 0)
 		if err != nil && !errors.Is(err, errNoPrimaryVnic) {
-			info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: err.Error()})
+			info.KeyValueList = appendLookupError(info.KeyValueList, vmLookupErrorKey, err.Error())
 		}
 		infos = append(infos, &info)
 	}
@@ -328,16 +328,30 @@ func (handler *OracleVMHandler) listInstances() ([]core.Instance, error) {
 }
 
 // dataDisksForInstance returns IIDs of all data volumes currently attached to an instance.
-func (handler *OracleVMHandler) dataDisksForInstance(instanceID string) []irs.IID {
-	resp, err := handler.ComputeClient.ListVolumeAttachments(handler.Ctx, core.ListVolumeAttachmentsRequest{
+// A failed attachment listing is returned as an error; a missing volume name only leaves NameId empty.
+func (handler *OracleVMHandler) dataDisksForInstance(instanceID string) ([]irs.IID, error) {
+	// ListVolumeAttachments is paginated: read every page.
+	req := core.ListVolumeAttachmentsRequest{
 		CompartmentId: common.String(handler.CompartmentID),
 		InstanceId:    common.String(instanceID),
-	})
-	if err != nil {
-		return nil
+	}
+	var attachments []core.VolumeAttachment
+	for {
+		resp, err := handler.ComputeClient.ListVolumeAttachments(handler.Ctx, req)
+		if err != nil {
+			if isNotFound(err) {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("failed to list the volume attachments: %w", err)
+		}
+		attachments = append(attachments, resp.Items...)
+		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
+			break
+		}
+		req.Page = resp.OpcNextPage
 	}
 	var iids []irs.IID
-	for _, att := range resp.Items {
+	for _, att := range attachments {
 		if att.GetLifecycleState() != core.VolumeAttachmentLifecycleStateAttached {
 			continue
 		}
@@ -351,25 +365,29 @@ func (handler *OracleVMHandler) dataDisksForInstance(instanceID string) []irs.II
 		}
 		iids = append(iids, iid)
 	}
-	return iids
+	return iids, nil
 }
 
 // imageTypeForID returns MyImage if the given image OCID is a custom (user-created)
 // image, otherwise PublicImage. Custom images have BaseImageId set by OCI.
-func (handler *OracleVMHandler) imageTypeForID(imageID string) irs.ImageType {
+// A deleted image is reported as PublicImage; any other lookup failure is returned with it.
+func (handler *OracleVMHandler) imageTypeForID(imageID string) (irs.ImageType, error) {
 	if imageID == "" {
-		return irs.PublicImage
+		return irs.PublicImage, nil
 	}
 	resp, err := handler.ComputeClient.GetImage(handler.Ctx, core.GetImageRequest{
 		ImageId: common.String(imageID),
 	})
 	if err != nil {
-		return irs.PublicImage
+		if isNotFound(err) {
+			return irs.PublicImage, nil
+		}
+		return irs.PublicImage, fmt.Errorf("failed to get the image %s: %w", imageID, err)
 	}
-	if resp.Image.BaseImageId != nil && *resp.Image.BaseImageId != "" {
-		return irs.MyImage
+	if resp.BaseImageId != nil && *resp.BaseImageId != "" {
+		return irs.MyImage, nil
 	}
-	return irs.PublicImage
+	return irs.PublicImage, nil
 }
 
 func (handler *OracleVMHandler) vmInfo(instance core.Instance) (irs.VMInfo, error) {
@@ -398,13 +416,35 @@ func (handler *OracleVMHandler) buildVMInfo(instance core.Instance, vnicWait tim
 	if vmUserID == "" {
 		vmUserID = defaultVMUserID
 	}
-	dataDisks := handler.dataDisksForInstance(stringValue(instance.Id))
-	imageType := handler.imageTypeForID(imageID)
+	// Sub-lookup failures are reported in the KeyValueList (vmLookupErrorKey), without failing GetVM.
+	var partErrs []string
+	dataDisks, diskErr := handler.dataDisksForInstance(stringValue(instance.Id))
+	if diskErr != nil {
+		partErrs = append(partErrs, diskErr.Error())
+	}
+	imageType, imageErr := handler.imageTypeForID(imageID)
+	if imageErr != nil {
+		partErrs = append(partErrs, imageErr.Error())
+	}
 	info := irs.VMInfo{IId: irs.IID{NameId: stringValue(instance.DisplayName), SystemId: stringValue(instance.Id)}, StartTime: timeValue(instance.TimeCreated), Region: irs.RegionInfo{Region: handler.Region.Region, Zone: stringValue(instance.AvailabilityDomain)}, ImageType: imageType, ImageIId: irs.IID{SystemId: imageID, NameId: imageID}, VMSpecName: stringValue(instance.Shape), VpcIID: irs.IID{SystemId: vcnID}, SubnetIID: irs.IID{SystemId: subnetID}, SecurityGroupIIds: nsgIIDs(vnic.NsgIds), KeyPairIId: irs.IID{NameId: keyPairName, SystemId: keyPairName}, RootDiskType: "default", RootDiskSize: "default", RootDeviceName: "boot", DataDiskIIDs: dataDisks, VMUserId: vmUserID, PublicIP: stringValue(vnic.PublicIp), PrivateIP: stringValue(vnic.PrivateIp), Platform: platform, AccessPoint: accessPoint(stringValue(vnic.PublicIp)), TagList: tagList(instance.FreeformTags)}
 	if vnic.Id != nil {
 		info.NICs = []irs.VMNICInfo{{IId: irs.IID{NameId: stringValue(vnic.Id), SystemId: stringValue(vnic.Id)}}}
 	}
+	if len(partErrs) > 0 {
+		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: strings.Join(partErrs, "; ")})
+	}
 	return info, vnicErr
+}
+
+// appendLookupError adds msg to the lookup error entry of kvs, creating the entry when there is none.
+func appendLookupError(kvs []irs.KeyValue, key string, msg string) []irs.KeyValue {
+	for i := range kvs {
+		if kvs[i].Key == key {
+			kvs[i].Value += "; " + msg
+			return kvs
+		}
+	}
+	return append(kvs, irs.KeyValue{Key: key, Value: msg})
 }
 
 func cloudInitUserData(publicKey string) (string, error) {

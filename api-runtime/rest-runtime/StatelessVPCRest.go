@@ -130,6 +130,10 @@ func StatelessListVPC(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	if result == nil {
+		// Drivers may return nil for zero VPCs: answer an empty list, not null.
+		result = []*cres.VPCInfo{}
+	}
 
 	return c.JSON(http.StatusOK, &StatelessVPCListResponse{Result: result})
 }

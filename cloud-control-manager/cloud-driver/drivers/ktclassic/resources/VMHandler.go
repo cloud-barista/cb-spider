@@ -650,6 +650,10 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 		if err != nil {
 			newErr := fmt.Errorf("Failed to Check Whether the Image is Public Image : [%v]", err)
 			cblogger.Error(newErr.Error())
+			// An image that is in neither the MyImage nor the product list is gone: not reported.
+			if !strings.Contains(err.Error(), errKTProductTypeNotFoundMsg) {
+				vmInfo.KeyValueList = appendLookupError(vmInfo.KeyValueList, fmt.Errorf("failed to check the type of the image %s: %w", KtCloudInstance.TemplateId, err))
+			}
 		}
 		if isPublicImage {
 			vmInfo.ImageType = irs.PublicImage
@@ -1220,7 +1224,7 @@ func (vmHandler *KtCloudVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 		return []*irs.VMStatusInfo{}, nil
 	}
 
-	var vmStatusList []*irs.VMStatusInfo
+	vmStatusList := []*irs.VMStatusInfo{}
 	for _, vm := range ktVMList {
 		vmStatus, err := convertVMStatus(vm.State)
 		if err != nil {
@@ -1253,10 +1257,10 @@ func (vmHandler *KtCloudVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	}
 	if len(ktVMList) < 1 {
 		cblogger.Info("### There is No VM!!")
-		return nil, nil
+		return []*irs.VMInfo{}, nil
 	}
 
-	var vmInfoList []*irs.VMInfo
+	vmInfoList := []*irs.VMInfo{}
 	for _, ktVM := range ktVMList {
 		cblogger.Infof("# VM Name : %s", ktVM.Name)
 		vmInfo, err := vmHandler.mappingVMInfo(&ktVM)
@@ -2057,10 +2061,10 @@ func (vmHandler *KtCloudVMHandler) ListIID() ([]*irs.IID, error) {
 	}
 	if len(ktVMList) < 1 {
 		cblogger.Info("### There is No VM!!")
-		return nil, nil
+		return []*irs.IID{}, nil
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, ktVM := range ktVMList {
 		iid := &irs.IID{
 			NameId:   ktVM.Name,

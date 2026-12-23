@@ -847,7 +847,7 @@ func (vmHandler *KTVpcVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	}
 
 	// Mapping VM info list
-	var vmInfoList []*irs.VMInfo
+	vmInfoList := []*irs.VMInfo{}
 	for _, vm := range vmList {
 		vmInfo, err := vmHandler.mappingVMInfo(vm)
 		if err != nil {
@@ -1187,6 +1187,9 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 	vmInfo.StartTime = convertedTime
 	vmInfo.VMSpecName, _ = vm.Flavor["original_name"].(string) // no panic on a minimal flavor object
 
+	// Sub-lookups that fail for a reason other than 'not found' are reported in one LookupError.
+	var lookupErrs []string
+
 	// Get SecurityGroupInfo from DB
 	sgInfo, getSGErr := sim.GetSecurityGroup(vm.ID)
 	if getSGErr != nil {
@@ -1215,7 +1218,10 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 	}
 
 	// PortForwarding rules are listed once and reused for NIC public IPs and the VM's public IP
-	pfRuleList, _ := vmHandler.listPortForwarding()
+	pfRuleList, pfErr := vmHandler.listPortForwarding()
+	if pfErr != nil {
+		lookupErrs = append(lookupErrs, "failed to list the port forwarding rules: "+pfErr.Error())
+	}
 
 	// Build NICs info from attachinterfaces
 	{
@@ -1258,6 +1264,8 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 						sub, subErr := ktsubnets.Get(vmHandler.NetworkClient, subnetID).ExtractSubnet()
 						if subErr == nil && sub != nil {
 							nicInfo.SubnetIID.NameId = sub.NetworkName // zone subnet name for NIC display
+						} else if subErr != nil && !isKTNotFoundErr(subErr) {
+							lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the subnet %s of a NIC: %v", subnetID, subErr))
 						}
 						// Note: vmInfo.SubnetIID is set from vm.Addresses key below (not from NIC loop),
 						// which gives the tier name directly (old approach, more reliable for KT Cloud).
@@ -1284,7 +1292,11 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 				if len(allPrivateIPs) > 0 {
 					vmInfo.PrivateIPs = allPrivateIPs
 				}
+			} else {
+				lookupErrs = append(lookupErrs, "failed to read the network interfaces: "+aiErr2.Error())
 			}
+		} else if !isKTNotFoundErr(aiErr) {
+			lookupErrs = append(lookupErrs, "failed to list the network interfaces: "+aiErr.Error())
 		}
 	}
 
@@ -1338,6 +1350,9 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 			ktVolume, err := volumes2.Get(vmHandler.VolumeClient, volume.ID).Extract()
 			if err != nil {
 				cblogger.Warnf("Failed to Get the KT Disk Info!! : [%v] ", err)
+				if !isKTNotFoundErr(err) {
+					lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the volume %s: %v", volume.ID, err))
+				}
 				continue
 			}
 
@@ -1375,6 +1390,9 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 			if err != nil {
 				newErr := fmt.Errorf("Failed to Check Whether the Image is Public Image : [%v]", err)
 				cblogger.Error(newErr.Error())
+				if !isKTNotFoundErr(err) {
+					lookupErrs = append(lookupErrs, fmt.Sprintf("failed to check the type of the image %s: %v", imageIID.SystemId, err))
+				}
 			}
 			if isPublicImage {
 				vmInfo.ImageType = irs.PublicImage
@@ -1435,6 +1453,9 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 		keyValueList = append(keyValueList, keyValue)
 	}
 	vmInfo.KeyValueList = append(vmInfo.KeyValueList, keyValueList...)
+	if len(lookupErrs) > 0 {
+		vmInfo.KeyValueList = appendLookupError(vmInfo.KeyValueList, errors.New(strings.Join(lookupErrs, "; ")))
+	}
 
 	return vmInfo, nil
 }
@@ -2278,7 +2299,7 @@ func (vmHandler *KTVpcVMHandler) ListIID() ([]*irs.IID, error) {
 		return nil, newErr
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, vm := range vmList {
 		iid := &irs.IID{
 			NameId:   vm.Name,

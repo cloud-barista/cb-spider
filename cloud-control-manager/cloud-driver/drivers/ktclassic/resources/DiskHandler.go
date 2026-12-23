@@ -189,10 +189,10 @@ func (diskHandler *KtCloudDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 
 	if len(result.Listvolumesresponse.Volume) < 1 {
 		cblogger.Info("# KT Cloud Volume does Not Exist!!")
-		return nil, nil // Not Return Error
+		return []*irs.DiskInfo{}, nil // Not Return Error
 	}
 
-	var volumeInfoList []*irs.DiskInfo
+	volumeInfoList := []*irs.DiskInfo{}
 	for _, volume := range result.Listvolumesresponse.Volume {
 		// if !strings.Contains(volume.Name, "ROOT-") && !strings.Contains(volume.Name, "DATA-"){ // When need filtering
 		volumeInfo, err := diskHandler.mappingDiskInfo(&volume)

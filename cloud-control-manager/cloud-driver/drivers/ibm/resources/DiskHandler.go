@@ -512,6 +512,7 @@ func (diskHandler *IbmDiskHandler) ToIRSDisk(disk *vpcv1.Volume) *irs.DiskInfo {
 		tags, err := listTagWithKnownCRN(&tagHandler, irs.DISK, irs.IID{SystemId: *disk.ID}, disk.CRN) // CRN is in hand: skips re-reading the resource
 		if err != nil {
 			cblogger.Warn("Failed to get tags of the Disk (" + *disk.Name + "). err = " + err.Error())
+			diskKeyValueList = appendLookupError(diskKeyValueList, diskLookupErrorKey, "failed to get the tags: "+err.Error())
 		}
 
 		strCapacity := strconv.Itoa(int(*disk.Capacity))
@@ -533,6 +534,9 @@ func (diskHandler *IbmDiskHandler) ToIRSDisk(disk *vpcv1.Volume) *irs.DiskInfo {
 
 	return &irs.DiskInfo{}
 }
+
+// diskLookupErrorKey is the KeyValueList key that reports the failed sub-resource lookups of a disk.
+const diskLookupErrorKey = "LookupError"
 
 func getRawDiskList(vpcService *vpcv1.VpcV1, ctx context.Context) (*[]vpcv1.Volume, error) {
 	listVolumeOptions := &vpcv1.ListVolumesOptions{}

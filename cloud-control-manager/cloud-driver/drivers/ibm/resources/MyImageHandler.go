@@ -217,6 +217,7 @@ func (myImageHandler *IbmMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, erro
 		tags, err := listTagWithKnownCRN(&tagHandler, irs.MYIMAGE, myImage.IId, snapshotCRN(associatedSnapshots, myImage.IId.SystemId))
 		if err != nil {
 			cblogger.Warn("Failed to get tags of the MyImage (" + myImage.IId.NameId + "). err = " + err.Error())
+			myImage.KeyValueList = appendLookupError(myImage.KeyValueList, myImageLookupErrorKey, "failed to get the tags: "+err.Error())
 		}
 
 		myImage.TagList = tags
@@ -568,3 +569,6 @@ func (myImageHandler *IbmMyImageHandler) deleteSnapshotsBestEffort(snapshotIDs [
 		}
 	}
 }
+
+// myImageLookupErrorKey is the KeyValueList key that reports the failed sub-resource lookups of a MyImage.
+const myImageLookupErrorKey = "LookupError"

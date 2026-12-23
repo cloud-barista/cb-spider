@@ -308,6 +308,9 @@ func (securityHandler *IbmSecurityHandler) setSecurityGroupInfo(securityGroup vp
 	securityInfo.TagList = tags
 
 	securityInfo.KeyValueList = irs.StructToKeyValueList(securityGroup)
+	if err != nil {
+		securityInfo.KeyValueList = appendLookupError(securityInfo.KeyValueList, securityLookupErrorKey, "failed to get the tags: "+err.Error())
+	}
 
 	return securityInfo, nil
 }
