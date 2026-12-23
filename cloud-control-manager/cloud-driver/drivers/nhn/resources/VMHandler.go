@@ -89,6 +89,18 @@ func (vmHandler *NhnCloudVMHandler) getRawVM(vmIId irs.IID) (servers.Server, err
 	}
 }
 
+// rootDiskSizeForImage returns the root volume size (GB) for the image: the image's MinDisk
+// raises the default size, but a requested size smaller than MinDisk is an error.
+func rootDiskSizeForImage(size, minDisk int, sizeRequested bool) (int, error) {
+	if size >= minDisk {
+		return size, nil
+	}
+	if sizeRequested {
+		return 0, fmt.Errorf("RootDiskSize %dGB is smaller than the image minimum disk size %dGB", size, minDisk)
+	}
+	return minDisk, nil
+}
+
 func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, error) {
 	cblogger.Info("NHN Cloud Driver: called StartVM()")
 	callLogInfo := getCallLogScheme(vmHandler.RegionInfo.Region, call.VM, vmReqInfo.IId.NameId, "StartVM()")
@@ -237,7 +249,8 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 
 		// Volume Size must be more than 50GB and less than 1000GB (for Windows OS)
 	} else {
-		if strings.EqualFold(reqDiskSize, "") || strings.EqualFold(reqDiskSize, "default") {
+		sizeRequested := !strings.EqualFold(reqDiskSize, "") && !strings.EqualFold(reqDiskSize, "default")
+		if !sizeRequested {
 			reqDiskSize = DefaultDiskSize
 		}
 		reqDiskSizeInt, err = strconv.Atoi(reqDiskSize)
@@ -249,9 +262,15 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 		}
 
 		// Volume Size must be more than 20GB and less than 1000GB (for Linux OS)
-		if nhnImage, getErr := comimages.Get(vmHandler.VMClient, vmReqInfo.ImageIID.SystemId).Extract(); getErr == nil {
-			if nhnImage.MinDisk > reqDiskSizeInt {
-				reqDiskSizeInt = nhnImage.MinDisk
+		// u2 specs boot from the local disk and do not use the requested size
+		if !strings.EqualFold(nhnVMSpecType, "u2") {
+			if nhnImage, getErr := comimages.Get(vmHandler.VMClient, vmReqInfo.ImageIID.SystemId).Extract(); getErr == nil {
+				reqDiskSizeInt, err = rootDiskSizeForImage(reqDiskSizeInt, nhnImage.MinDisk, sizeRequested)
+				if err != nil {
+					cblogger.Error(err.Error())
+					LoggingError(callLogInfo, err)
+					return irs.VMInfo{}, err
+				}
 			}
 		}
 	}

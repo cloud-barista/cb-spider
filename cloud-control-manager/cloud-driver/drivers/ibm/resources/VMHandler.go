@@ -34,6 +34,23 @@ type IbmVMHandler struct {
 	SearchService  *globalsearchv2.GlobalSearchV2
 }
 
+// myImageBootCapacity returns the boot volume capacity (GB) for a VM from a MyImage snapshot:
+// the snapshot's minimum capacity when no size is requested, otherwise the requested size,
+// which must not be smaller than the minimum capacity.
+func myImageBootCapacity(reqSize string, minCapacity *int64) (*int64, error) {
+	if reqSize == "" || strings.EqualFold(reqSize, "default") {
+		return minCapacity, nil
+	}
+	size, err := strconv.ParseInt(reqSize, 10, 64)
+	if err != nil || size <= 0 {
+		return nil, fmt.Errorf("invalid RootDiskSize %q: it must be a positive integer (GB)", reqSize)
+	}
+	if minCapacity != nil && size < *minCapacity {
+		return nil, fmt.Errorf("RootDiskSize %dGB is smaller than the MyImage minimum capacity %dGB", size, *minCapacity)
+	}
+	return core.Int64Ptr(size), nil
+}
+
 func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, error) {
 	hiscallInfo := GetCallLogScheme(vmHandler.Region, call.VM, vmReqInfo.IId.NameId, "StartVM()")
 	start := call.Start()
@@ -200,14 +217,9 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 					profileName = strings.ToLower(vmReqInfo.RootDiskType)
 				}
 
-				capacity := snapshot.MinimumCapacity
-				if vmReqInfo.RootDiskSize != "" && strings.ToLower(vmReqInfo.RootDiskSize) != "default" {
-					if size, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64); err == nil && size > 0 {
-						if snapshot.MinimumCapacity != nil && size < *snapshot.MinimumCapacity {
-							size = *snapshot.MinimumCapacity
-						}
-						capacity = core.Int64Ptr(size)
-					}
+				capacity, capErr := myImageBootCapacity(vmReqInfo.RootDiskSize, snapshot.MinimumCapacity)
+				if capErr != nil {
+					return irs.VMInfo{}, capErr
 				}
 
 				bootVolumeAttachment = vpcv1.VolumeAttachmentPrototypeInstanceBySourceSnapshotContext{

@@ -93,6 +93,29 @@ func (vmHandler *AwsVMHandler) GetAmiDiskInfo(ImageSystemId string) (int64, erro
 	}
 }
 
+// getImageRootDeviceName returns the root device name of the image.
+func (vmHandler *AwsVMHandler) getImageRootDeviceName(imageID string) (string, error) {
+	result, err := vmHandler.Client.DescribeImages(&ec2.DescribeImagesInput{
+		ImageIds: []*string{aws.String(imageID)},
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to get the root device name of image %s: %w", imageID, err)
+	}
+	return imageRootDeviceName(imageID, result.Images)
+}
+
+// imageRootDeviceName returns the RootDeviceName of the first image, or an error if it is missing.
+func imageRootDeviceName(imageID string, images []*ec2.Image) (string, error) {
+	if len(images) == 0 {
+		return "", fmt.Errorf("image %s was not found", imageID)
+	}
+	name := aws.StringValue(images[0].RootDeviceName)
+	if name == "" {
+		return "", fmt.Errorf("image %s has no root device name", imageID)
+	}
+	return name, nil
+}
+
 // StartVM creates exactly one VM (MinCount / MaxCount are not used).
 func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, error) {
 	cblogger.Debug(vmReqInfo)
@@ -216,9 +239,16 @@ func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		vmReqInfo.RootDiskType = ""
 	}
 	if vmReqInfo.RootDiskType != "" || vmReqInfo.RootDiskSize != "" {
+		// the mapping must use the image's root device name (e.g. /dev/xvda or /dev/sda1);
+		// any other name leaves the root volume unchanged and attaches an extra volume
+		rootDeviceName, err := vmHandler.getImageRootDeviceName(imageID)
+		if err != nil {
+			cblogger.Error(err)
+			return irs.VMInfo{}, err
+		}
 		blockDeviceMappings := []*ec2.BlockDeviceMapping{
 			{
-				DeviceName: aws.String("/dev/sda1"),
+				DeviceName: aws.String(rootDeviceName),
 				Ebs: &ec2.EbsBlockDevice{
 				},
 			},
