@@ -998,7 +998,12 @@ func mappingClusterInfo(cluster *container.Cluster) (ClusterInfo irs.ClusterInfo
 	clusterIID := irs.IID{NameId: cluster.Name, SystemId: cluster.Name}
 
 	// 2. Version string // Kubernetes Version, ex) 1.23.3
-	clusterVersion := cluster.InitialClusterVersion //initialClusterVersion, currentMasterVersion, currentNodeVersion
+	// The control plane's current version: initialClusterVersion keeps the version the cluster was
+	// created with and does not change on upgrade. It is empty only while the cluster is created.
+	clusterVersion := cluster.CurrentMasterVersion
+	if clusterVersion == "" {
+		clusterVersion = cluster.InitialClusterVersion
+	}
 
 	// 3. Network       NetworkInfo
 	securityGroups := []irs.IID{} // Labels extracted as SecurityGroup
