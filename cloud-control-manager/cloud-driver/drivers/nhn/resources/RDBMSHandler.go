@@ -125,6 +125,7 @@ type nhnRDSDBInstance struct {
 	DBInstanceId          string             `json:"dbInstanceId"`
 	DBInstanceName        string             `json:"dbInstanceName"`
 	DBInstanceStatus      string             `json:"dbInstanceStatus"`
+	ProgressStatus        string             `json:"progressStatus"`
 	DBVersion             string             `json:"dbVersion"`
 	DBPort                int                `json:"dbPort"`
 	DBFlavorId            string             `json:"dbFlavorId"`
@@ -1677,26 +1678,36 @@ func convertNhnRDSInstanceToRDBMSInfo(inst nhnRDSDBInstance, ownerVPCName string
 		Encryption:         false,
 		DeletionProtection: inst.UseDeletionProtection,
 
-		Status:      convertNhnRDSStatusToRDBMSStatus(inst.DBInstanceStatus),
+		Status:      convertNhnRDSStatusToRDBMSStatus(inst.DBInstanceStatus, inst.ProgressStatus),
 		CreatedTime: createdTime,
 
 		KeyValueList: []irs.KeyValue{
 			{Key: "DBInstanceStatus", Value: inst.DBInstanceStatus},
+			{Key: "ProgressStatus", Value: inst.ProgressStatus},
 			{Key: "DBFlavorId", Value: inst.DBFlavorId},
 			{Key: "SubnetId", Value: subnetId},
 		},
 	}
 }
 
-func convertNhnRDSStatusToRDBMSStatus(status string) irs.RDBMSStatus {
+// convertNhnRDSStatusToRDBMSStatus maps the NHN instance status to the Spider status.
+// NHN reports creation and deletion in progressStatus (CREATING, DELETING), not in
+// dbInstanceStatus, which is BEFORE_CREATE while the instance is being created.
+func convertNhnRDSStatusToRDBMSStatus(status string, progressStatus string) irs.RDBMSStatus {
+	switch strings.ToUpper(progressStatus) {
+	case "CREATING":
+		return irs.RDBMSCreating
+	case "DELETING":
+		return irs.RDBMSDeleting
+	}
 	switch strings.ToUpper(status) {
 	case "AVAILABLE":
 		return irs.RDBMSAvailable
-	case "CREATING":
+	case "CREATING", "BEFORE_CREATE":
 		return irs.RDBMSCreating
 	case "STOPPING", "MAINTENANCE":
 		return irs.RDBMSCreating
-	case "STOPPED":
+	case "STOPPED", "SHUTDOWN":
 		return irs.RDBMSStopped
 	case "DELETING", "DELETED":
 		return irs.RDBMSDeleting
