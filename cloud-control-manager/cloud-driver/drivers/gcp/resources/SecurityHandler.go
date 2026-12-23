@@ -107,9 +107,13 @@ func (securityHandler *GCPSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 	reqIngressCount := 1
 
 	cblogger.Debug("Add default outbound deny.")
+	// GCP allows all egress by default (implied rule), so the all-deny rule is required for the Spider
+	// rule semantics: a failure to add it fails the create.
 	_, err := securityHandler.insertDefaultOutboundPolicy(projectID, securityReqInfo.VpcIID.SystemId, securityReqInfo.IId.NameId, reqEgressCount)
 	if err != nil {
-
+		err = fmt.Errorf("failed to add the default outbound deny rule: %w", err)
+		cblogger.Error(err)
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId.NameId, err)
 	}
 
 	cblogger.Debug("Add default outbound allow.")
@@ -594,6 +598,11 @@ func (securityHandler *GCPSecurityHandler) AddRules(sgIID irs.IID, securityRules
 		maxEgessCount := maxFirewallSequence(firewallList, Const_GCP_Direction_EGRESS)
 		maxEgessCount++
 		_, err = securityHandler.insertDefaultOutboundPolicy(projectID, vpcId, securityGroupTag, maxEgessCount)
+		if err != nil {
+			err = fmt.Errorf("failed to add the default outbound deny rule: %w", err)
+			cblogger.Error(err)
+			return irs.SecurityInfo{}, err
+		}
 	}
 	return securityHandler.GetSecurity(sgIID)
 }
@@ -737,6 +746,11 @@ func (securityHandler *GCPSecurityHandler) RemoveRules(sgIID irs.IID, securityRu
 		maxEgessCount := maxFirewallSequence(firewallList, Const_GCP_Direction_EGRESS)
 		maxEgessCount++
 		_, err = securityHandler.insertDefaultOutboundPolicy(projectID, vpcId, securityGroupTag, maxEgessCount)
+		if err != nil {
+			err = fmt.Errorf("the rules were removed, but adding the default outbound deny rule failed: %w", err)
+			cblogger.Error(err)
+			return false, err
+		}
 	}
 	return true, nil
 }
