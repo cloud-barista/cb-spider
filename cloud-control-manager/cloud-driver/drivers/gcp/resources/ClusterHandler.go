@@ -265,7 +265,7 @@ func (ClusterHandler *GCPClusterHandler) CreateCluster(clusterReqInfo irs.Cluste
 
 			nodeConfig := container.NodeConfig{}
 
-			if reqNodeGroup.RootDiskSize != "" && strings.ToLower(reqNodeGroup.RootDiskType) != "default" {
+			if reqNodeGroup.RootDiskSize != "" && !strings.EqualFold(reqNodeGroup.RootDiskSize, "default") {
 				diskSize, err := strconv.ParseInt(reqNodeGroup.RootDiskSize, 10, 64)
 				if err != nil {
 					return irs.ClusterInfo{}, err
@@ -479,7 +479,7 @@ func (ClusterHandler *GCPClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGr
 
 	nodeConfig := container.NodeConfig{}
 
-	if nodeGroupReqInfo.RootDiskSize != "" && strings.ToLower(nodeGroupReqInfo.RootDiskType) != "default" {
+	if nodeGroupReqInfo.RootDiskSize != "" && !strings.EqualFold(nodeGroupReqInfo.RootDiskSize, "default") {
 		diskSize, err := strconv.ParseInt(nodeGroupReqInfo.RootDiskSize, 10, 64)
 		if err != nil {
 			return irs.NodeGroupInfo{}, err
