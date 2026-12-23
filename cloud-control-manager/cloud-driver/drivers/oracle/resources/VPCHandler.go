@@ -21,7 +21,10 @@ type OracleVPCHandler struct {
 }
 
 const (
-	subnetListRetryCount = 10
+	// subnetListRetryCount bounds the subnet-list retries of ListVPC and GetVPC (one second apart):
+	// a VCN without subnets is common, and 10 retries made ListVPC take about 10 seconds per such VCN.
+	subnetListRetryCount = 3
+
 	resourcePollInterval = 3 * time.Second
 	// resourceWaitTimeout bounds each wait* loop; the connection context carries no timeout since
 	// connections are cached and reused.
@@ -313,6 +316,8 @@ func (handler *OracleVPCHandler) listSubnetsForDelete(vcnID string) []core.Subne
 	return subnets
 }
 
+// listSubnetsWithRetry lists the subnets of a VCN, retrying while the listing fails or is empty,
+// since a new subnet can take a moment to be listed.
 func (handler *OracleVPCHandler) listSubnetsWithRetry(vcnID string) ([]core.Subnet, error) {
 	for attempt := 0; attempt < subnetListRetryCount; attempt++ {
 		subnets, err := handler.listSubnets(vcnID)
