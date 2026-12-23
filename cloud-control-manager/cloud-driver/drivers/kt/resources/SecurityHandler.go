@@ -193,7 +193,8 @@ func (securityHandler *KTVpcSecurityHandler) CreateSecurity(securityReqInfo irs.
 	// Return the created SecurityGroup info.
 	securityInfo, err := securityHandler.GetSecurity(irs.IID{SystemId: securityReqInfo.IId.SystemId})
 	if err != nil {
-		return irs.SecurityInfo{}, err
+		// Remove the S/G file just written, so that a failed create leaves no S/G behind.
+		return irs.SecurityInfo{}, removeCreatedSGFile(sgFilePath+hashFileName+".json", err)
 	}
 
 	return securityInfo, nil
@@ -1343,4 +1344,14 @@ func (securityHandler *KTVpcSecurityHandler) CheckSecurityGroupExists(securityII
 
 	cblogger.Infof("SecurityGroup [%s] validated.", securityIID.SystemId)
 	return nil
+}
+
+// removeCreatedSGFile removes the S/G file that CreateSecurity wrote before failing.
+// It returns the original error, with the removal failure added when the file cannot be removed.
+func removeCreatedSGFile(sgFileName string, cause error) error {
+	if rmErr := os.Remove(sgFileName); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+		cblogger.Errorf("rollback CreateSecurity: failed to remove the S/G file %s: %v", sgFileName, rmErr)
+		return fmt.Errorf("%w (rollback failed: could not remove the S/G file %s: %v)", cause, sgFileName, rmErr)
+	}
+	return cause
 }

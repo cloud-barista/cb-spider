@@ -126,8 +126,7 @@ func (vpcHandler *IbmVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 		_, _, err := vpcHandler.VpcService.
 			CreateVPCAddressPrefixWithContext(vpcHandler.Ctx, opt)
 		if err != nil {
-			_, _ = vpcHandler.DeleteVPC(newVpcIId)
-			createErr := fmt.Errorf("Failed to create Address Prefix in zone %s: %w", si.Zone, err)
+			createErr := vpcHandler.rollbackCreatedVPC(newVpcIId, fmt.Errorf("failed to create the address prefix in zone %s: %w", si.Zone, err))
 			cblogger.Error(createErr.Error())
 			LoggingError(hiscallInfo, createErr)
 			return irs.VPCInfo{}, createErr
@@ -153,16 +152,14 @@ func (vpcHandler *IbmVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.VPCIn
 				for _, tag := range subnetInfo.TagList {
 					subnet, err := getRawSubnet(subnetInfo.IId, vpcHandler.VpcService, vpcHandler.Ctx)
 					if err != nil {
-						_, _ = vpcHandler.DeleteVPC(newVpcIId)
-						createErr := errors.New(fmt.Sprintf("Failed to get created Subnet info err = %s", err.Error()))
+						createErr := vpcHandler.rollbackCreatedVPC(newVpcIId, fmt.Errorf("failed to get the created subnet: %w", err))
 						cblogger.Error(createErr.Error())
 						LoggingError(hiscallInfo, createErr)
 						return irs.VPCInfo{}, createErr
 					}
 
 					if subnet.CRN == nil {
-						_, _ = vpcHandler.DeleteVPC(newVpcIId)
-						createErr := errors.New(fmt.Sprintf("Failed to get created Subnet's CRN"))
+						createErr := vpcHandler.rollbackCreatedVPC(newVpcIId, errors.New("failed to get the CRN of the created subnet"))
 						cblogger.Error(createErr.Error())
 						LoggingError(hiscallInfo, createErr)
 						return irs.VPCInfo{}, createErr
@@ -308,6 +305,16 @@ func (vpcHandler *IbmVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 	LoggingInfo(hiscallInfo, start)
 	return vpcInfo, nil
 }
+
+// rollbackCreatedVPC deletes the VPC that CreateVPC made before cause, and returns cause.
+// When the delete fails too, the returned error also reports the VPC left behind.
+func (vpcHandler *IbmVPCHandler) rollbackCreatedVPC(vpcIID irs.IID, cause error) error {
+	if _, delErr := vpcHandler.DeleteVPC(vpcIID); delErr != nil {
+		return fmt.Errorf("%w; failed to roll back the created VPC %s: %v", cause, vpcIID.SystemId, delErr)
+	}
+	return cause
+}
+
 func (vpcHandler *IbmVPCHandler) DeleteVPC(vpcIID irs.IID) (bool, error) {
 	hiscallInfo := GetCallLogScheme(vpcHandler.Region, call.VPCSUBNET, vpcIID.NameId, "DeleteVPC()")
 	start := call.Start()

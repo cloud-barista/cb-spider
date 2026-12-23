@@ -115,13 +115,50 @@ func (securityHandler *AlibabaSecurityHandler) CreateSecurity(securityReqInfo ir
 	if err != nil {
 		cblogger.Errorf("Unable to create security group[%s] outbound rule - [%s] [%s] AuthorizeSecurityGroup Request", defaultRuleRequest.SecurityGroupId, defaultRuleRequest.IpProtocol, defaultRuleRequest.PortRange)
 		cblogger.Error(err)
-		return irs.SecurityInfo{}, err
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(createRes.SecurityGroupId, err)
 	}
 	cblogger.Infof("[%s] [%s] AuthorizeSecurityGroup Request success - RequestId:[%s]", defaultRuleRequest.IpProtocol, defaultRuleRequest.PortRange, response)
 
 	cblogger.Infof("Processing inbound/outbound security policies for security group [%s]", defaultRuleRequest.SecurityGroupId)
-	return securityHandler.AddRules(irs.IID{SystemId: createRes.SecurityGroupId}, securityReqInfo.SecurityRules)
+	// The outbound all-open rule was added above, so drop it from the request:
+	// AddRules rejects a rule that already exists.
+	var reqRules []irs.SecurityRuleInfo
+	if securityReqInfo.SecurityRules != nil {
+		for _, rule := range *securityReqInfo.SecurityRules {
+			if isOutboundAllOpenRule(rule) {
+				cblogger.Info("outbound all-open rule is created by default. skip it")
+				continue
+			}
+			reqRules = append(reqRules, rule)
+		}
+	}
+	var securityInfo irs.SecurityInfo
+	if len(reqRules) == 0 {
+		securityInfo, err = securityHandler.GetSecurity(irs.IID{SystemId: createRes.SecurityGroupId})
+	} else {
+		securityInfo, err = securityHandler.AddRules(irs.IID{SystemId: createRes.SecurityGroupId}, &reqRules)
+	}
+	if err != nil {
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(createRes.SecurityGroupId, err)
+	}
+	return securityInfo, nil
 
+}
+
+// isOutboundAllOpenRule reports whether the rule is the outbound all-open rule that CreateSecurity adds by default.
+func isOutboundAllOpenRule(rule irs.SecurityRuleInfo) bool {
+	return strings.EqualFold(rule.Direction, "outbound") && strings.EqualFold(rule.IPProtocol, "all") &&
+		rule.FromPort == "-1" && rule.ToPort == "-1" && rule.CIDR == "0.0.0.0/0"
+}
+
+// rollbackCreatedSecurity deletes the security group that CreateSecurity made before failing.
+// It returns the original error, with the rollback failure added when the delete fails too.
+func (securityHandler *AlibabaSecurityHandler) rollbackCreatedSecurity(securityGroupID string, cause error) error {
+	if _, delErr := securityHandler.DeleteSecurity(irs.IID{SystemId: securityGroupID}); delErr != nil {
+		cblogger.Errorf("rollback CreateSecurity: failed to delete the security group %s: %v", securityGroupID, delErr)
+		return fmt.Errorf("%w (rollback failed: could not delete the security group %s: %v)", cause, securityGroupID, delErr)
+	}
+	return cause
 }
 
 // AddRules adds rules to the SecurityGroup

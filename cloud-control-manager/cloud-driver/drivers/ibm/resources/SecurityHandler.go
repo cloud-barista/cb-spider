@@ -62,20 +62,24 @@ func (securityHandler *IbmSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 		return irs.SecurityInfo{}, createErr
 	}
 
+	// Convert the rules before creating the group, so that an invalid rule leaves nothing behind.
+	securityGroupRulePrototypes, err := convertCBRuleInfoToIbmRule(*securityReqInfo.SecurityRules)
+	if err == nil {
+		err = addDefaultOutBoundRule(*securityReqInfo.SecurityRules, securityGroupRulePrototypes)
+	}
+	if err != nil {
+		createErr := fmt.Errorf("failed to create the security group %s: %w", securityReqInfo.IId.NameId, err)
+		cblogger.Error(createErr.Error())
+		LoggingError(hiscallInfo, createErr)
+		return irs.SecurityInfo{}, createErr
+	}
+
 	options := &vpcv1.CreateSecurityGroupOptions{}
 	options.SetVPC(&vpcv1.VPCIdentity{
 		ID: vpc.ID,
 	})
 	options.SetName(securityReqInfo.IId.NameId)
 	securityGroup, _, err := securityHandler.VpcService.CreateSecurityGroupWithContext(securityHandler.Ctx, options)
-	if err != nil {
-		createErr := errors.New(fmt.Sprintf("Failed to Create Security. err = %s", err.Error()))
-		cblogger.Error(createErr.Error())
-		LoggingError(hiscallInfo, createErr)
-		return irs.SecurityInfo{}, createErr
-	}
-	securityGroupRulePrototypes, err := convertCBRuleInfoToIbmRule(*securityReqInfo.SecurityRules)
-	_ = addDefaultOutBoundRule(*securityReqInfo.SecurityRules, securityGroupRulePrototypes)
 	if err != nil {
 		createErr := errors.New(fmt.Sprintf("Failed to Create Security. err = %s", err.Error()))
 		cblogger.Error(createErr.Error())
@@ -118,7 +122,7 @@ func (securityHandler *IbmSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 	// Attach Tag
 	if securityReqInfo.TagList != nil && len(securityReqInfo.TagList) > 0 {
 		if rawSecurityGroup.CRN == nil {
-			createErr := errors.New(fmt.Sprintf("Failed to get created Security's CRN"))
+			createErr := securityHandler.rollbackCreatedSecurity(*securityGroup.ID, fmt.Errorf("failed to get the CRN of the created security group %s", securityReqInfo.IId.NameId))
 			cblogger.Error(createErr.Error())
 			LoggingError(hiscallInfo, createErr)
 			return irs.SecurityInfo{}, createErr
@@ -224,6 +228,17 @@ func (securityHandler *IbmSecurityHandler) GetSecurity(securityIID irs.IID) (irs
 	}
 	LoggingInfo(hiscallInfo, start)
 	return securityGroupInfo, nil
+}
+
+// rollbackCreatedSecurity deletes the security group that CreateSecurity made before failing.
+// It returns the original error, with the rollback failure added when the delete fails too.
+func (securityHandler *IbmSecurityHandler) rollbackCreatedSecurity(securityGroupID string, cause error) error {
+	options := &vpcv1.DeleteSecurityGroupOptions{}
+	options.SetID(securityGroupID)
+	if _, delErr := securityHandler.VpcService.DeleteSecurityGroupWithContext(securityHandler.Ctx, options); delErr != nil {
+		return fmt.Errorf("%w (rollback failed: could not delete the security group %s: %v)", cause, securityGroupID, delErr)
+	}
+	return cause
 }
 
 func (securityHandler *IbmSecurityHandler) DeleteSecurity(securityIID irs.IID) (bool, error) {

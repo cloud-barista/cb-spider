@@ -175,7 +175,7 @@ func (diskHandler *NcpVpcDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 				storageInfo = irs.DiskInfo{
 					IId:          irs.IID{NameId: ncloud.StringValue(storage.BlockStorageName), SystemId: ncloud.StringValue(storage.BlockStorageInstanceNo)},
 					Zone:         ncloud.StringValue(storage.ZoneCode),
-					Status:       convertDiskStatus(ncloud.StringValue(storage.BlockStorageInstanceStatusName)),
+					Status:       ncpDiskStatusOf(storage),
 					KeyValueList: []irs.KeyValue{{Key: diskLookupErrorKey, Value: "failed to read the disk details: " + err.Error()}},
 				}
 			}
@@ -722,7 +722,7 @@ func (diskHandler *NcpVpcDiskHandler) GetDiskStatus(diskIID irs.IID) (irs.DiskSt
 		return irs.DiskError, newErr
 	}
 	cblogger.Infof("# Disk Status of NCP VPC : [%s]", *ncpDiskInfo.BlockStorageInstanceStatusName)
-	return convertDiskStatus(*ncpDiskInfo.BlockStorageInstanceStatusName), nil
+	return ncpDiskStatusOf(ncpDiskInfo), nil
 }
 
 func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStorageInstance) (irs.DiskInfo, error) {
@@ -760,7 +760,10 @@ func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStora
 		KeyValueList:   irs.StructToKeyValueList(storage),
 	}
 
-	if strings.EqualFold(ncloud.StringValue(storage.BlockStorageInstanceStatusName), "attached") {
+	// While the size changes ('changingSpec'), the disk keeps its previous status and owner VM.
+	diskInfo.Status = ncpDiskStatusOf(&storage)
+
+	if diskInfo.Status == irs.DiskAttached && ncloud.StringValue(storage.ServerInstanceNo) != "" {
 		vmHandler := NcpVpcVMHandler{
 			RegionInfo:  	diskHandler.RegionInfo,
 			VMClient:    	diskHandler.VMClient,
@@ -779,6 +782,26 @@ func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStora
 	}
 
 	return diskInfo, nil
+}
+
+// ncpDiskStatusChangingSpec is the raw NCP status of a disk whose size is being changed (operation CHNG).
+const ncpDiskStatusChangingSpec = "changingSpec"
+
+// ncpDiskStatusOf returns the status of a disk for its info. During a size change NCP reports
+// 'changingSpec', which convertDiskStatus leaves Unknown so that waitForDiskResize keeps waiting;
+// the disk info reports its previous status instead: Attached when it has a server, else Available.
+func ncpDiskStatusOf(storage *vserver.BlockStorageInstance) irs.DiskStatus {
+	if storage == nil {
+		return "Unknown"
+	}
+	rawStatus := ncloud.StringValue(storage.BlockStorageInstanceStatusName)
+	if strings.EqualFold(rawStatus, ncpDiskStatusChangingSpec) {
+		if ncloud.StringValue(storage.ServerInstanceNo) != "" {
+			return irs.DiskAttached
+		}
+		return irs.DiskAvailable
+	}
+	return convertDiskStatus(rawStatus)
 }
 
 func convertDiskStatus(diskStatus string) irs.DiskStatus {

@@ -118,9 +118,15 @@ func (securityHandler *OpenStackSecurityHandler) CreateSecurity(securityReqInfo 
 		return irs.SecurityInfo{}, createErr
 	}
 
+	// From here on the new group exists: delete it when any later step fails.
+	// (A return statement sets the named result creteErr before this deferred call runs.)
 	defer func() {
-		if creteErr != nil {
-			secgroups.Delete(context.TODO(), securityHandler.ComputeClient, group.ID)
+		if creteErr == nil {
+			return
+		}
+		if delErr := secgroups.Delete(context.TODO(), securityHandler.ComputeClient, group.ID).ExtractErr(); delErr != nil {
+			cblogger.Errorf("rollback CreateSecurity: failed to delete the security group %s: %v", group.ID, delErr)
+			creteErr = fmt.Errorf("%w (rollback failed: could not delete the security group %s: %v)", creteErr, group.ID, delErr)
 		}
 	}()
 

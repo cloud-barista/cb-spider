@@ -103,11 +103,13 @@ type NhnCloudClusterHandler struct {
 	ClusterClient *nhnsdk.ServiceClient
 }
 
-func (nch *NhnCloudClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (irs.ClusterInfo, error) {
+func (nch *NhnCloudClusterHandler) CreateCluster(clusterReqInfo irs.ClusterInfo) (_ irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -259,11 +261,13 @@ func (nch *NhnCloudClusterHandler) isClusterGone(clusterId string) bool {
 	return cluster != nil && strings.EqualFold(cluster.Status, clusterStatusDeleteComplete)
 }
 
-func (nch *NhnCloudClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {
+func (nch *NhnCloudClusterHandler) GetCluster(clusterIID irs.IID) (_ irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -316,11 +320,13 @@ func (nch *NhnCloudClusterHandler) GenerateClusterToken(clusterIID irs.IID) (irs
 	return irs.ClusterToken{}, fmt.Errorf("GenerateClusterToken is not supported for NHN Cloud clusters yet")
 }
 
-func (nch *NhnCloudClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, error) {
+func (nch *NhnCloudClusterHandler) DeleteCluster(clusterIID irs.IID) (_ bool, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -365,11 +371,13 @@ func (nch *NhnCloudClusterHandler) DeleteCluster(clusterIID irs.IID) (bool, erro
 // 2. Then upgrade the worker nodes.
 // Workers cannot be upgraded before the default-master upgrade completes
 // (it takes about 10 minutes).
-func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion string) (irs.ClusterInfo, error) {
+func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion string) (_ irs.ClusterInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -480,11 +488,13 @@ func (nch *NhnCloudClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion
 
 }
 
-func (nch *NhnCloudClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo irs.NodeGroupInfo) (irs.NodeGroupInfo, error) {
+func (nch *NhnCloudClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqInfo irs.NodeGroupInfo) (_ irs.NodeGroupInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -551,11 +561,13 @@ func (nch *NhnCloudClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReq
 	return *nodeGroupInfo, nil
 }
 
-func (nch *NhnCloudClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGroupIID irs.IID, on bool) (bool, error) {
+func (nch *NhnCloudClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, nodeGroupIID irs.IID, on bool) (_ bool, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -605,11 +617,13 @@ func (nch *NhnCloudClusterHandler) SetNodeGroupAutoScaling(clusterIID irs.IID, n
 	return true, nil
 }
 
-func (nch *NhnCloudClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID, desiredNodeSize int, minNodeSize int, maxNodeSize int) (irs.NodeGroupInfo, error) {
+func (nch *NhnCloudClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, nodeGroupIID irs.IID, desiredNodeSize int, minNodeSize int, maxNodeSize int) (_ irs.NodeGroupInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -688,11 +702,13 @@ func (nch *NhnCloudClusterHandler) ChangeNodeGroupScaling(clusterIID irs.IID, no
 	return *nodeGroupInfo, nil
 }
 
-func (nch *NhnCloudClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID irs.IID) (bool, error) {
+func (nch *NhnCloudClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupIID irs.IID) (_ bool, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
