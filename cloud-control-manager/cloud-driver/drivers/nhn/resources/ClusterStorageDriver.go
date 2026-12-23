@@ -102,11 +102,13 @@ func nhnStorageDriverSpecOf(kind irs.StorageDriverKind) (nhnStorageDriverSpec, e
 	return nhnStorageDriverSpec{}, fmt.Errorf("storage driver kind(%s) is not supported; only Block is supported", kind)
 }
 
-func (nch *NhnCloudClusterHandler) ListStorageDriver(clusterIID irs.IID) ([]irs.StorageDriverInfo, error) {
+func (nch *NhnCloudClusterHandler) ListStorageDriver(clusterIID irs.IID) (_ []irs.StorageDriverInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -137,11 +139,13 @@ func (nch *NhnCloudClusterHandler) ListStorageDriver(clusterIID irs.IID) ([]irs.
 	return infoList, nil
 }
 
-func (nch *NhnCloudClusterHandler) EnableStorageDriver(clusterIID irs.IID, kind irs.StorageDriverKind, version string) (irs.StorageDriverInfo, error) {
+func (nch *NhnCloudClusterHandler) EnableStorageDriver(clusterIID irs.IID, kind irs.StorageDriverKind, version string) (_ irs.StorageDriverInfo, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 
@@ -243,11 +247,13 @@ func (nch *NhnCloudClusterHandler) EnableStorageDriver(clusterIID irs.IID, kind 
 	return info, nil
 }
 
-func (nch *NhnCloudClusterHandler) DisableStorageDriver(clusterIID irs.IID, kind irs.StorageDriverKind) (bool, error) {
+func (nch *NhnCloudClusterHandler) DisableStorageDriver(clusterIID irs.IID, kind irs.StorageDriverKind) (_ bool, retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("PANIC!!\n%v\n%v", r, string(debug.Stack()))
 			cblogger.Error(err)
+			// Return the panic as an error: zero values with a nil error would look like success.
+			retErr = fmt.Errorf("unexpected panic: %v", r)
 		}
 	}()
 

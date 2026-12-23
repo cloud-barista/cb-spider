@@ -55,7 +55,7 @@ func acgRetry[T any](fn func() (T, error)) (T, error) {
 	return res, err
 }
 
-func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs.SecurityReqInfo) (irs.SecurityInfo, error) {
+func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs.SecurityReqInfo) (_ irs.SecurityInfo, retErr error) {
 	cblogger.Info("NCP VPC cloud driver: called CreateSecurity()!")
 
 	InitLog() // Caution!!
@@ -115,6 +115,13 @@ func (securityHandler *NcpVpcSecurityHandler) CreateSecurity(securityReqInfo irs
 	}
 
 	sgNo := ncpVpcSG.AccessControlGroupList[0].AccessControlGroupNo
+
+	// From here on the new S/G exists: delete it when any later step fails.
+	defer func() {
+		if retErr != nil {
+			retErr = securityHandler.rollbackCreatedSecurity(ncloud.StringValue(sgNo), securityReqInfo.VpcIID.SystemId, retErr)
+		}
+	}()
 
 	// Create S/G Rules
 	for _, curRule := range *securityReqInfo.SecurityRules {
@@ -509,6 +516,24 @@ func (securityHandler *NcpVpcSecurityHandler) isSecurityGone(sgID string) bool {
 		return false
 	}
 	return len(result.AccessControlGroupList) == 0
+}
+
+// rollbackCreatedSecurity deletes the S/G that CreateSecurity made before failing.
+// It returns the original error, with the rollback failure added when the delete fails too.
+func (securityHandler *NcpVpcSecurityHandler) rollbackCreatedSecurity(sgNo string, vpcNo string, cause error) error {
+	if sgNo == "" {
+		return cause
+	}
+	sgDelReq := vserver.DeleteAccessControlGroupRequest{
+		RegionCode:           &securityHandler.RegionInfo.Region,
+		VpcNo:                ncloud.String(vpcNo),
+		AccessControlGroupNo: ncloud.String(sgNo),
+	}
+	if _, delErr := securityHandler.VMClient.V2Api.DeleteAccessControlGroup(&sgDelReq); delErr != nil {
+		cblogger.Errorf("rollback CreateSecurity: failed to delete the S/G %s: %v", sgNo, delErr)
+		return fmt.Errorf("%w (rollback failed: could not delete the S/G %s: %v)", cause, sgNo, delErr)
+	}
+	return cause
 }
 
 func (securityHandler *NcpVpcSecurityHandler) DeleteSecurity(securityIID irs.IID) (bool, error) {

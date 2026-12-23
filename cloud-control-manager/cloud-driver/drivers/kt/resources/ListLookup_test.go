@@ -12,6 +12,7 @@ import (
 
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
 	ktvpcsdk "github.com/cloud-barista/ktcloudvpc-sdk-go"
+	images "github.com/cloud-barista/ktcloudvpc-sdk-go/openstack/imageservice/v2/images"
 	"github.com/cloud-barista/ktcloudvpc-sdk-go/openstack/networking/v2/ports"
 )
 
@@ -127,6 +128,23 @@ func TestMappingNICInfoReportsFailedSubnetLookup(t *testing.T) {
 		}
 		if info.PrivateIP != "10.0.0.5" || info.SubnetIID.SystemId != tc.subnetID {
 			t.Fatalf("subnet %s: base fields lost: %+v", tc.subnetID, info)
+		}
+	}
+}
+
+// The image's root disk size comes from its minimum disk size; "-1" when KT does not report it.
+func TestMappingImageInfoUsesMinDiskSize(t *testing.T) {
+	handler := &KTVpcImageHandler{}
+	for _, tc := range []struct {
+		minDisk int
+		want    string
+	}{{50, "50"}, {0, "-1"}} {
+		info, err := handler.mappingImageInfo(&images.Image{ID: "img-1", Name: "ubuntu-22.04", Status: "active", MinDiskGigabytes: tc.minDisk})
+		if err != nil {
+			t.Fatalf("mappingImageInfo() error = %v", err)
+		}
+		if info.OSDiskSizeGB != tc.want {
+			t.Errorf("MinDiskGigabytes %d: OSDiskSizeGB = %q, want %q", tc.minDisk, info.OSDiskSizeGB, tc.want)
 		}
 	}
 }

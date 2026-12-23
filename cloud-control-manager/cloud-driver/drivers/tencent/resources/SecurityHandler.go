@@ -158,7 +158,7 @@ func (securityHandler *TencentSecurityHandler) CreateSecurity(securityReqInfo ir
 
 			cblogger.Error(err)
 			cblogger.Debug(ingressRequest)
-			return irs.SecurityInfo{}, err
+			return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(*defaultEgressResponse.Response.SecurityGroup.SecurityGroupId, err)
 		}
 		cblogger.Debug(ingressResponse.ToJsonString())
 		callogger.Info(call.String(callLogInfo))
@@ -180,7 +180,7 @@ func (securityHandler *TencentSecurityHandler) CreateSecurity(securityReqInfo ir
 
 			cblogger.Error(err)
 			cblogger.Debug(egressRequest)
-			return irs.SecurityInfo{}, err
+			return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(*defaultEgressResponse.Response.SecurityGroup.SecurityGroupId, err)
 		}
 		cblogger.Debug(egressResponse.ToJsonString())
 		callogger.Info(call.String(callLogInfo))
@@ -189,7 +189,7 @@ func (securityHandler *TencentSecurityHandler) CreateSecurity(securityReqInfo ir
 	securityInfo, errSecurity := securityHandler.GetSecurity(irs.IID{SystemId: *defaultEgressResponse.Response.SecurityGroup.SecurityGroupId})
 	if errSecurity != nil {
 		cblogger.Error(errSecurity)
-		return irs.SecurityInfo{}, errSecurity
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(*defaultEgressResponse.Response.SecurityGroup.SecurityGroupId, errSecurity)
 	}
 
 	securityInfo.IId.NameId = securityReqInfo.IId.NameId
@@ -201,7 +201,7 @@ func (securityHandler *TencentSecurityHandler) CreateSecurity(securityReqInfo ir
 		createTagReq.TagKey = common.StringPtr(tag.Key)
 		createTagReq.TagValue = common.StringPtr(tag.Value)
 		_, err := securityHandler.TagClient.CreateTag(createTagReq)
-		if err != nil && err.(*tencentError.TencentCloudSDKError).GetCode() != taglib.RESOURCEINUSE_TAGDUPLICATE {
+		if err != nil && !isTencentTagDuplicate(err) {
 			cblogger.Errorf("createTag failed: %v", err)
 			// Rollback: Delete created SecurityGroup
 			_, delErr := securityHandler.DeleteSecurity(irs.IID{
@@ -481,6 +481,22 @@ func (securityHandler *TencentSecurityHandler) ExtractPolicyGroups(policyGroups 
 	}
 
 	return results, nil
+}
+
+// rollbackCreatedSecurity deletes the security group that CreateSecurity made before failing.
+// It returns the original error, with the rollback failure added when the delete fails too.
+func (securityHandler *TencentSecurityHandler) rollbackCreatedSecurity(securityGroupID string, cause error) error {
+	if _, delErr := securityHandler.DeleteSecurity(irs.IID{SystemId: securityGroupID}); delErr != nil {
+		cblogger.Errorf("rollback CreateSecurity: failed to delete the security group %s: %v", securityGroupID, delErr)
+		return fmt.Errorf("%w (rollback failed: could not delete the security group %s: %v)", cause, securityGroupID, delErr)
+	}
+	return cause
+}
+
+// isTencentTagDuplicate reports whether CreateTag failed only because the tag already exists.
+func isTencentTagDuplicate(err error) bool {
+	var sdkErr *tencentError.TencentCloudSDKError
+	return errors.As(err, &sdkErr) && sdkErr.GetCode() == taglib.RESOURCEINUSE_TAGDUPLICATE
 }
 
 func (securityHandler *TencentSecurityHandler) DeleteSecurity(securityIID irs.IID) (bool, error) {

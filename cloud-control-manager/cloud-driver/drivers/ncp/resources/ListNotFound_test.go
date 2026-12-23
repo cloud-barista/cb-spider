@@ -238,3 +238,19 @@ func TestNcpListVMReportsFailedNICLookup(t *testing.T) {
 		t.Errorf("LookupError = %q, want the failed NIC lookup", msg)
 	}
 }
+
+// During a size change NCP reports 'changingSpec': the disk info keeps its previous status, while
+// convertDiskStatus still reports Unknown so that waitForDiskResize keeps waiting.
+func TestNcpDiskStatusDuringResize(t *testing.T) {
+	attached := &vserver.BlockStorageInstance{BlockStorageInstanceStatusName: ncloud.String("changingSpec"), ServerInstanceNo: ncloud.String("1001")}
+	detached := &vserver.BlockStorageInstance{BlockStorageInstanceStatusName: ncloud.String("changingSpec")}
+	if got := ncpDiskStatusOf(attached); got != irs.DiskAttached {
+		t.Errorf("attached disk during resize = %s, want %s", got, irs.DiskAttached)
+	}
+	if got := ncpDiskStatusOf(detached); got != irs.DiskAvailable {
+		t.Errorf("detached disk during resize = %s, want %s", got, irs.DiskAvailable)
+	}
+	if got := convertDiskStatus("changingSpec"); got != "Unknown" {
+		t.Errorf("convertDiskStatus(changingSpec) = %s, want Unknown for the resize wait", got)
+	}
+}

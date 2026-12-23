@@ -123,13 +123,13 @@ func (securityHandler *GCPSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 	}
 	defaultOutboundAllowFireWall, err := setNewFirewall(defaultOutboundAllowSecurityRuleInfo, projectID, securityReqInfo.VpcIID.SystemId, securityReqInfo.IId.NameId, reqEgressCount, Const_Firewall_Allow)
 	if err != nil {
-		return irs.SecurityInfo{}, err
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId.NameId, err)
 	}
 	defaultOutboundAllowFireWall.Priority = 1000 // Priority of the default allow rule
 	_, err = securityHandler.firewallInsert(defaultOutboundAllowFireWall)
 	if err != nil {
 		cblogger.Debug(err)
-		return irs.SecurityInfo{}, err
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId.NameId, err)
 	}
 	cblogger.Debug(defaultOutboundAllowFireWall)
 	reqEgressCount++ // Increment the count
@@ -148,7 +148,6 @@ func (securityHandler *GCPSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 		// An outbound all-open rule is added automatically on creation, so skip it if the user requests it
 		if strings.EqualFold(firewallFromPort, "-1") && strings.EqualFold(firewallToPort, "-1") && strings.EqualFold(firewallIPProtocol, "all") && strings.EqualFold(firewallDirection, Const_GCP_Direction_EGRESS) && strings.EqualFold(firewallCIDR, "0.0.0.0/0") {
 			cblogger.Info("outbound all opened rule already exists. continue")
-			errorFirewallList = append(errorFirewallList, "outbound all opened rule already exists. continue")
 			continue
 		}
 
@@ -179,21 +178,21 @@ func (securityHandler *GCPSecurityHandler) CreateSecurity(securityReqInfo irs.Se
 	}
 
 	if len(errorFirewallList) > 0 {
-		return irs.SecurityInfo{}, errors.New(strings.Join(errorFirewallList, ","))
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId.NameId, errors.New(strings.Join(errorFirewallList, ",")))
 	}
 
 	for _, addFirewall := range addFilewallList {
 		_, err := securityHandler.firewallInsert(addFirewall)
 		if err != nil {
 			errorFirewallList = append(errorFirewallList, err.Error())
-			return irs.SecurityInfo{}, errors.New(strings.Join(errorFirewallList, ","))
+			return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId.NameId, errors.New(strings.Join(errorFirewallList, ",")))
 		}
 	}
 
 	securityInfo, err := securityHandler.GetSecurity(irs.IID{SystemId: securityReqInfo.IId.NameId})
 	//securityInfo, _ := securityHandler.GetSecurityByTag(irs.IID{SystemId: securityReqInfo.IId.NameId})
 	if err != nil {
-		return irs.SecurityInfo{}, err
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId.NameId, err)
 	}
 
 	// Rules are fetched grouped by tag
@@ -423,6 +422,17 @@ func (securityHandler *GCPSecurityHandler) GetSecurity(securityIID irs.IID) (irs
 }
 
 // DeleteSecurity deletes the security group (the firewalls with the tag)
+// rollbackCreatedSecurity deletes the firewalls that CreateSecurity made for the security group
+// (tag securityGroupTag) before failing. It returns the original error, with the rollback failure
+// added when the delete fails too.
+func (securityHandler *GCPSecurityHandler) rollbackCreatedSecurity(securityGroupTag string, cause error) error {
+	if _, delErr := securityHandler.DeleteSecurity(irs.IID{SystemId: securityGroupTag}); delErr != nil {
+		cblogger.Errorf("rollback CreateSecurity: failed to delete the firewalls of the security group %s: %v", securityGroupTag, delErr)
+		return fmt.Errorf("%w (rollback failed: could not delete the firewalls of the security group %s: %v)", cause, securityGroupTag, delErr)
+	}
+	return cause
+}
+
 func (securityHandler *GCPSecurityHandler) DeleteSecurity(securityIID irs.IID) (bool, error) {
 	securityGroupTag := securityIID.SystemId
 

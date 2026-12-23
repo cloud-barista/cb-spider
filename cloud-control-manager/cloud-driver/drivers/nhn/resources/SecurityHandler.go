@@ -83,7 +83,7 @@ func (securityHandler *NhnCloudSecurityHandler) CreateSecurity(securityReqInfo i
 		newErr := fmt.Errorf("Failed to Add Rule on the S/G!! : [%v] ", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
-		return irs.SecurityInfo{}, newErr
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(newSG.ID, newErr)
 	}
 
 	// Basically, Open 'Outbound' All Protocol for Any S/G (<= CB-Spider Rule)
@@ -99,7 +99,7 @@ func (securityHandler *NhnCloudSecurityHandler) CreateSecurity(securityReqInfo i
 		newErr := fmt.Errorf("Failed to Get New S/G info!! : [%v] ", err)
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
-		return irs.SecurityInfo{}, newErr
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(newSG.ID, newErr)
 	}
 	return newSGInfo, nil
 }
@@ -194,6 +194,16 @@ func (securityHandler *NhnCloudSecurityHandler) GetSecurity(securityIID irs.IID)
 		return irs.SecurityInfo{}, err
 	}
 	return *securityInfo, nil
+}
+
+// rollbackCreatedSecurity deletes the S/G that CreateSecurity made before failing.
+// It returns the original error, with the rollback failure added when the delete fails too.
+func (securityHandler *NhnCloudSecurityHandler) rollbackCreatedSecurity(sgID string, cause error) error {
+	if result := secgroups.Delete(securityHandler.VMClient, sgID); result.Err != nil {
+		cblogger.Errorf("rollback CreateSecurity: failed to delete the S/G %s: %v", sgID, result.Err)
+		return fmt.Errorf("%w (rollback failed: could not delete the S/G %s: %v)", cause, sgID, result.Err)
+	}
+	return cause
 }
 
 func (securityHandler *NhnCloudSecurityHandler) DeleteSecurity(securityIID irs.IID) (bool, error) {

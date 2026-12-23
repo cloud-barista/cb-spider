@@ -31,11 +31,24 @@ func (handler *OracleSecurityHandler) CreateSecurity(req irs.SecurityReqInfo) (i
 	iid := irs.IID{NameId: stringValue(resp.NetworkSecurityGroup.DisplayName), SystemId: stringValue(resp.NetworkSecurityGroup.Id)}
 	if req.SecurityRules != nil && len(*req.SecurityRules) > 0 {
 		if _, err := handler.AddRules(iid, req.SecurityRules); err != nil {
-			_, _ = handler.DeleteSecurity(iid)
-			return irs.SecurityInfo{}, err
+			return irs.SecurityInfo{}, handler.rollbackCreatedSecurity(iid.SystemId, err)
 		}
 	}
-	return handler.GetSecurity(iid)
+	info, err := handler.GetSecurity(iid)
+	if err != nil {
+		return irs.SecurityInfo{}, handler.rollbackCreatedSecurity(iid.SystemId, err)
+	}
+	return info, nil
+}
+
+// rollbackCreatedSecurity deletes the NSG that CreateSecurity made before failing.
+// It returns the original error, with the rollback failure added when the delete fails too.
+func (handler *OracleSecurityHandler) rollbackCreatedSecurity(nsgID string, cause error) error {
+	_, delErr := handler.Client.DeleteNetworkSecurityGroup(handler.Ctx, core.DeleteNetworkSecurityGroupRequest{NetworkSecurityGroupId: common.String(nsgID)})
+	if delErr != nil && !isNotFound(delErr) {
+		return fmt.Errorf("%w (rollback failed: could not delete the NSG %s: %v)", cause, nsgID, delErr)
+	}
+	return cause
 }
 
 func (handler *OracleSecurityHandler) ListSecurity() ([]*irs.SecurityInfo, error) {

@@ -150,7 +150,8 @@ func (securityHandler *AzureSecurityHandler) CreateSecurity(securityReqInfo irs.
 		createErr := errors.New(fmt.Sprintf("Failed to Create Security. err = %s", err.Error()))
 		cblogger.Error(createErr.Error())
 		LoggingError(hiscallInfo, createErr)
-		return irs.SecurityInfo{}, createErr
+		// The creation may have left the security group behind: delete it.
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId, createErr)
 	}
 	LoggingInfo(hiscallInfo, start)
 
@@ -159,10 +160,20 @@ func (securityHandler *AzureSecurityHandler) CreateSecurity(securityReqInfo irs.
 		createErr := errors.New(fmt.Sprintf("Failed to Create Security. err = %s", err.Error()))
 		cblogger.Error(createErr.Error())
 		LoggingError(hiscallInfo, createErr)
-		return irs.SecurityInfo{}, createErr
+		return irs.SecurityInfo{}, securityHandler.rollbackCreatedSecurity(securityReqInfo.IId, createErr)
 	}
 
 	return securityInfo, nil
+}
+
+// rollbackCreatedSecurity deletes the security group that CreateSecurity made before failing.
+// It returns the original error, with the rollback failure added when the delete fails too.
+func (securityHandler *AzureSecurityHandler) rollbackCreatedSecurity(securityIID irs.IID, cause error) error {
+	if _, delErr := securityHandler.DeleteSecurity(irs.IID{NameId: securityIID.NameId}); delErr != nil {
+		cblogger.Errorf("rollback CreateSecurity: failed to delete the security group %s: %v", securityIID.NameId, delErr)
+		return fmt.Errorf("%w (rollback failed: could not delete the security group %s: %v)", cause, securityIID.NameId, delErr)
+	}
+	return cause
 }
 
 func (securityHandler *AzureSecurityHandler) ListSecurity() ([]*irs.SecurityInfo, error) {
