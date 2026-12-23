@@ -80,7 +80,7 @@ func init() {
 	for i, state := range securityGroupStates {
 		securityGroupStates[i] = fmt.Sprintf("%s%s", SecurityGroupStatus, state)
 	}
-	masterUpgradeStates = []string{WAITING, UPGRADING}
+	masterUpgradeStates = []string{WAITING, UPGRADING, FAILED}
 	for i, state := range masterUpgradeStates {
 		masterUpgradeStates[i] = fmt.Sprintf("%s%s", MasterUpgradeStatus, state)
 	}
@@ -1409,7 +1409,8 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 		LoggingError(hiscallInfo, getIrsClusterErr)
 		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", getIrsClusterErr)
 	}
-	if prevIrsClsuter.Status != irs.ClusterActive {
+	// a cluster whose last upgrade failed is reported Inactive, and can be upgraded again
+	if prevIrsClsuter.Status != irs.ClusterActive && !hasMasterUpgradeFailedTag(prevIrsClsuter.TagList) {
 		clusterStatusErr := fmt.Errorf("failed to Upgrade Cluster. err = Cannot upgrade cluster in %s status", prevIrsClsuter.Status)
 		cblogger.Error(clusterStatusErr)
 		LoggingError(hiscallInfo, clusterStatusErr)
@@ -1443,96 +1444,31 @@ func (ic *IbmClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion strin
 		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", uninstallErr)
 	}
 
-	// upgrade master
-	_, updateErr := ic.ClusterService.V2UpdateMasterWithContext(ic.Ctx, &kubernetesserviceapiv1.V2UpdateMasterOptions{
-		Cluster:            core.StringPtr(fullClusterIID.SystemId),
-		Force:              core.BoolPtr(false),
-		Version:            core.StringPtr(newVersion),
-		XAuthResourceGroup: core.StringPtr(resourceGroupId),
-	})
-	if updateErr != nil {
-		cblogger.Error(updateErr)
-		LoggingError(hiscallInfo, updateErr)
-		return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", updateErr)
+	// upgrade master, unless it is already at the new version (a retry after the workers failed)
+	upgradeMaster := !isIbmMasterAtVersion(targetCluster.MasterKubeVersion, newVersion)
+	if upgradeMaster {
+		_, updateErr := ic.ClusterService.V2UpdateMasterWithContext(ic.Ctx, &kubernetesserviceapiv1.V2UpdateMasterOptions{
+			Cluster:            core.StringPtr(fullClusterIID.SystemId),
+			Force:              core.BoolPtr(false),
+			Version:            core.StringPtr(newVersion),
+			XAuthResourceGroup: core.StringPtr(resourceGroupId),
+		})
+		if updateErr != nil {
+			cblogger.Error(updateErr)
+			LoggingError(hiscallInfo, updateErr)
+			return irs.ClusterInfo{}, fmt.Errorf("failed to Upgrade Cluster. err = %s", updateErr)
+		}
+		ic.manageStatusTag(targetCluster.Crn, MasterUpgradeStatus, WAITING)
+	} else {
+		ic.manageStatusTag(targetCluster.Crn, MasterUpgradeStatus, "")
 	}
-	ic.manageStatusTag(targetCluster.Crn, MasterUpgradeStatus, WAITING)
 
-	// upgrade workers
+	// upgrade workers: IBM replaces a worker only after the master is upgraded, which takes longer than
+	// this call. A failure is kept in the cluster's status tag, and GetCluster reports it.
 	go func() {
-		// wait until update master and uninstall autoscaler addon is done
-		cnt := 0
-		for cnt < UpgradeMasterRetry {
-			// get autoscaler tags
-			rawCluster, _, getClusterErr := ic.ClusterService.VpcGetClusterWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetClusterOptions{
-				Cluster:            core.StringPtr(fullClusterIID.SystemId),
-				XAuthResourceGroup: core.StringPtr(resourceGroupId),
-				ShowResources:      core.StringPtr("true"),
-			})
-			if getClusterErr != nil {
-				cnt++
-				time.Sleep(time.Minute)
-				continue
-			}
-			if rawCluster == nil || len(*rawCluster) == 0 {
-				cnt++
-				time.Sleep(time.Minute)
-				continue
-			}
-			targetCluster := (*rawCluster)[0]
-			tags, _, getTagsErr := ic.TaggingService.ListTagsWithContext(ic.Ctx, &globaltaggingv1.ListTagsOptions{
-				TagType:    core.StringPtr("user"),
-				AttachedTo: core.StringPtr(targetCluster.Crn),
-			})
-			if getTagsErr != nil {
-				cnt++
-				time.Sleep(time.Minute)
-				continue
-			}
-
-			// check if master upgrade is done
-			isMasterUpgrading := true
-			isMasterUpgradeIndicated := strings.Contains(targetCluster.MasterKubeVersion, "-->")
-			for _, tag := range (*tags).Items {
-				if tag.Name == nil {
-					continue
-				}
-				if isTagStatusOf(*tag.Name, MasterUpgradeStatus) {
-					if compareTag(*tag.Name, MasterUpgradeStatus, WAITING) {
-						if isMasterUpgradeIndicated {
-							ic.manageStatusTag(targetCluster.Crn, MasterUpgradeStatus, UPGRADING)
-							break
-						}
-					}
-					if compareTag(*tag.Name, MasterUpgradeStatus, UPGRADING) {
-						if !isMasterUpgradeIndicated {
-							ic.manageStatusTag(targetCluster.Crn, MasterUpgradeStatus, "")
-							isMasterUpgrading = false
-						}
-						break
-					}
-				}
-			}
-			if isMasterUpgrading {
-				cnt++
-				time.Sleep(time.Minute)
-				continue
-			}
-
-			// upgrade workers
-			getWorkersResult, _, _ := ic.ClusterService.VpcGetWorkersWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkersOptions{
-				Cluster:            core.StringPtr(fullClusterIID.SystemId),
-				XAuthResourceGroup: core.StringPtr(resourceGroupId),
-				ShowDeleted:        core.StringPtr("false"),
-			})
-			for _, worker := range getWorkersResult {
-				ic.ClusterService.VpcReplaceWorker(&kubernetesserviceapiv1.VpcReplaceWorkerOptions{
-					Cluster:            core.StringPtr(fullClusterIID.SystemId),
-					Update:             core.BoolPtr(true),
-					WorkerID:           worker.ID,
-					XAuthResourceGroup: core.StringPtr(resourceGroupId),
-				})
-			}
-			break
+		if err := ic.upgradeWorkers(fullClusterIID.SystemId, targetCluster.Crn, resourceGroupId, newVersion, upgradeMaster); err != nil {
+			cblogger.Errorf("failed to upgrade the workers of cluster %s to %s: %v", fullClusterIID.SystemId, newVersion, err)
+			ic.manageStatusTag(targetCluster.Crn, MasterUpgradeStatus, FAILED)
 		}
 	}()
 
@@ -1591,6 +1527,101 @@ func (ic *IbmClusterHandler) applyAutoScalerOptionsWithRetry(clusterReqInfo irs.
 		time.Sleep(applyAutoScalerOptionsInterval)
 	}
 	cblogger.Errorf("failed to apply the node group autoscaling options of cluster %s: %v; use ChangeNodeGroupScaling", clusterId, err)
+}
+
+// upgradeWorkers waits until the master is at the new version (if waitMaster is set), then
+// replaces every worker with one of the new version.
+func (ic *IbmClusterHandler) upgradeWorkers(clusterId string, crn string, resourceGroupId string, newVersion string, waitMaster bool) error {
+	if waitMaster {
+		if err := ic.waitMasterUpgrade(clusterId, crn, resourceGroupId, newVersion); err != nil {
+			return err
+		}
+	}
+
+	workers, _, err := ic.ClusterService.VpcGetWorkersWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkersOptions{
+		Cluster:            core.StringPtr(clusterId),
+		XAuthResourceGroup: core.StringPtr(resourceGroupId),
+		ShowDeleted:        core.StringPtr("false"),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to list the workers: %w", err)
+	}
+
+	var failures []string
+	for _, worker := range workers {
+		_, err := ic.ClusterService.VpcReplaceWorkerWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcReplaceWorkerOptions{
+			Cluster:            core.StringPtr(clusterId),
+			Update:             core.BoolPtr(true),
+			WorkerID:           worker.ID,
+			XAuthResourceGroup: core.StringPtr(resourceGroupId),
+		})
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", core.StringNilMapper(worker.ID), err))
+			continue
+		}
+		cblogger.Infof("requested the replacement of worker %s of cluster %s", core.StringNilMapper(worker.ID), clusterId)
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("failed to replace workers: %s", strings.Join(failures, "; "))
+	}
+	return nil
+}
+
+// waitMasterUpgrade waits until the master is at the new version, with no upgrade in progress.
+func (ic *IbmClusterHandler) waitMasterUpgrade(clusterId string, crn string, resourceGroupId string, newVersion string) error {
+	lastVersion := ""
+	var lastErr error
+	upgradingTagged := false
+	for cnt := 0; cnt < UpgradeMasterRetry; cnt++ {
+		rawCluster, _, err := ic.ClusterService.VpcGetClusterWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetClusterOptions{
+			Cluster:            core.StringPtr(clusterId),
+			XAuthResourceGroup: core.StringPtr(resourceGroupId),
+			ShowResources:      core.StringPtr("true"),
+		})
+		switch {
+		case err != nil:
+			lastErr = err
+		case rawCluster == nil || len(*rawCluster) == 0:
+			lastErr = errors.New("cluster not found")
+		default:
+			lastErr = nil
+			lastVersion = (*rawCluster)[0].MasterKubeVersion
+			// while the master is upgraded, IBM shows its version as "<old> --> <new> (pending)"
+			if strings.Contains(lastVersion, "-->") {
+				if !upgradingTagged {
+					ic.manageStatusTag(crn, MasterUpgradeStatus, UPGRADING)
+					upgradingTagged = true
+				}
+			} else if isIbmMasterAtVersion(lastVersion, newVersion) {
+				ic.manageStatusTag(crn, MasterUpgradeStatus, "")
+				return nil
+			}
+		}
+		time.Sleep(time.Minute)
+	}
+	if lastErr != nil {
+		return fmt.Errorf("the master did not finish the upgrade in %d minutes: %w", UpgradeMasterRetry, lastErr)
+	}
+	return fmt.Errorf("the master did not finish the upgrade in %d minutes (version %s)", UpgradeMasterRetry, lastVersion)
+}
+
+// isIbmMasterAtVersion reports whether the master version IBM shows (e.g. "1.36.6_1543") is the given
+// version, with or without the IBM patch suffix, and no upgrade is in progress.
+func isIbmMasterAtVersion(masterVersion string, version string) bool {
+	if masterVersion == "" || version == "" || strings.Contains(masterVersion, "-->") {
+		return false
+	}
+	return strings.SplitN(masterVersion, "_", 2)[0] == strings.SplitN(version, "_", 2)[0]
+}
+
+// hasMasterUpgradeFailedTag reports whether the cluster tags say that its last upgrade failed.
+func hasMasterUpgradeFailedTag(tags []irs.KeyValue) bool {
+	for _, tag := range tags {
+		if strings.EqualFold(tag.Key+":", MasterUpgradeStatus) && strings.EqualFold(tag.Value, FAILED) {
+			return true
+		}
+	}
+	return false
 }
 
 func (ic *IbmClusterHandler) manageStatusTag(crn string, tag string, status string) {
@@ -2367,6 +2398,13 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	//            KeyValueList: nil,
 	//}, nil
 
+	// UpgradeCluster replaces the workers after it returns: a failure there is reported here
+	upgradeFailed := hasMasterUpgradeFailedTag(tags)
+	if upgradeFailed && clusterStatus == irs.ClusterActive {
+		cblogger.Infof("cluster %s is %s on IBM, but its last upgrade failed; reporting %s", rawCluster.Name, rawCluster.State, irs.ClusterInactive)
+		clusterStatus = irs.ClusterInactive
+	}
+
 	clusterInfo := irs.ClusterInfo{
 		IId: irs.IID{
 			NameId:   rawCluster.Name,
@@ -2400,9 +2438,16 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	for _, msg := range lookupErrs {
 		clusterInfo.KeyValueList = appendLookupError(clusterInfo.KeyValueList, clusterLookupErrorKey, msg)
 	}
+	if upgradeFailed {
+		clusterInfo.KeyValueList = append(clusterInfo.KeyValueList, irs.KeyValue{Key: clusterUpgradeErrorKey,
+			Value: "the workers were not upgraded after the master upgrade (see the server log); call UpgradeCluster again"})
+	}
 
 	return clusterInfo, nil
 }
+
+// clusterUpgradeErrorKey is the KeyValueList key that GetCluster sets on a cluster whose last upgrade failed.
+const clusterUpgradeErrorKey = "UpgradeError"
 
 // setDeletingClusterInfo builds ClusterInfo from the cluster record alone, without calling
 // any other API. It is used while the cluster is being deleted.
