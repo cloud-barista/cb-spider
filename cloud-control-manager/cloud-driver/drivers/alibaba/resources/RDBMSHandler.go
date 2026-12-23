@@ -704,8 +704,7 @@ func (handler *AlibabaRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 				}
 				// Any other failure: use basic info from the list and report the error.
 				rdbmsInfo := handler.convertListItemToRDBMSInfo(&db)
-				rdbmsInfo.KeyValueList = append(rdbmsInfo.KeyValueList, irs.KeyValue{Key: "LookupError",
-					Value: fmt.Sprintf("failed to get the instance details: %v", err)})
+				rdbmsInfo.KeyValueList = addLookupError(rdbmsInfo.KeyValueList, fmt.Sprintf("failed to get the instance details: %v", err))
 				rdbmsList = append(rdbmsList, &rdbmsInfo)
 				continue
 			}
@@ -843,6 +842,11 @@ func (handler *AlibabaRDBMSHandler) getDBInstanceAttribute(dbInstanceId string) 
 	netReq := rds.CreateDescribeDBInstanceNetInfoRequest()
 	netReq.DBInstanceId = dbInstanceId
 	netResp, netErr := handler.Client.DescribeDBInstanceNetInfo(netReq)
+	if netErr != nil && !isAlibabaNotFoundError(netErr) {
+		// Without the network info the public endpoint is unknown: report it instead of showing no public access.
+		cblogger.Errorf("failed to get the network info of RDBMS %s: %v", dbInstanceId, netErr)
+		rdbmsInfo.KeyValueList = addLookupError(rdbmsInfo.KeyValueList, "failed to get the network info: "+netErr.Error())
+	}
 	if netErr == nil && netResp != nil {
 		for _, netInfo := range netResp.DBInstanceNetInfos.DBInstanceNetInfo {
 			if netInfo.IPType == "Public" {
@@ -865,8 +869,11 @@ func (handler *AlibabaRDBMSHandler) getDBInstanceAttribute(dbInstanceId string) 
 	if backupErr == nil && backupResp != nil {
 		rdbmsInfo.BackupRetentionDays = backupResp.BackupRetentionPeriod
 		rdbmsInfo.BackupTime = backupResp.PreferredBackupTime
-	} else {
+	} else if backupErr != nil {
 		cblogger.Debug("Failed to retrieve backup policy: ", backupErr)
+		if !isAlibabaNotFoundError(backupErr) {
+			rdbmsInfo.KeyValueList = addLookupError(rdbmsInfo.KeyValueList, "failed to get the backup policy: "+backupErr.Error())
+		}
 	}
 
 	return rdbmsInfo, nil
@@ -931,9 +938,7 @@ func (handler *AlibabaRDBMSHandler) convertAttributeToRDBMSInfo(attr *rds.DBInst
 	rdbmsInfo.KeyValueList = irs.StructToKeyValueList(attr)
 
 	// TagList
-	if handler.TagHandler != nil {
-		rdbmsInfo.TagList, _ = handler.TagHandler.ListTag(irs.RDBMS, rdbmsInfo.IId)
-	}
+	handler.setRDBMSTags(&rdbmsInfo)
 
 	return rdbmsInfo
 }
@@ -977,11 +982,22 @@ func (handler *AlibabaRDBMSHandler) convertListItemToRDBMSInfo(db *rds.DBInstanc
 	}
 
 	// TagList
-	if handler.TagHandler != nil {
-		rdbmsInfo.TagList, _ = handler.TagHandler.ListTag(irs.RDBMS, rdbmsInfo.IId)
-	}
+	handler.setRDBMSTags(&rdbmsInfo)
 
 	return rdbmsInfo
+}
+
+// setRDBMSTags sets the tags of the instance; a failed tag lookup is reported in the LookupError entry.
+func (handler *AlibabaRDBMSHandler) setRDBMSTags(rdbmsInfo *irs.RDBMSInfo) {
+	if handler.TagHandler == nil {
+		return
+	}
+	tags, err := handler.TagHandler.ListTag(irs.RDBMS, rdbmsInfo.IId)
+	if err != nil && !isAlibabaNotFoundError(err) {
+		cblogger.Errorf("failed to get the tags of RDBMS %s: %v", rdbmsInfo.IId.SystemId, err)
+		rdbmsInfo.KeyValueList = addLookupError(rdbmsInfo.KeyValueList, "failed to get the tags: "+err.Error())
+	}
+	rdbmsInfo.TagList = tags
 }
 
 func convertAlibabaStatusToRDBMSStatus(status string) irs.RDBMSStatus {

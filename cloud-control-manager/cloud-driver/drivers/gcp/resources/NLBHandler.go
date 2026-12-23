@@ -2020,8 +2020,13 @@ func (nlbHandler *GCPNLBHandler) convertTargetPoolToNLBInfo(targetPool *compute.
 	// Extract the VPC info
 	// Extract the VPC info only when there are VMs
 	if len(targetPool.Instances) > 0 {
+		var vpcLookupErrs []string
+		vpcFound := false
 		for _, instanceUrl := range targetPool.Instances {
 			targetPoolInstanceArr := strings.Split(instanceUrl, StringSeperator_Slash)
+			if len(targetPoolInstanceArr) < 3 {
+				continue
+			}
 
 			instanceName := targetPoolInstanceArr[len(targetPoolInstanceArr)-1]
 			instanceZone := targetPoolInstanceArr[len(targetPoolInstanceArr)-3]
@@ -2029,10 +2034,18 @@ func (nlbHandler *GCPNLBHandler) convertTargetPoolToNLBInfo(targetPool *compute.
 			if err != nil {
 				// a member VM can be gone while still in the target pool: try the next member
 				cblogger.Infof("Failed to get the VPC from the member VM [%s], so the next member is tried : %v", instanceName, err)
+				if !isGCPNotFoundError(err) {
+					vpcLookupErrs = append(vpcLookupErrs, fmt.Sprintf("%s: %v", instanceName, err))
+				}
 				continue
 			}
 			nlbInfo.VpcIID = vpcIID
+			vpcFound = true
 			break
+		}
+		if !vpcFound && len(vpcLookupErrs) > 0 {
+			// Member VMs that are gone leave the VPC empty; any other failure is reported.
+			nlbInfo.KeyValueList = addLookupError(nlbInfo.KeyValueList, "failed to get the VPC from the member VMs: "+strings.Join(vpcLookupErrs, ", "))
 		}
 	} else {
 		// Leave the VPC info empty when there are no VMs

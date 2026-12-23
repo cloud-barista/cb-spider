@@ -1027,6 +1027,9 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 		VMClient:   vmHandler.VMClient,
 	}
 
+	// Failed sub-resource lookups: reported in the LookupError entry instead of leaving fields silently empty.
+	var lookupErrs []string
+
 	// Build NICs info from GetNetworkInterfaceList filtered by InstanceNo.
 	// ACGs are attached to the NICs, so the VM's S/G list is read from the CSP here.
 	{
@@ -1035,6 +1038,9 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 			InstanceNo: NcpInstance.ServerInstanceNo,
 		}
 		nicResp, nicErr := vmHandler.VMClient.V2Api.GetNetworkInterfaceList(nicReq)
+		if nicErr != nil {
+			lookupErrs = append(lookupErrs, "failed to get the network interfaces: "+nicErr.Error())
+		}
 		if nicErr == nil && nicResp != nil {
 			var vmNICs []irs.VMNICInfo
 			var allPrivateIPs []string
@@ -1088,8 +1094,13 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 			if len(acgNos) > 0 { // one list call for all ACGs
 				acgNames := map[string]string{}
 				sgReq := vserver.GetAccessControlGroupListRequest{RegionCode: ncloud.String(vmHandler.RegionInfo.Region), AccessControlGroupNoList: ncloud.StringList(acgNos)}
-				if sgResp, err := securityHandler.VMClient.V2Api.GetAccessControlGroupList(&sgReq); err == nil {
+				if sgResp, err := securityHandler.VMClient.V2Api.GetAccessControlGroupList(&sgReq); err != nil {
+					lookupErrs = append(lookupErrs, "failed to get the names of the security groups: "+err.Error())
+				} else if sgResp != nil {
 					for _, acg := range sgResp.AccessControlGroupList {
+						if acg == nil {
+							continue
+						}
 						acgNames[ncloud.StringValue(acg.AccessControlGroupNo)] = ncloud.StringValue(acg.AccessControlGroupName)
 					}
 				}
@@ -1106,6 +1117,7 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 		if err != nil {
 			cblogger.Debugf("Failed to Check Whether the Image is Public Image (quiet mode): %v", err)
 			vmInfo.ImageType = "NA"
+			lookupErrs = append(lookupErrs, "failed to get the image type: "+err.Error())
 		} else if !known {
 			// Managed/ephemeral image may not be returned by image list API.
 			vmInfo.ImageType = "NA"
@@ -1145,6 +1157,10 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 	} else if strings.Contains(platformCode, "WND") {
 		vmInfo.VMUserId = winUserName
 		vmInfo.Platform = irs.WINDOWS
+	}
+
+	if len(lookupErrs) > 0 {
+		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: strings.Join(lookupErrs, "; ")})
 	}
 
 	return vmInfo, nil

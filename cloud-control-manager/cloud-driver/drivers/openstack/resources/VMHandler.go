@@ -637,11 +637,16 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		}
 	}
 
+	// Sub-lookup failures other than not found are reported in the KeyValueList (vmLookupErrorKey).
+	var partErrs []string
+
 	// VM DiskSize Custom
 	if len(server.AttachedVolumes) > 0 && vmHandler.VolumeClient != nil {
 		var dataDisks []irs.IID
 		allVolume, err := getAllVolumeByServerAttachedVolume(server.AttachedVolumes, vmHandler.VolumeClient)
-		if err == nil {
+		if err != nil {
+			partErrs = append(partErrs, "failed to get the attached volumes: "+err.Error())
+		} else {
 			for _, vol := range allVolume {
 				if vol.Bootable == "true" {
 					vmInfo.RootDiskSize = strconv.Itoa(vol.Size)
@@ -663,8 +668,11 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 
 	flavorId, ok := server.Flavor["id"].(string)
 	if ok {
-		flavor, _ := flavors.Get(context.TODO(), vmHandler.ComputeClient, flavorId).Extract()
-		if flavor != nil {
+		flavor, err := flavors.Get(context.TODO(), vmHandler.ComputeClient, flavorId).Extract()
+		if err != nil && !isNotFoundErr(err) {
+			partErrs = append(partErrs, fmt.Sprintf("failed to get the flavor %s: %v", flavorId, err))
+		}
+		if err == nil && flavor != nil {
 			vmInfo.VMSpecName = flavor.Name
 			if vmInfo.RootDiskSize == "" {
 				vmInfo.RootDiskSize = strconv.Itoa(flavor.Disk)
@@ -676,8 +684,10 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		sgIdByName := map[string]string{}
 		if pages, err := secgroups.List(vmHandler.ComputeClient).AllPages(context.TODO()); err != nil {
 			cblogger.Errorf("failed to list security groups for VM %s: %v", server.ID, err)
+			partErrs = append(partErrs, "failed to list the security groups: "+err.Error())
 		} else if sgList, err := secgroups.ExtractSecurityGroups(pages); err != nil {
 			cblogger.Errorf("failed to extract security groups for VM %s: %v", server.ID, err)
+			partErrs = append(partErrs, "failed to read the security groups: "+err.Error())
 		} else {
 			for _, sg := range sgList {
 				sgIdByName[sg.Name] = sg.ID
@@ -714,6 +724,9 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 	{
 		pager := attachinterfaces.List(vmHandler.ComputeClient, server.ID)
 		allPages, err := pager.AllPages(context.TODO())
+		if err != nil && !isNotFoundErr(err) {
+			partErrs = append(partErrs, "failed to list the network interfaces: "+err.Error())
+		}
 		if err == nil {
 			ifaces, err := attachinterfaces.ExtractInterfaces(allPages)
 			if err == nil {
@@ -856,9 +869,15 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 	}
 
 	vmInfo.KeyValueList = irs.StructToKeyValueList(server)
+	if len(partErrs) > 0 {
+		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: strings.Join(partErrs, "; ")})
+	}
 
 	return vmInfo
 }
+
+// vmLookupErrorKey is the KeyValueList key set on a VM whose sub-resources could not be read.
+const vmLookupErrorKey = "LookupError"
 
 func inc(ip net.IP) {
 	for j := len(ip) - 1; j >= 0; j-- {
@@ -1059,13 +1078,17 @@ func getAllVolumeByServerAttachedVolume(attachedVolumes []servers.AttachedVolume
 	if volumeClient == nil {
 		return make([]volumes3.Volume, 0), nil
 	}
-	volumeList = make([]volumes3.Volume, len(attachedVolumes))
-	for i, attachedVolume := range attachedVolumes {
+	volumeList = make([]volumes3.Volume, 0, len(attachedVolumes))
+	for _, attachedVolume := range attachedVolumes {
 		vol, err := getRawDisk(irs.IID{SystemId: attachedVolume.ID}, volumeClient)
-		if err != nil {
-			return nil, err
+		if isNotFoundErr(err) {
+			// A volume can be gone while the server still lists it: leave it out.
+			continue
 		}
-		volumeList[i] = vol
+		if err != nil {
+			return nil, fmt.Errorf("volume %s: %w", attachedVolume.ID, err)
+		}
+		volumeList = append(volumeList, vol)
 	}
 	return volumeList, nil
 }

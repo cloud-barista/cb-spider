@@ -2233,8 +2233,13 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	// "not found" as a non-fatal condition and return an empty list rather than failing.
 	var securityGroups []irs.IID
 	sgInfo, sgInfoErr := sgHandler.GetSecurity(irs.IID{NameId: fmt.Sprintf("kube-%s", rawCluster.Id)})
+	// Failed sub-resource lookups: reported in the LookupError entry instead of leaving fields silently empty.
+	var lookupErrs []string
 	if sgInfoErr != nil {
 		cblogger.Warnf("Worker SG kube-%s not yet available (cluster may still be provisioning): %v", rawCluster.Id, sgInfoErr)
+		if !isIbmNotFoundError(sgInfoErr) {
+			lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the worker security group kube-%s: %v", rawCluster.Id, sgInfoErr))
+		}
 	} else {
 		securityGroups = []irs.IID{sgInfo.IId}
 	}
@@ -2334,6 +2339,7 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	tags, err := listTagWithKnownCRN(&tagHandler, irs.CLUSTER, irs.IID{NameId: rawCluster.Name, SystemId: rawCluster.Id}, &rawCluster.Crn) // CRN is in hand: skips re-reading the resource
 	if err != nil {
 		cblogger.Warn("Failed to get tags of the CLUSTER (" + rawCluster.Name + "). err = " + err.Error())
+		lookupErrs = append(lookupErrs, "failed to get the tags: "+err.Error())
 	}
 
 	// Build result
@@ -2391,6 +2397,9 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 
 	clusterInfo.Network.KeyValueList = irs.StructToKeyValueList(clusterInfo.Network)
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(clusterInfo)
+	for _, msg := range lookupErrs {
+		clusterInfo.KeyValueList = appendLookupError(clusterInfo.KeyValueList, clusterLookupErrorKey, msg)
+	}
 
 	return clusterInfo, nil
 }

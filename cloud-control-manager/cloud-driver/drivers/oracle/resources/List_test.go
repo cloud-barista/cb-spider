@@ -197,3 +197,34 @@ func TestListSecurityKeepsFailedAndDropsGoneNSGs(t *testing.T) {
 		t.Errorf("nsg-err: want a LookupError, got %+v", got["nsg-err"])
 	}
 }
+
+// A failed volume attachment listing is reported on the VM, while a deleted image only
+// makes the image type PublicImage.
+func TestListVMReportsFailedDataDiskLookup(t *testing.T) {
+	ts := newFakeOCIServer(t, map[string]string{
+		"/instances":       `[{"id":"vm-1","displayName":"one","lifecycleState":"RUNNING","imageId":"img-gone"}]`,
+		"/vnicAttachments": `[]`,
+	}, map[string]int{"/volumeAttachments": http.StatusInternalServerError})
+	defer ts.Close()
+
+	compute, err := core.NewComputeClientWithConfigurationProvider(fakeOCIProvider(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compute.Host = ts.URL
+	handler := &OracleVMHandler{CompartmentID: "c", ComputeClient: compute, Ctx: context.Background()}
+	list, err := handler.ListVM()
+	if err != nil {
+		t.Fatalf("ListVM failed: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("got %d VMs, want 1", len(list))
+	}
+	msg := lookupErrorOf(list[0].KeyValueList)
+	if !strings.Contains(msg, "volume attachments") || strings.Contains(msg, "img-gone") {
+		t.Errorf("want a LookupError for the volume attachments only, got %q", msg)
+	}
+	if list[0].ImageType != irs.PublicImage {
+		t.Errorf("want PublicImage for a deleted image, got %s", list[0].ImageType)
+	}
+}

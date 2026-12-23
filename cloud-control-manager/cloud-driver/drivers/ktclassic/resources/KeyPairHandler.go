@@ -54,10 +54,10 @@ func (keyPairHandler *KtCloudKeyPairHandler) ListKey() ([]*irs.KeyPairInfo, erro
 
 	if result.Listsshkeypairsresponse.Count < 1 {
 		cblogger.Info("KeyPair does not exit on the zone!!")
-		return nil, nil // Caution!!
+		return []*irs.KeyPairInfo{}, nil // Caution!!
 	}
 
-	var keyPairList []*irs.KeyPairInfo
+	keyPairList := []*irs.KeyPairInfo{}
 	for _, keyPair := range result.Listsshkeypairsresponse.KeyPair {
 		keyPairInfo := mappingKeyPairInfo(keyPair)
 		keyPairList = append(keyPairList, &keyPairInfo)
@@ -256,10 +256,10 @@ func (keyPairHandler *KtCloudKeyPairHandler) ListIID() ([]*irs.IID, error) {
 
 	if result.Listsshkeypairsresponse.Count < 1 {
 		cblogger.Info("KeyPair does not exist in the zone!!")
-		return nil, nil
+		return []*irs.IID{}, nil
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, keyPair := range result.Listsshkeypairsresponse.KeyPair {
 		iid := &irs.IID{
 			NameId:   keyPair.Name,

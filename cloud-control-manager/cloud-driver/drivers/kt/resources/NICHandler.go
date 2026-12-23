@@ -10,6 +10,7 @@
 package resources
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -56,7 +57,7 @@ func (nicHandler *KTVpcNICHandler) ListIID() ([]*irs.IID, error) {
 	}
 	loggingInfo(callLogInfo, start)
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, port := range portList {
 		iid := &irs.IID{
 			NameId:   port.Name,
@@ -104,7 +105,7 @@ func (nicHandler *KTVpcNICHandler) ListNIC() ([]*irs.NICInfo, error) {
 	}
 	loggingInfo(callLogInfo, start)
 
-	var nicInfoList []*irs.NICInfo
+	nicInfoList := []*irs.NICInfo{}
 	for _, port := range portList {
 		portCopy := port
 		nicInfo, err := nicHandler.mappingNICInfo(&portCopy)
@@ -338,6 +339,8 @@ func (nicHandler *KTVpcNICHandler) mappingNICInfo(port *ports.Port) (irs.NICInfo
 		},
 		MACAddress: port.MACAddress,
 	}
+	// Sub-lookups that fail for a reason other than 'not found' are reported in one LookupError.
+	var lookupErrs []string
 
 	// Determine status and resolve OwnerVM name
 	if strings.Contains(port.DeviceOwner, "compute") {
@@ -346,6 +349,8 @@ func (nicHandler *KTVpcNICHandler) mappingNICInfo(port *ports.Port) (irs.NICInfo
 		if nicHandler.VMClient != nil && port.DeviceID != "" {
 			if vm, err := servers.Get(nicHandler.VMClient, port.DeviceID).Extract(); err == nil && vm.Name != "" {
 				ownerVMNameId = vm.Name
+			} else if err != nil && !isKTNotFoundErr(err) {
+				lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the owner VM %s: %v", port.DeviceID, err))
 			}
 		}
 		nicInfo.OwnerVM = irs.IID{NameId: ownerVMNameId, SystemId: port.DeviceID}
@@ -365,7 +370,11 @@ func (nicHandler *KTVpcNICHandler) mappingNICInfo(port *ports.Port) (irs.NICInfo
 			nicInfo.VpcIID = irs.IID{SystemId: subnet.NetworkID}
 			if net, netErr := networks.Get(nicHandler.NetworkClient, subnet.NetworkID).ExtractVPC(); netErr == nil {
 				nicInfo.VpcIID.NameId = net.Name
+			} else if !isKTNotFoundErr(netErr) {
+				lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the VPC %s: %v", subnet.NetworkID, netErr))
 			}
+		} else if !isKTNotFoundErr(err) {
+			lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the subnet %s: %v", subnetID, err))
 		}
 
 		// Build FloatingIP map (fixedIP → publicIP) for PublicIPs index-alignment
@@ -376,7 +385,11 @@ func (nicHandler *KTVpcNICHandler) mappingNICInfo(port *ports.Port) (irs.NICInfo
 				for _, fip := range fips {
 					fipMap[fip.FixedIP] = fip.FloatingIP
 				}
+			} else {
+				lookupErrs = append(lookupErrs, "failed to read the floating IPs: "+fipErr2.Error())
 			}
+		} else if !isKTNotFoundErr(fipErr) {
+			lookupErrs = append(lookupErrs, "failed to list the floating IPs: "+fipErr.Error())
 		}
 
 		for _, fixedIP := range port.FixedIPs {
@@ -403,6 +416,9 @@ func (nicHandler *KTVpcNICHandler) mappingNICInfo(port *ports.Port) (irs.NICInfo
 		{Key: "DeviceID", Value: port.DeviceID},
 		{Key: "AdminStateUp", Value: fmt.Sprintf("%v", port.AdminStateUp)},
 		{Key: "PortStatus", Value: port.Status},
+	}
+	if len(lookupErrs) > 0 {
+		nicInfo.KeyValueList = appendLookupError(nicInfo.KeyValueList, errors.New(strings.Join(lookupErrs, "; ")))
 	}
 
 	nicInfo.CreatedTime = time.Now()

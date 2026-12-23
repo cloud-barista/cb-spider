@@ -2,11 +2,17 @@ package resources
 
 import (
 	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
+	ktvpcsdk "github.com/cloud-barista/ktcloudvpc-sdk-go"
+	"github.com/cloud-barista/ktcloudvpc-sdk-go/openstack/networking/v2/ports"
 )
 
 func TestDecodeSGFileName(t *testing.T) {
@@ -77,5 +83,50 @@ func TestListSecurityKeepsBrokenAndSkipsStrayFiles(t *testing.T) {
 	iids, err := handler.ListIID()
 	if err != nil || len(iids) != 2 {
 		t.Fatalf("ListIID should skip the stray file: %d, %v", len(iids), err)
+	}
+}
+
+func TestAppendLookupErrorKeepsOneEntry(t *testing.T) {
+	kvs := appendLookupError(nil, errors.New("first"))
+	kvs = appendLookupError(kvs, errors.New("second"))
+	if len(kvs) != 1 || kvs[0].Value != "first; second" {
+		t.Fatalf("expected one joined LookupError, got %+v", kvs)
+	}
+}
+
+// A NIC whose subnet lookup fails for a reason other than 'not found' carries a LookupError;
+// a subnet that is gone (404) only leaves the subnet name empty.
+func TestMappingNICInfoReportsFailedSubnetLookup(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.String(), "sub-500") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	handler := KTVpcNICHandler{NetworkClient: &ktvpcsdk.ServiceClient{ProviderClient: &ktvpcsdk.ProviderClient{}, Endpoint: srv.URL + "/"}}
+
+	for _, tc := range []struct {
+		subnetID string
+		wantErr  bool
+	}{{"sub-500", true}, {"sub-404", false}} {
+		port := ports.Port{ID: "port-1", FixedIPs: []ports.IP{{SubnetID: tc.subnetID, IPAddress: "10.0.0.5"}}}
+		info, err := handler.mappingNICInfo(&port)
+		if err != nil {
+			t.Fatalf("mappingNICInfo(%s) failed: %v", tc.subnetID, err)
+		}
+		got := false
+		for _, kv := range info.KeyValueList {
+			if kv.Key == listLookupErrorKey {
+				got = true
+			}
+		}
+		if got != tc.wantErr {
+			t.Fatalf("subnet %s: LookupError present = %v, want %v (%+v)", tc.subnetID, got, tc.wantErr, info.KeyValueList)
+		}
+		if info.PrivateIP != "10.0.0.5" || info.SubnetIID.SystemId != tc.subnetID {
+			t.Fatalf("subnet %s: base fields lost: %+v", tc.subnetID, info)
+		}
 	}
 }

@@ -1014,6 +1014,9 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 	if server.Properties == nil {
 		server.Properties = &armcompute.VirtualMachineProperties{}
 	}
+	// Failed sub-lookups (NIC, public IP, boot disk). A sub-resource that is gone (404) only
+	// leaves its fields empty; other failures are reported in KeyValueList (key LookupError).
+	var lookupErrs []string
 
 	// Get Default VM Info
 	vmInfo := irs.VMInfo{
@@ -1068,6 +1071,9 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 		vNicResp, err := vmHandler.NicClient.Get(vmHandler.Ctx, vmHandler.Region.Region, nicName, nil)
 		if err != nil {
 			cblogger.Warnf("mappingServerInfo: failed to get NIC %s: %v", nicName, err)
+			if !isAzureNotFound(err) {
+				lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the NIC %s: %v", nicName, err))
+			}
 			vmInfo.NICs = append(vmInfo.NICs, irs.VMNICInfo{
 				IId:         irs.IID{NameId: nicName, SystemId: *niRef.ID},
 				DeviceIndex: nicIdx,
@@ -1113,6 +1119,9 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 					publicIPIdArr := strings.Split(*ip.Properties.PublicIPAddress.ID, "/")
 					publicIPName := publicIPIdArr[len(publicIPIdArr)-1]
 					publicIPResp, pubErr := vmHandler.PublicIPClient.Get(vmHandler.Ctx, vmHandler.Region.Region, publicIPName, nil)
+					if pubErr != nil && !isAzureNotFound(pubErr) {
+						lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the public IP %s: %v", publicIPName, pubErr))
+					}
 					if pubErr == nil && publicIPResp.Properties != nil && publicIPResp.Properties.IPAddress != nil {
 						publicAddr = *publicIPResp.Properties.IPAddress
 					}
@@ -1163,19 +1172,22 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 	}
 
 	// Set BootDisk
-	diskHandler := AzureDiskHandler{
-		CredentialInfo: vmHandler.CredentialInfo,
-		Region:         vmHandler.Region,
-		Ctx:            vmHandler.Ctx,
-		VMClient:       vmHandler.Client,
-		DiskClient:     vmHandler.DiskClient,
-	}
 	// OSDisk (or its Name) is absent while the VM is being deleted: skip the boot disk info then
 	if server.Properties.StorageProfile != nil && server.Properties.StorageProfile.OSDisk != nil && server.Properties.StorageProfile.OSDisk.Name != nil {
-		diskInfo, _ := diskHandler.GetDisk(irs.IID{NameId: *server.Properties.StorageProfile.OSDisk.Name})
-		vmInfo.VMBootDisk = diskInfo.IId.NameId
-		vmInfo.RootDiskSize = diskInfo.DiskSize
-		vmInfo.RootDiskType = diskInfo.DiskType
+		osDiskName := *server.Properties.StorageProfile.OSDisk.Name
+		disk, diskErr := GetRawDisk(irs.IID{NameId: osDiskName}, vmHandler.Region.Region, vmHandler.DiskClient, vmHandler.Ctx)
+		if diskErr == nil {
+			diskInfo, convErr := setterDiskInfo(&disk)
+			if convErr != nil {
+				lookupErrs = append(lookupErrs, fmt.Sprintf("failed to read the boot disk %s: %v", osDiskName, convErr))
+			} else {
+				vmInfo.VMBootDisk = diskInfo.IId.NameId
+				vmInfo.RootDiskSize = diskInfo.DiskSize
+				vmInfo.RootDiskType = diskInfo.DiskType
+			}
+		} else if !isAzureNotFound(diskErr) {
+			lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the boot disk %s: %v", osDiskName, diskErr))
+		}
 	}
 
 	// Get StartTime
@@ -1230,6 +1242,9 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 	}
 
 	vmInfo.KeyValueList = irs.StructToKeyValueList(server)
+	if len(lookupErrs) > 0 {
+		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: "LookupError", Value: strings.Join(lookupErrs, "; ")})
+	}
 
 	return vmInfo
 }

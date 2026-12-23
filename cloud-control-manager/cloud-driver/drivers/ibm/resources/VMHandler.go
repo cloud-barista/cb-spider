@@ -1162,18 +1162,23 @@ func removeFloatingIps(instance vpcv1.Instance, vpcService *vpcv1.VpcV1, ctx con
 	return nil
 }
 
-func (vmHandler *IbmVMHandler) getKeyIId(instance vpcv1.Instance) irs.IID {
+// getKeyIId returns the key pair of the instance. The error reports a failed lookup;
+// a missing initialization (HTTP 404) is not an error.
+func (vmHandler *IbmVMHandler) getKeyIId(instance vpcv1.Instance) (irs.IID, error) {
 	// KeyGet
 	var instanceId = ""
 	if instance.ID != nil {
 		instanceId = *instance.ID
 	} else {
-		return irs.IID{}
+		return irs.IID{}, nil
 	}
 	instanceInitializationOptions := &vpcv1.GetInstanceInitializationOptions{}
 	instanceInitializationOptions.SetID(instanceId)
-	initData, _, err := vmHandler.VpcService.GetInstanceInitializationWithContext(vmHandler.Ctx, instanceInitializationOptions)
-	if err == nil && initData.Keys != nil && len(initData.Keys) > 0 {
+	initData, res, err := vmHandler.VpcService.GetInstanceInitializationWithContext(vmHandler.Ctx, instanceInitializationOptions)
+	if err != nil {
+		return irs.IID{}, ibmSubLookupError("the key pair", res, err)
+	}
+	if initData != nil && len(initData.Keys) > 0 {
 		jsonInitDataBytes, err := json.Marshal(initData.Keys[0])
 		if err == nil {
 			var keyRef vpcv1.KeyReference
@@ -1182,11 +1187,31 @@ func (vmHandler *IbmVMHandler) getKeyIId(instance vpcv1.Instance) irs.IID {
 				return irs.IID{
 					NameId:   *keyRef.Name,
 					SystemId: *keyRef.ID,
-				}
+				}, nil
 			}
 		}
 	}
-	return irs.IID{}
+	return irs.IID{}, nil
+}
+
+// ibmSubLookupError returns the error of a failed sub-resource lookup, naming the sub-resource.
+// A sub-resource that is not found (HTTP 404) is not an error: its fields are left empty.
+func ibmSubLookupError(subResource string, res *core.DetailedResponse, err error) error {
+	if err == nil || isIbmHTTPNotFound(res) {
+		return nil
+	}
+	return fmt.Errorf("failed to get %s: %w", subResource, err)
+}
+
+// appendLookupError adds msg to the LookupError entry of kvList, creating the entry if needed.
+func appendLookupError(kvList []irs.KeyValue, key string, msg string) []irs.KeyValue {
+	for i := range kvList {
+		if kvList[i].Key == key {
+			kvList[i].Value += "; " + msg
+			return kvList
+		}
+	}
+	return append(kvList, irs.KeyValue{Key: key, Value: msg})
 }
 
 type vmNetworkInfo struct {
@@ -1200,15 +1225,16 @@ type vmNetworkInfo struct {
 }
 
 // getBootVolumeInfo fetches the boot volume once; size, profile and OS are all read from it.
-func (vmHandler *IbmVMHandler) getBootVolumeInfo(instance vpcv1.Instance) *vpcv1.Volume {
+// The error reports a failed lookup; a boot volume that is not found (HTTP 404) is not an error.
+func (vmHandler *IbmVMHandler) getBootVolumeInfo(instance vpcv1.Instance) (*vpcv1.Volume, error) {
 	if instance.BootVolumeAttachment == nil || instance.BootVolumeAttachment.Volume == nil || instance.BootVolumeAttachment.Volume.ID == nil {
-		return nil
+		return nil, nil
 	}
-	rawVolume, err := getRawVolume(irs.IID{SystemId: *instance.BootVolumeAttachment.Volume.ID}, vmHandler.VpcService, vmHandler.Ctx)
-	if err != nil {
-		return nil
+	rawVolume, res, err := vmHandler.VpcService.GetVolumeWithContext(vmHandler.Ctx, &vpcv1.GetVolumeOptions{ID: instance.BootVolumeAttachment.Volume.ID})
+	if err != nil || rawVolume == nil {
+		return nil, ibmSubLookupError("the boot volume", res, err)
 	}
-	return &rawVolume
+	return rawVolume, nil
 }
 
 // getNetworkInfo collects network information using the VNI model.
@@ -1221,7 +1247,9 @@ func (vmHandler *IbmVMHandler) getBootVolumeInfo(instance vpcv1.Instance) *vpcv1
 // read-only representations for VNI-model instances (subnet, primaryIP) but do NOT return
 // SecurityGroups or FloatingIps for VNI-model NICs. Therefore we do NOT use them for those
 // fields and instead query the VNI directly.
-func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) vmNetworkInfo {
+//
+// The error reports the lookups that failed; a sub-resource that is not found (HTTP 404) is not an error.
+func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) (vmNetworkInfo, error) {
 	var instanceId = ""
 	var vpcId = ""
 	if instance.ID != nil {
@@ -1231,17 +1259,18 @@ func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) vmNetwork
 		vpcId = *instance.VPC.ID
 	}
 	if instanceId == "" {
-		return vmNetworkInfo{}
+		return vmNetworkInfo{}, nil
 	}
 
 	info := vmNetworkInfo{}
+	var lookupErrs []error
 
 	// Step 1: list network attachments to get VNI IDs and basic NIC info.
-	attachments, _, attErr := vmHandler.VpcService.ListInstanceNetworkAttachmentsWithContext(vmHandler.Ctx, &vpcv1.ListInstanceNetworkAttachmentsOptions{
+	attachments, attRes, attErr := vmHandler.VpcService.ListInstanceNetworkAttachmentsWithContext(vmHandler.Ctx, &vpcv1.ListInstanceNetworkAttachmentsOptions{
 		InstanceID: &instanceId,
 	})
 	if attErr != nil || attachments == nil {
-		return info
+		return info, ibmSubLookupError("the network attachments", attRes, attErr)
 	}
 
 	// Determine default SG ID for filtering (same logic as before).
@@ -1249,7 +1278,10 @@ func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) vmNetwork
 	if vpcId != "" {
 		getVpcOptions := &vpcv1.GetVPCOptions{}
 		getVpcOptions.SetID(vpcId)
-		vpc, _, _ := vmHandler.VpcService.GetVPCWithContext(vmHandler.Ctx, getVpcOptions)
+		vpc, vpcRes, vpcErr := vmHandler.VpcService.GetVPCWithContext(vmHandler.Ctx, getVpcOptions)
+		if err := ibmSubLookupError("the VPC "+vpcId, vpcRes, vpcErr); err != nil {
+			lookupErrs = append(lookupErrs, err)
+		}
 		if vpc != nil && vpc.DefaultSecurityGroup != nil && vpc.DefaultSecurityGroup.ID != nil {
 			defaultSGId = *vpc.DefaultSecurityGroup.ID
 		}
@@ -1289,9 +1321,12 @@ func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) vmNetwork
 		allPrivateIPs = append(allPrivateIPs, privateIPs...)
 
 		// Step 2: GetVirtualNetworkInterface for security groups.
-		vni, _, vniErr := vmHandler.VpcService.GetVirtualNetworkInterfaceWithContext(vmHandler.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{
+		vni, vniRes, vniErr := vmHandler.VpcService.GetVirtualNetworkInterfaceWithContext(vmHandler.Ctx, &vpcv1.GetVirtualNetworkInterfaceOptions{
 			ID: &vniID,
 		})
+		if err := ibmSubLookupError("the network interface "+vniID, vniRes, vniErr); err != nil {
+			lookupErrs = append(lookupErrs, err)
+		}
 		if vniErr == nil && vni != nil {
 			// Primary NIC name from VNI if not set above.
 			if nicInfo.IId.NameId == "" && vni.Name != nil {
@@ -1324,7 +1359,10 @@ func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) vmNetwork
 		// Step 3: ListFloatingIps(TargetID=vniID) for public IPs on this VNI.
 		listFIPOpts := &vpcv1.ListFloatingIpsOptions{}
 		listFIPOpts.SetTargetID(vniID)
-		fipCollection, _, fipErr := vmHandler.VpcService.ListFloatingIpsWithContext(vmHandler.Ctx, listFIPOpts)
+		fipCollection, fipRes, fipErr := vmHandler.VpcService.ListFloatingIpsWithContext(vmHandler.Ctx, listFIPOpts)
+		if err := ibmSubLookupError("the floating IPs of "+vniID, fipRes, fipErr); err != nil {
+			lookupErrs = append(lookupErrs, err)
+		}
 		var publicIPs []string
 		if fipErr == nil && fipCollection != nil {
 			for _, fip := range fipCollection.FloatingIps {
@@ -1348,7 +1386,15 @@ func (vmHandler *IbmVMHandler) getNetworkInfo(instance vpcv1.Instance) vmNetwork
 	info.PrivateIPs = allPrivateIPs
 	info.PublicIPs = allPublicIPs
 
-	return info
+	if len(lookupErrs) == 0 {
+		return info, nil
+	}
+	msgs := make([]string, 0, len(lookupErrs))
+	for _, lookupErr := range lookupErrs {
+		msgs = append(msgs, lookupErr.Error())
+	}
+	// Join with "; " (not errors.Join, which uses newlines) to match the other LookupError messages.
+	return info, errors.New(strings.Join(msgs, "; "))
 }
 
 func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, error) {
@@ -1399,31 +1445,55 @@ func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, e
 		DataDiskIIDs:   dataDiskIIDs,
 	}
 	chanCount := 0
+	// Failed sub-resource lookups: reported in the LookupError entry instead of leaving fields silently empty.
+	var lookupErrs []error
 	// KeyGet
-	keyDone := make(chan irs.IID)
+	type keyResult struct {
+		iid irs.IID
+		err error
+	}
+	keyDone := make(chan keyResult)
 	chanCount++
 	go func() {
-		keyDone <- vmHandler.getKeyIId(instance)
+		iid, err := vmHandler.getKeyIId(instance)
+		keyDone <- keyResult{iid, err}
 	}()
 
-	networkDone := make(chan vmNetworkInfo)
+	type networkResult struct {
+		info vmNetworkInfo
+		err  error
+	}
+	networkDone := make(chan networkResult)
 	chanCount++
 	go func() {
-		networkDone <- vmHandler.getNetworkInfo(instance)
+		info, err := vmHandler.getNetworkInfo(instance)
+		networkDone <- networkResult{info, err}
 	}()
 
-	volumeDone := make(chan *vpcv1.Volume)
+	type volumeResult struct {
+		volume *vpcv1.Volume
+		err    error
+	}
+	volumeDone := make(chan volumeResult)
 	chanCount++
 	go func() {
-		volumeDone <- vmHandler.getBootVolumeInfo(instance)
+		volume, err := vmHandler.getBootVolumeInfo(instance)
+		volumeDone <- volumeResult{volume, err}
 	}()
 	var bootVolume *vpcv1.Volume
 
 	for i := 0; i < chanCount; i++ {
 		select {
-		case keyIID := <-keyDone:
-			vmInfo.KeyPairIId = keyIID
-		case netInfo := <-networkDone:
+		case keyRes := <-keyDone:
+			vmInfo.KeyPairIId = keyRes.iid
+			if keyRes.err != nil {
+				lookupErrs = append(lookupErrs, keyRes.err)
+			}
+		case netRes := <-networkDone:
+			netInfo := netRes.info
+			if netRes.err != nil {
+				lookupErrs = append(lookupErrs, netRes.err)
+			}
 			if len(netInfo.NICs) > 0 {
 				vmInfo.NICs = netInfo.NICs
 			} else {
@@ -1440,7 +1510,11 @@ func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, e
 			if len(netInfo.PublicIPs) > 0 {
 				vmInfo.PublicIPs = netInfo.PublicIPs
 			}
-		case bootVolume = <-volumeDone:
+		case volRes := <-volumeDone:
+			bootVolume = volRes.volume
+			if volRes.err != nil {
+				lookupErrs = append(lookupErrs, volRes.err)
+			}
 		}
 	}
 
@@ -1492,15 +1566,22 @@ func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, e
 		tags, err = tagHandler.ListTag(irs.VM, irs.IID{SystemId: *instance.ID})
 	}
 	if err != nil {
-		cblogger.Warn("Failed to get tags of the Key (" + *instance.Name + "). err = " + err.Error())
+		cblogger.Warn("Failed to get tags of the VM (" + *instance.Name + "). err = " + err.Error())
+		lookupErrs = append(lookupErrs, fmt.Errorf("failed to get the tags: %w", err))
 	}
 
 	vmInfo.TagList = tags
 
 	vmInfo.KeyValueList = irs.StructToKeyValueList(instance)
+	for _, lookupErr := range lookupErrs {
+		vmInfo.KeyValueList = appendLookupError(vmInfo.KeyValueList, vmLookupErrorKey, lookupErr.Error())
+	}
 
 	return vmInfo, nil
 }
+
+// vmLookupErrorKey is the KeyValueList key that reports the failed sub-resource lookups of a VM.
+const vmLookupErrorKey = "LookupError"
 
 type vmInfoWithError struct {
 	VMInfo irs.VMInfo

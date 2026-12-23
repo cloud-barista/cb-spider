@@ -606,6 +606,8 @@ func setterClusterInfo(cluster *armcontainerservice.ManagedCluster,
 	virtualMachineScaleSetVMsClient *armcompute.VirtualMachineScaleSetVMsClient,
 	credentialInfo idrv.CredentialInfo, region idrv.RegionInfo, ctx context.Context) (clusterInfo irs.ClusterInfo, err error) {
 	clusterInfo.IId = irs.IID{*cluster.Name, *cluster.ID}
+	// Failed sub-lookups (network, node groups, access info), reported in KeyValueList (key LookupError).
+	var lookupErrs []string
 	if cluster.Properties != nil {
 		// Version
 		if cluster.Properties.KubernetesVersion != nil {
@@ -615,10 +617,14 @@ func setterClusterInfo(cluster *armcontainerservice.ManagedCluster,
 		networkInfo, err := getNetworkInfo(cluster, securityGroupsClient, virtualNetworksClient, credentialInfo, region, ctx)
 		if err == nil {
 			clusterInfo.Network = networkInfo
+		} else if !isAzureNotFound(err) {
+			lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the network info: %v", err))
 		}
 		NodeGroupInfoList, err := getNodeGroupInfoList(cluster, agentPoolsClient, virtualMachineScaleSetsClient, virtualMachineScaleSetVMsClient, ctx)
 		if err == nil {
 			clusterInfo.NodeGroupList = NodeGroupInfoList
+		} else if !isAzureNotFound(err) {
+			lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the node groups: %v", err))
 		}
 		addOnInfo, err := getAddonInfo(cluster)
 		if err == nil {
@@ -631,6 +637,8 @@ func setterClusterInfo(cluster *armcontainerservice.ManagedCluster,
 		accessInfo, err := getClusterAccessInfo(cluster, managedClustersClient, ctx)
 		if err == nil {
 			clusterInfo.AccessInfo = accessInfo
+		} else if !isAzureNotFound(err) {
+			lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the access info: %v", err))
 		}
 		//keyValues := []irs.KeyValue{}
 		if cluster.Tags != nil {
@@ -655,6 +663,16 @@ func setterClusterInfo(cluster *armcontainerservice.ManagedCluster,
 	}
 
 	clusterInfo.KeyValueList = irs.StructToKeyValueList(cluster)
+	// While a cluster is being created or deleted its network, node pools and access profile are
+	// incomplete, so their lookup failures are expected and not reported.
+	if len(lookupErrs) > 0 {
+		if st := getClusterStatus(cluster); st == irs.ClusterCreating || st == irs.ClusterDeleting {
+			lookupErrs = nil
+		}
+	}
+	if len(lookupErrs) > 0 {
+		clusterInfo.KeyValueList = append(clusterInfo.KeyValueList, irs.KeyValue{Key: "LookupError", Value: strings.Join(lookupErrs, "; ")})
+	}
 
 	return clusterInfo, nil
 }

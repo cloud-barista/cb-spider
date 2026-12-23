@@ -142,3 +142,47 @@ func TestListNLBDropsOnlyGoneNLB(t *testing.T) {
 		t.Errorf("lb-live: want it kept with LookupError, got %+v", list[0])
 	}
 }
+
+// A part lookup that fails for a reason other than not found is reported on the NLB as one
+// LookupError entry; an NLB without a listener only has the listener parts empty.
+func TestListNLBReportsFailedPartLookups(t *testing.T) {
+	client := newFakeNhnClient(t, func(key string) (fakeNhnResponse, bool) {
+		switch {
+		case key == "/lbaas/loadbalancers":
+			return fakeNhnResponse{http.StatusOK, `{"loadbalancers":[{"id":"lb-a","name":"a","vip_subnet_id":"subnet-x","listeners":[{"id":"lis-1"}]},{"id":"lb-b","name":"b","vip_subnet_id":"subnet-x"}]}`}, true
+		case key == "/lbaas/loadbalancers/lb-a":
+			return fakeNhnResponse{http.StatusOK, `{"loadbalancer":{"id":"lb-a","name":"a","provisioning_status":"ACTIVE","listeners":[{"id":"lis-1"}]}}`}, true
+		case key == "/lbaas/loadbalancers/lb-b":
+			return fakeNhnResponse{http.StatusOK, `{"loadbalancer":{"id":"lb-b","name":"b","provisioning_status":"ACTIVE"}}`}, true
+		case strings.Contains(key, "subnet"):
+			return fakeNhnResponse{http.StatusNotFound, `{"NeutronError":{"message":"not found"}}`}, true
+		}
+		return fakeNhnResponse{}, false // the listener lis-1: 500
+	})
+	handler := &NhnCloudNLBHandler{RegionInfo: idrv.RegionInfo{Region: "KR1"}, NetworkClient: client, VMClient: client}
+
+	list, err := handler.ListNLB()
+	if err != nil {
+		t.Fatalf("ListNLB failed: %v", err)
+	}
+	got := map[string]*irs.NLBInfo{}
+	for _, info := range list {
+		got[info.IId.SystemId] = info
+	}
+	a, b := got["lb-a"], got["lb-b"]
+	if a == nil || b == nil {
+		t.Fatalf("want lb-a and lb-b listed, got %+v", list)
+	}
+	count := 0
+	for _, kv := range a.KeyValueList {
+		if kv.Key == "LookupError" {
+			count++
+		}
+	}
+	if count != 1 || !strings.Contains(lookupErrorOf(a.KeyValueList), "failed to get the listener") {
+		t.Errorf("lb-a: want one LookupError naming the listener, got %+v", a.KeyValueList)
+	}
+	if msg := lookupErrorOf(b.KeyValueList); msg != "" {
+		t.Errorf("lb-b has no listener: want no LookupError, got %q", msg)
+	}
+}

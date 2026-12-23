@@ -206,3 +206,35 @@ func TestNcpListDiskKeepsDiskWithoutSize(t *testing.T) {
 		t.Errorf("disk1 should have a LookupError: %v", list[0].KeyValueList)
 	}
 }
+
+// A failed NIC lookup is reported in the LookupError entry instead of leaving the NICs and
+// security groups silently empty.
+func TestNcpListVMReportsFailedNICLookup(t *testing.T) {
+	srv := fakeNcpAPI(t, map[string]func(string) (int, string){
+		"getServerInstanceList": func(string) (int, string) {
+			return 200, `{"getServerInstanceListResponse":{"totalRows":1,"serverInstanceList":[
+				{"serverInstanceNo":"vm-1","serverName":"vm1","serverInstanceStatusName":"running","createDate":"2026-01-02T03:04:05+0900","regionCode":"KR","zoneCode":"KR-1","vpcNo":"v1","subnetNo":"s1"}]}}`
+		},
+		"getNetworkInterfaceList": func(string) (int, string) {
+			return 500, ncpTestServerError
+		},
+		"getBlockStorageInstanceList": func(string) (int, string) {
+			return 200, `{"getBlockStorageInstanceListResponse":{"totalRows":0,"blockStorageInstanceList":[]}}`
+		},
+	})
+	handler := NcpVpcVMHandler{
+		RegionInfo: idrv.RegionInfo{Region: "KR", Zone: "KR-1"},
+		VMClient:   vserver.NewAPIClient(fakeNcpConfig(srv.URL)),
+	}
+
+	list, err := handler.ListVM()
+	if err != nil {
+		t.Fatalf("ListVM failed: %v", err)
+	}
+	if len(list) != 1 || list[0].IId.SystemId != "vm-1" {
+		t.Fatalf("expected vm-1, got %+v", list)
+	}
+	if msg := kvValue(list[0].KeyValueList, vmLookupErrorKey); !strings.Contains(msg, "network interfaces") {
+		t.Errorf("LookupError = %q, want the failed NIC lookup", msg)
+	}
+}

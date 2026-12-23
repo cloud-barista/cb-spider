@@ -945,6 +945,7 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 
 	// Get Disk Type, Size Info and DataDiskIIDs
 	var diskIIDs []irs.IID
+	var volumeErrs []string
 	cblogger.Infof("# AttachedVolumes count: %d", len(server.AttachedVolumes))
 	if len(server.AttachedVolumes) != 0 {
 		for _, volume := range server.AttachedVolumes {
@@ -954,7 +955,11 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 			if err != nil {
 				// A volume can be gone while the VM still lists it (e.g. during VM deletion):
 				// skip it instead of failing the whole GetVM (and so the VM entry in ListVM).
+				// Any other failure is reported in the KeyValueList.
 				cblogger.Infof("Failed to Get the Volume [%s] from NHN Cloud, so skip it : [%v]", volume.ID, err)
+				if !nhnIsNotFound(err) {
+					volumeErrs = append(volumeErrs, fmt.Sprintf("failed to get the volume %s: %v", volume.ID, err))
+				}
 				continue
 			}
 			cblogger.Infof("# Volume Bootable: %s, VolumeType: %s, Size: %d, Name: %s", nhnVolume.Bootable, nhnVolume.VolumeType, nhnVolume.Size, nhnVolume.Name)
@@ -1201,6 +1206,9 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 		irs.KeyValue{Key: "vCPU", Value: vCPU},
 		irs.KeyValue{Key: "vRAM(GB)", Value: vRam},
 	)
+	if len(volumeErrs) > 0 {
+		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: strings.Join(volumeErrs, "; ")})
+	}
 
 	return vmInfo, nil
 }

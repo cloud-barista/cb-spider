@@ -798,7 +798,7 @@ func (handler *AwsRDBMSHandler) convertDBInstanceToRDBMSInfo(dbInstance *rds.DBI
 	rdbmsInfo.KeyValueList = irs.StructToKeyValueList(dbInstance)
 
 	// TagList
-	rdbmsInfo.TagList, _ = handler.TagHandler.ListTag(irs.RDBMS, rdbmsInfo.IId)
+	rdbmsInfo.TagList = itemTags(handler.TagHandler, irs.RDBMS, rdbmsInfo.IId, &rdbmsInfo.KeyValueList)
 
 	return rdbmsInfo
 }

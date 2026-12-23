@@ -1209,7 +1209,13 @@ func getNodePools(containerClient *container.Service, projectID string, region i
 func convertCluster(client *compute.Service, credential idrv.CredentialInfo, region idrv.RegionInfo, cluster *container.Cluster) (irs.ClusterInfo, error) {
 	clusterInfo, err := mappingClusterInfo(cluster)
 	if err != nil {
-		// cluster err
+		// Keep the cluster with the fields read so far, and report what could not be read.
+		cblogger.Error(err)
+		if clusterInfo.IId.SystemId == "" && cluster != nil {
+			clusterInfo.IId = irs.IID{NameId: cluster.Name, SystemId: cluster.Name}
+		}
+		clusterInfo.KeyValueList = addLookupError(clusterInfo.KeyValueList, "failed to read the cluster details: "+err.Error())
+		return clusterInfo, nil
 	}
 
 	// While the cluster is being deleted, its instance groups and nodes disappear one by one.
@@ -1223,8 +1229,9 @@ func convertCluster(client *compute.Service, credential idrv.CredentialInfo, reg
 	nodeGroupList, err := convertNodeGroup(client, credential, region, clusterInfo.NodeGroupList)
 	if err != nil {
 		// Pass clusterInfo along even if the nodes could not be looked up: keep the node groups
-		// as the cluster record holds them.
+		// as the cluster record holds them, and report the failed lookup.
 		cblogger.Error(err)
+		clusterInfo.KeyValueList = addLookupError(clusterInfo.KeyValueList, "failed to list the nodes of the node groups: "+err.Error())
 		return clusterInfo, nil
 	}
 

@@ -379,7 +379,7 @@ func (nlbHandler *NhnCloudNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		if err != nil {
 			// Keep the NLB: report the failed lookup instead of dropping it.
 			cblogger.Error(fmt.Sprintf("failed to set NLB Info: %v", err))
-			nlbInfo.KeyValueList = append(nlbInfo.KeyValueList, irs.KeyValue{Key: nlbLookupErrorKey, Value: err.Error()})
+			nlbInfo.KeyValueList = appendLookupError(nlbInfo.KeyValueList, nlbLookupErrorKey, err.Error())
 		}
 		nlbList = append(nlbList, &nlbInfo)
 	}
@@ -770,7 +770,7 @@ func (nlbHandler *NhnCloudNLBHandler) getRawPoolById(poolID string) (*pools.Pool
 	}
 
 	if len(list) != 1 {
-		return nil, fmt.Errorf("not Exist Pool with ID %s", poolID)
+		return nil, nlbPartMissing("not Exist Pool with ID %s", poolID)
 	}
 
 	return &list[0], nil
@@ -986,7 +986,7 @@ func (nlbHandler *NhnCloudNLBHandler) ChangeHealthCheckerInfo(nlbIID irs.IID, he
 		return irs.HealthCheckerInfo{}, err
 	}
 	if pool.MonitorID == "" {
-		return irs.HealthCheckerInfo{}, fmt.Errorf("no monitor attached to pool %s", pool.ID)
+		return irs.HealthCheckerInfo{}, nlbPartMissing("no monitor attached to pool %s", pool.ID)
 	}
 
 	updateOpts := monitors.UpdateOpts{
@@ -1074,7 +1074,7 @@ func (nlbHandler *NhnCloudNLBHandler) deletePublicIP(portID string) error {
 func (nlbHandler *NhnCloudNLBHandler) getListenerInfo(raw map[string]interface{}) (irs.ListenerInfo, error) {
 	listeners, ok := raw["listeners"].([]interface{})
 	if !ok || len(listeners) < 1 {
-		return irs.ListenerInfo{}, fmt.Errorf("not Exist Listener")
+		return irs.ListenerInfo{}, nlbPartMissing("not Exist Listener")
 	}
 
 	listenerMap, _ := listeners[0].(map[string]interface{}) // a nil map reads as empty
@@ -1083,7 +1083,7 @@ func (nlbHandler *NhnCloudNLBHandler) getListenerInfo(raw map[string]interface{}
 	// Get detailed listener information
 	listener, err := nlbHandler.getRawListenerById(listenerID)
 	if err != nil {
-		return irs.ListenerInfo{}, fmt.Errorf("failed to get listener details: %v", err)
+		return irs.ListenerInfo{}, fmt.Errorf("failed to get listener details: %w", err)
 	}
 
 	vipAddress := fmt.Sprintf("%v", raw["vip_address"])
@@ -1125,7 +1125,7 @@ func (nlbHandler *NhnCloudNLBHandler) getHealthCheckerInfo(raw map[string]interf
 	}
 
 	if pool.MonitorID == "" {
-		return irs.HealthCheckerInfo{}, fmt.Errorf("no monitor attached to pool %s", pool.ID)
+		return irs.HealthCheckerInfo{}, nlbPartMissing("no monitor attached to pool %s", pool.ID)
 	}
 
 	monitor, err := nlbHandler.getRawMonitorById(pool.MonitorID)
@@ -1178,19 +1178,28 @@ func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs
 	nlbInfo.Scope = "REGION"
 	nlbInfo.CreatedTime = time.Now()
 
+	// A listener, pool or monitor that does not exist leaves its part empty; any other
+	// lookup failure is reported in the KeyValueList, without failing GetNLB.
+	var partErrs []string
 	listenInfo, err := nlbHandler.getListenerInfo(raw)
 	if err == nil {
 		nlbInfo.Listener = listenInfo
+	} else if !isNLBPartMissing(err) {
+		partErrs = append(partErrs, "failed to get the listener: "+err.Error())
 	}
 
 	vmGroup, err := nlbHandler.getVMGroup(nlbInfo.IId)
 	if err == nil {
 		nlbInfo.VMGroup = vmGroup
+	} else if !isNLBPartMissing(err) {
+		partErrs = append(partErrs, "failed to get the VM group: "+err.Error())
 	}
 
 	healthInfo, err := nlbHandler.getHealthCheckerInfo(raw)
 	if err == nil {
 		nlbInfo.HealthChecker = healthInfo
+	} else if !isNLBPartMissing(err) {
+		partErrs = append(partErrs, "failed to get the health checker: "+err.Error())
 	}
 
 	var lb loadbalancers.LoadBalancer
@@ -1198,8 +1207,38 @@ func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs
 	_ = json.Unmarshal(jsonBytes, &lb)
 
 	nlbInfo.KeyValueList = irs.StructToKeyValueList(lb)
+	for _, partErr := range partErrs {
+		nlbInfo.KeyValueList = appendLookupError(nlbInfo.KeyValueList, nlbLookupErrorKey, partErr)
+	}
 
 	return nlbInfo, vpcErr
+}
+
+// nlbPartMissingError marks a listener, pool or monitor that the NLB does not have.
+type nlbPartMissingError struct{ msg string }
+
+func (e nlbPartMissingError) Error() string { return e.msg }
+
+// nlbPartMissing returns an error that marks a missing NLB part, with the formatted message.
+func nlbPartMissing(format string, args ...interface{}) error {
+	return nlbPartMissingError{msg: fmt.Sprintf(format, args...)}
+}
+
+// isNLBPartMissing reports whether a part lookup failed only because the part does not exist.
+func isNLBPartMissing(err error) bool {
+	var missing nlbPartMissingError
+	return errors.As(err, &missing) || nhnIsNotFound(err)
+}
+
+// appendLookupError adds msg to the lookup error entry of kvs, creating the entry when there is none.
+func appendLookupError(kvs []irs.KeyValue, key string, msg string) []irs.KeyValue {
+	for i := range kvs {
+		if kvs[i].Key == key {
+			kvs[i].Value += "; " + msg
+			return kvs
+		}
+	}
+	return append(kvs, irs.KeyValue{Key: key, Value: msg})
 }
 
 // isNLBGone reports whether the NLB no longer exists: 404, or the provisioning status DELETED.
@@ -1675,12 +1714,12 @@ func (nlbHandler *NhnCloudNLBHandler) ListIID() ([]*irs.IID, error) {
 func (nlbHandler *NhnCloudNLBHandler) getVMGroup(nlbIID irs.IID) (irs.VMGroupInfo, error) {
 	rawLB, err := nlbHandler.getRawNLB(nlbIID)
 	if err != nil {
-		return irs.VMGroupInfo{}, fmt.Errorf("failed to get raw NLB: %v", err)
+		return irs.VMGroupInfo{}, fmt.Errorf("failed to get raw NLB: %w", err)
 	}
 
 	listeners, ok := rawLB["listeners"].([]interface{})
 	if !ok || len(listeners) < 1 {
-		return irs.VMGroupInfo{}, fmt.Errorf("no listener found for NLB %s", nlbIID.SystemId)
+		return irs.VMGroupInfo{}, nlbPartMissing("no listener found for NLB %s", nlbIID.SystemId)
 	}
 
 	listenerFirst, _ := listeners[0].(map[string]interface{})
@@ -1688,11 +1727,11 @@ func (nlbHandler *NhnCloudNLBHandler) getVMGroup(nlbIID irs.IID) (irs.VMGroupInf
 
 	listener, err := nlbHandler.getRawListenerById(listenerID)
 	if err != nil {
-		return irs.VMGroupInfo{}, fmt.Errorf("failed to get listener %s: %v", listenerID, err)
+		return irs.VMGroupInfo{}, fmt.Errorf("failed to get listener %s: %w", listenerID, err)
 	}
 
 	if listener.DefaultPoolID == "" {
-		return irs.VMGroupInfo{}, fmt.Errorf("no default pool for listener %s", listenerID)
+		return irs.VMGroupInfo{}, nlbPartMissing("no default pool for listener %s", listenerID)
 	}
 
 	pool, err := nlbHandler.getRawPoolById(listener.DefaultPoolID)
@@ -1732,7 +1771,7 @@ func (nlbHandler *NhnCloudNLBHandler) getVMGroup(nlbIID irs.IID) (irs.VMGroupInf
 func (nlbHandler *NhnCloudNLBHandler) getDefaultPoolIDFromNLB(raw map[string]interface{}) (string, error) {
 	listeners, ok := raw["listeners"].([]interface{})
 	if !ok || len(listeners) < 1 {
-		return "", fmt.Errorf("no listener found for NLB %v", raw["id"])
+		return "", nlbPartMissing("no listener found for NLB %v", raw["id"])
 	}
 
 	listenerMap, _ := listeners[0].(map[string]interface{}) // a nil map reads as empty
@@ -1741,11 +1780,11 @@ func (nlbHandler *NhnCloudNLBHandler) getDefaultPoolIDFromNLB(raw map[string]int
 	// Get detailed listener information to get default_pool_id
 	listener, err := nlbHandler.getRawListenerById(listenerID)
 	if err != nil {
-		return "", fmt.Errorf("failed to get listener details: %v", err)
+		return "", fmt.Errorf("failed to get listener details: %w", err)
 	}
 
 	if listener.DefaultPoolID == "" {
-		return "", fmt.Errorf("no default pool for listener %s", listener.ID)
+		return "", nlbPartMissing("no default pool for listener %s", listener.ID)
 	}
 	return listener.DefaultPoolID, nil
 }

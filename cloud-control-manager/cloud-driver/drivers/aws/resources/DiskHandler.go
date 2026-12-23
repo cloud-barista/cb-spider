@@ -559,7 +559,7 @@ func (DiskHandler *AwsDiskHandler) convertVolumeInfoToDiskInfo(volumeInfo *ec2.V
 	// Use irs.StructToKeyValueList to populate KeyValueList
 	diskInfo.KeyValueList = irs.StructToKeyValueList(volumeInfo)
 
-	diskInfo.TagList, _ = DiskHandler.TagHandler.ListTag(irs.DISK, diskInfo.IId)
+	diskInfo.TagList = itemTags(DiskHandler.TagHandler, irs.DISK, diskInfo.IId, &diskInfo.KeyValueList)
 	cblogger.Debug(diskInfo)
 
 	return diskInfo, nil

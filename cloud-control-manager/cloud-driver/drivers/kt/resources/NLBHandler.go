@@ -360,7 +360,7 @@ func (nlbHandler *KTVpcNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		return []*irs.NLBInfo{}, nil // Not Return Error
 	}
 
-	var nlbInfoList []*irs.NLBInfo
+	nlbInfoList := []*irs.NLBInfo{}
 	for _, nlb := range nlbList {
 		nlbInfo, err := nlbHandler.mappingNlbInfo(&nlb)
 		if err != nil {
@@ -1635,10 +1635,10 @@ func (nlbHandler *KTVpcNLBHandler) ListIID() ([]*irs.IID, error) {
 
 	if len(nlbList) < 1 {
 		cblogger.Info("### There is No NLB!!")
-		return nil, nil
+		return []*irs.IID{}, nil
 	}
 
-	var iidList []*irs.IID
+	iidList := []*irs.IID{}
 	for _, nlb := range nlbList {
 		iid := &irs.IID{
 			NameId:   nlb.Name,

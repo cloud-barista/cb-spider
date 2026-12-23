@@ -640,9 +640,14 @@ func (vmHandler *AlibabaVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 
 func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.Instance) (irs.VMInfo, error) {
 	cblogger.Debug(instanceInfo)
+	// Sub-lookups that fail (other than a missing sub-resource) are reported in the LookupError entry.
+	var lookupErrs []string
 	diskInfoList, err := DescribeDisksByInstanceId(vmHandler.Client, vmHandler.Region, irs.IID{SystemId: instanceInfo.InstanceId})
 	if err != nil {
-		//return irs.VMInfo{}, err
+		cblogger.Errorf("failed to get the disks of VM %s: %v", instanceInfo.InstanceId, err)
+		if !isAlibabaNotFoundError(err) {
+			lookupErrs = append(lookupErrs, "failed to get the disks: "+err.Error())
+		}
 	}
 
 	vmInfo := irs.VMInfo{
@@ -737,7 +742,12 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 			eipReq.AssociatedInstanceType = "NetworkInterface"
 			eipReq.AssociatedInstanceId = ni.NetworkInterfaceId
 			eipReq.PageSize = "50"
-			if eipResp, eipErr := vmHandler.VpcClient.DescribeEipAddresses(eipReq); eipErr == nil {
+			eipResp, eipErr := vmHandler.VpcClient.DescribeEipAddresses(eipReq)
+			if eipErr != nil && !isAlibabaNotFoundError(eipErr) {
+				cblogger.Errorf("failed to get the EIPs of NIC %s: %v", ni.NetworkInterfaceId, eipErr)
+				lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the EIPs of NIC %s: %v", ni.NetworkInterfaceId, eipErr))
+			}
+			if eipErr == nil && eipResp != nil {
 				// Build a privateIP→EIP map for this NIC
 				eipMap := make(map[string]string) // privateIP → publicIP
 				for _, eip := range eipResp.EipAddresses.EipAddress {
@@ -862,6 +872,9 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 		}
 	}
 	vmInfo.KeyValueList = irs.StructToKeyValueList(instanceInfo)
+	for _, msg := range lookupErrs {
+		vmInfo.KeyValueList = addLookupError(vmInfo.KeyValueList, msg)
+	}
 	return vmInfo, nil
 }
 

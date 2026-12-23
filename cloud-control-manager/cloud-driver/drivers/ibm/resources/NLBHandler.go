@@ -967,6 +967,9 @@ func (nlbHandler *IbmNLBHandler) setterNLB(nlb vpcv1.LoadBalancer) (*irs.NLBInfo
 	nlbInfo.TagList = tags
 
 	nlbInfo.KeyValueList = irs.StructToKeyValueList(nlb)
+	if err != nil {
+		nlbInfo.KeyValueList = appendLookupError(nlbInfo.KeyValueList, nlbLookupErrorKey, "failed to get the tags: "+err.Error())
+	}
 
 	return &nlbInfo, nil
 }

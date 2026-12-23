@@ -217,6 +217,9 @@ func (h *NcpVpcNICHandler) enrichNICInfo(info *irs.NICInfo, ni *vserver.NetworkI
 			RegionCode: ncloud.String(h.RegionInfo.Region),
 			SubnetNo:   ncloud.String(info.SubnetIID.SystemId),
 		})
+		if err != nil {
+			info.KeyValueList = appendNcpLookupError(info.KeyValueList, "failed to get the subnet: "+err.Error())
+		}
 		if err == nil && len(subnetResp.SubnetList) > 0 {
 			subnet := subnetResp.SubnetList[0]
 			if subnet.SubnetName != nil { info.SubnetIID.NameId = *subnet.SubnetName }
@@ -225,6 +228,9 @@ func (h *NcpVpcNICHandler) enrichNICInfo(info *irs.NICInfo, ni *vserver.NetworkI
 					RegionCode: ncloud.String(h.RegionInfo.Region),
 					VpcNo:      subnet.VpcNo,
 				})
+				if vpcErr != nil {
+					info.KeyValueList = appendNcpLookupError(info.KeyValueList, "failed to get the VPC: "+vpcErr.Error())
+				}
 				if vpcErr == nil && len(vpcResp.VpcList) > 0 {
 					v := vpcResp.VpcList[0]
 					nameId := ""; if v.VpcName != nil { nameId = *v.VpcName }
@@ -239,11 +245,28 @@ func (h *NcpVpcNICHandler) enrichNICInfo(info *irs.NICInfo, ni *vserver.NetworkI
 			RegionCode:           ncloud.String(h.RegionInfo.Region),
 			ServerInstanceNoList: []*string{ncloud.String(info.OwnerVM.SystemId)},
 		})
+		if err != nil {
+			info.KeyValueList = appendNcpLookupError(info.KeyValueList, "failed to get the owner VM: "+err.Error())
+		}
 		if err == nil && len(vmResp.ServerInstanceList) > 0 {
 			vm := vmResp.ServerInstanceList[0]
 			if vm.ServerName != nil { info.OwnerVM.NameId = *vm.ServerName }
 		}
 	}
+}
+
+// nicLookupErrorKey is the KeyValueList key that reports the failed sub-resource lookups of a NIC.
+const nicLookupErrorKey = "LookupError"
+
+// appendNcpLookupError adds msg to the LookupError entry of kvList, creating the entry if needed.
+func appendNcpLookupError(kvList []irs.KeyValue, msg string) []irs.KeyValue {
+	for i := range kvList {
+		if kvList[i].Key == nicLookupErrorKey {
+			kvList[i].Value += "; " + msg
+			return kvList
+		}
+	}
+	return append(kvList, irs.KeyValue{Key: nicLookupErrorKey, Value: msg})
 }
 
 func ncpNICNameId(ni *vserver.NetworkInterface) string {
