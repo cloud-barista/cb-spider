@@ -87,6 +87,12 @@ const (
 	ncpNodePoolStatusCreating = "CREATING"
 	ncpNodePoolStatusRun      = "RUN"
 	ncpNodePoolStatusDeleting = "DELETING"
+	// Seen while NKS upgrades a node pool's K8s version and replaces its nodes one by one.
+	ncpNodePoolStatusUpgrade             = "UPGRADE"
+	ncpNodePoolStatusNodeScaleOut        = "NODE_SCALE_OUT"
+	ncpNodePoolStatusRotateNodeScaleDown = "ROTATE_NODE_SCALE_DOWN"
+	ncpNodePoolStatusNodeScaleDown       = "NODE_SCALE_DOWN"
+	ncpNodePoolStatusRotateNodeScaleOut  = "ROTATE_NODE_SCALE_OUT"
 )
 
 // convertNCPClusterStatus converts NCP cluster status to cb-spider normalized ClusterStatus
@@ -116,6 +122,9 @@ func convertNCPNodePoolStatus(ncpStatus string) irs.NodeGroupStatus {
 		return irs.NodeGroupActive
 	case ncpNodePoolStatusDeleting:
 		return irs.NodeGroupDeleting
+	case ncpNodePoolStatusUpgrade, ncpNodePoolStatusNodeScaleOut, ncpNodePoolStatusRotateNodeScaleDown, ncpNodePoolStatusNodeScaleDown,
+		ncpNodePoolStatusRotateNodeScaleOut:
+		return irs.NodeGroupUpdating
 	default:
 		return irs.NodeGroupInactive
 	}
@@ -1781,9 +1790,137 @@ func (nvch *NcpVpcClusterHandler) RemoveNodeGroup(clusterIID irs.IID, nodeGroupI
 }
 
 // ------ Upgrade K8S
+
+const (
+	ncpUpgradeWaitTimeout  = 60 * time.Minute
+	ncpUpgradeWaitInterval = 30 * time.Second
+)
+
+// UpgradeCluster upgrades the control plane to newVersion and then each node pool, one at a
+// time. NKS upgrades a node pool only after the control plane runs the new version, so the
+// call returns when the control plane and every node pool run newVersion.
 func (nvch *NcpVpcClusterHandler) UpgradeCluster(clusterIID irs.IID, newVersion string) (irs.ClusterInfo, error) {
-	cblogger.Infof("Cluster SystemId : [%s] / Request New Version : [%s]", clusterIID.SystemId, newVersion)
-	return irs.ClusterInfo{}, nil
+	cblogger.Infof("NCP Cloud Driver: called UpgradeCluster() cluster=%s version=%s", clusterIID.SystemId, newVersion)
+	hiscallInfo := GetCallLogScheme(nvch.RegionInfo.Zone, call.CLUSTER, clusterIID.SystemId, "UpgradeCluster()")
+	start := call.Start()
+
+	err := nvch.upgradeCluster(clusterIID.SystemId, newVersion)
+	if err != nil {
+		err = fmt.Errorf("failed to upgrade cluster %s to %s: %w", clusterIID.SystemId, newVersion, err)
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return irs.ClusterInfo{}, err
+	}
+	LoggingInfo(hiscallInfo, start)
+
+	return nvch.GetCluster(irs.IID{SystemId: clusterIID.SystemId})
+}
+
+func (nvch *NcpVpcClusterHandler) upgradeCluster(clusterId, newVersion string) error {
+	if clusterId == "" {
+		return fmt.Errorf("cluster SystemId is required")
+	}
+
+	supportedK8sVersions, err := nvch.getSupportedK8sVersions()
+	if err != nil {
+		return err
+	}
+	supported := false
+	for _, version := range supportedK8sVersions {
+		if version == newVersion {
+			supported = true
+			break
+		}
+	}
+	if !supported {
+		return fmt.Errorf("unsupported K8s version (available versions: %s)", strings.Join(supportedK8sVersions, ", "))
+	}
+
+	cluster, err := nvch.getRawClusterByUuid(clusterId)
+	if err != nil {
+		return err
+	}
+	if status := ncloud.StringValue(cluster.Status); status != ncpClusterStatusRunning {
+		return fmt.Errorf("cluster status is %s, not %s", status, ncpClusterStatusRunning)
+	}
+
+	// Control plane
+	if ncloud.StringValue(cluster.K8sVersion) != newVersion {
+		_, err = nvch.ClusterClient.V2Api.ClustersUuidUpgradePatch(nvch.Ctx, ncloud.String(clusterId), ncloud.String(newVersion), nil)
+		if err != nil {
+			return fmt.Errorf("control plane upgrade request failed: %w", ncpAPIError(err))
+		}
+		err = waitUpgrade(fmt.Sprintf("control plane of cluster %s", clusterId), func() (bool, string, error) {
+			c, err := nvch.getRawClusterByUuid(clusterId)
+			if err != nil {
+				return false, "", err
+			}
+			state := ncloud.StringValue(c.Status) + " " + ncloud.StringValue(c.K8sVersion)
+			return ncloud.StringValue(c.Status) == ncpClusterStatusRunning && ncloud.StringValue(c.K8sVersion) == newVersion, state, nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	// Node pools
+	nodePoolRes, err := nvch.ClusterClient.V2Api.ClustersUuidNodePoolGet(nvch.Ctx, ncloud.String(clusterId))
+	if err != nil {
+		return fmt.Errorf("cannot list node pools: %w", ncpAPIError(err))
+	}
+	for _, nodePool := range nodePoolRes.NodePool {
+		if nodePool == nil || ncloud.StringValue(nodePool.K8sVersion) == newVersion {
+			continue
+		}
+		instanceNo := strconv.Itoa(int(ncloud.Int32Value(nodePool.InstanceNo)))
+		_, err = nvch.ClusterClient.V2Api.ClustersUuidNodePoolInstanceNoUpgradePatch(nvch.Ctx, ncloud.String(clusterId),
+			ncloud.String(instanceNo), ncloud.String(newVersion), nil)
+		if err != nil {
+			return fmt.Errorf("upgrade request for node pool %s failed: %w", ncloud.StringValue(nodePool.Name), ncpAPIError(err))
+		}
+		err = waitUpgrade(fmt.Sprintf("node pool %s", ncloud.StringValue(nodePool.Name)), func() (bool, string, error) {
+			np, err := nvch.getScalingNodePool(irs.IID{SystemId: clusterId}, irs.IID{SystemId: instanceNo})
+			if err != nil {
+				return false, "", err
+			}
+			state := ncloud.StringValue(np.Status) + " " + ncloud.StringValue(np.K8sVersion)
+			return ncloud.StringValue(np.Status) == ncpNodePoolStatusRun && ncloud.StringValue(np.K8sVersion) == newVersion, state, nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (nvch *NcpVpcClusterHandler) getRawClusterByUuid(clusterId string) (*vnks.Cluster, error) {
+	response, err := nvch.ClusterClient.V2Api.ClustersUuidGet(nvch.Ctx, ncloud.String(clusterId))
+	if err != nil {
+		return nil, ncpAPIError(err)
+	}
+	if response == nil || response.Cluster == nil {
+		return nil, fmt.Errorf("cluster %s not found", clusterId)
+	}
+	return response.Cluster, nil
+}
+
+// waitUpgrade polls done until it reports true, an error, or ncpUpgradeWaitTimeout passes.
+func waitUpgrade(what string, done func() (bool, string, error)) error {
+	deadline := time.Now().Add(ncpUpgradeWaitTimeout)
+	for {
+		ok, state, err := done()
+		if err != nil {
+			return err
+		}
+		if ok {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s did not finish the upgrade in %v (last state: %s)", what, ncpUpgradeWaitTimeout, state)
+		}
+		cblogger.Infof("waiting for the upgrade of %s (state: %s)", what, state)
+		time.Sleep(ncpUpgradeWaitInterval)
+	}
 }
 
 // nodePoolParams holds the per-node-pool values NKS needs on KVM.
