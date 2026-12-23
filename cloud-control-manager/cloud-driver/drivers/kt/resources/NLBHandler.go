@@ -13,6 +13,7 @@ import (
 	"sort"
 	// "errors"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -363,10 +364,19 @@ func (nlbHandler *KTVpcNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	for _, nlb := range nlbList {
 		nlbInfo, err := nlbHandler.mappingNlbInfo(&nlb)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Get NLB Info : [%v]", err)
-			cblogger.Error(newErr.Error())
-			loggingError(callLogInfo, newErr)
-			return nil, newErr
+			cblogger.Errorf("Failed to Get NLB Info : [%v]", err)
+			loggingError(callLogInfo, err)
+			// Drop the NLB only when it is gone; otherwise keep it with the lookup error.
+			if nlbHandler.isNLBGone(nlb.NlbID) {
+				cblogger.Infof("Skipping the NLB deleted while listing : %s", nlb.NlbID)
+				continue
+			}
+			nlbInfo = irs.NLBInfo{
+				IId:          irs.IID{NameId: nlb.Name, SystemId: nlb.NlbID},
+				Type:         "PUBLIC",
+				Scope:        "REGION",
+				KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+			}
 		}
 		nlbInfoList = append(nlbInfoList, &nlbInfo)
 	}
@@ -1365,13 +1375,22 @@ func (nlbHandler *KTVpcNLBHandler) getKtNlbInfo(nlbId string) (*ktvpclb.LoadBala
 	// To Prevent the Error : "Unable to execute API command listTags due to ratelimit timeout"
 
 	if len(nlbList) < 1 {
-		newErr := fmt.Errorf("Failed to Find the NLB with the ID on the zone!!")
+		newErr := fmt.Errorf("%w on the zone", errKTNLBNotFound)
 		cblogger.Error(newErr.Error())
 		loggingError(callLogInfo, newErr)
 		return nil, newErr
 	}
 
 	return &nlbList[0], nil
+}
+
+// errKTNLBNotFound reports that no NLB has the requested ID.
+var errKTNLBNotFound = errors.New("failed to find the NLB with the ID")
+
+// isNLBGone reports whether a lookup by ID finds no NLB. Any other lookup error counts as not gone.
+func (nlbHandler *KTVpcNLBHandler) isNLBGone(nlbId string) bool {
+	_, err := nlbHandler.getKtNlbInfo(nlbId)
+	return errors.Is(err, errKTNLBNotFound)
 }
 
 func (nlbHandler *KTVpcNLBHandler) getKtNlbWithName(nlbName string) (*ktvpclb.LoadBalancer, error) {

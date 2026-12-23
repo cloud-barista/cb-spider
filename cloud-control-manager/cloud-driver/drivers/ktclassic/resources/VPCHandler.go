@@ -233,12 +233,23 @@ func (vpcHandler *KtCloudVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 	if len(dirFiles) > 0 {
 		var vpcIID irs.IID
 		for _, file := range dirFiles {
+			if file.IsDir() || !strings.HasSuffix(file.Name(), ".json") {
+				continue // not a VPC file
+			}
 			vpcIID.NameId = strings.TrimSuffix(file.Name(), ".json") // Remove suffix from the string
 
 			vpcInfo, getVpcErr := vpcHandler.GetVPC(irs.IID{SystemId: vpcIID.NameId})
 			if getVpcErr != nil {
-				cblogger.Errorf("Failed to Get the VPC info : %s", vpcIID.SystemId)
-				return nil, getVpcErr
+				if _, statErr := os.Stat(vpcFilePath + file.Name()); errors.Is(statErr, os.ErrNotExist) {
+					cblogger.Infof("Skipping the VPC deleted while listing : %s", vpcIID.NameId)
+					continue
+				}
+				// Keep the VPC: one unreadable VPC must not fail the whole list.
+				cblogger.Errorf("Failed to Get the VPC info %s : [%v]", vpcIID.NameId, getVpcErr)
+				vpcInfo = irs.VPCInfo{
+					IId:          irs.IID{NameId: vpcIID.NameId, SystemId: vpcIID.NameId},
+					KeyValueList: []irs.KeyValue{lookupErrorKV(getVpcErr)},
+				}
 			}
 			vpcInfoList = append(vpcInfoList, &vpcInfo)
 		}

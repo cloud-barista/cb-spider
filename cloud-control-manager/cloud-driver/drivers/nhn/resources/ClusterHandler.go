@@ -222,8 +222,21 @@ func (nch *NhnCloudClusterHandler) ListCluster() (_ []*irs.ClusterInfo, retErr e
 		}
 		clusterInfo, err := nch.getClusterInfo(cluster.UUID)
 		if err != nil {
-			listErr = fmt.Errorf("failed to List Cluster: %v", err)
-			return nil, listErr
+			// One cluster whose details fail must not fail the whole list.
+			// Leave it out only if the cluster itself is gone; otherwise keep it with the list fields.
+			if nch.isClusterGone(cluster.UUID) {
+				cblogger.Infof("cluster %s is gone, so it is left out of the list: %v", cluster.UUID, err)
+				continue
+			}
+			cblogger.Errorf("failed to get the details of cluster %s: %v", cluster.UUID, err)
+			clusterInfo = &irs.ClusterInfo{
+				IId:    irs.IID{NameId: cluster.Name, SystemId: cluster.UUID},
+				Status: convertClusterStatusToClusterInfoStatus(&cluster),
+				KeyValueList: []irs.KeyValue{
+					{Key: "status", Value: cluster.Status},
+					{Key: clusterLookupErrorKey, Value: err.Error()},
+				},
+			}
 		}
 
 		clusterInfoList = append(clusterInfoList, clusterInfo)
@@ -232,6 +245,18 @@ func (nch *NhnCloudClusterHandler) ListCluster() (_ []*irs.ClusterInfo, retErr e
 	LoggingInfo(hiscallInfo, start)
 
 	return clusterInfoList, nil
+}
+
+// clusterLookupErrorKey is the KeyValueList key that ListCluster sets on a cluster whose details could not be read.
+const clusterLookupErrorKey = "LookupError"
+
+// isClusterGone reports whether the cluster no longer exists: 404, or the status DELETE_COMPLETE.
+func (nch *NhnCloudClusterHandler) isClusterGone(clusterId string) bool {
+	cluster, err := clusters.Get(nch.ClusterClient, clusterId).Extract()
+	if err != nil {
+		return nhnIsNotFound(err)
+	}
+	return cluster != nil && strings.EqualFold(cluster.Status, clusterStatusDeleteComplete)
 }
 
 func (nch *NhnCloudClusterHandler) GetCluster(clusterIID irs.IID) (irs.ClusterInfo, error) {

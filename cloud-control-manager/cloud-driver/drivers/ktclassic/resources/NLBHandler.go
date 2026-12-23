@@ -143,10 +143,23 @@ func (nlbHandler *KtCloudNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 	for _, nlb := range nlbResp.Listnlbsresponse.NLB {
 		nlbInfo, err := nlbHandler.mappingNlbInfo(&nlb)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Get NLB Info. : [%v]", err)
-			cblogger.Error(newErr.Error())
-			LoggingError(callLogInfo, newErr)
-			return nil, newErr
+			cblogger.Errorf("Failed to Get NLB Info. : [%v]", err)
+			LoggingError(callLogInfo, err)
+			nlbId := strconv.Itoa(nlb.NLBId)
+			// Drop the NLB only when it is gone; otherwise keep it with the lookup error.
+			if nlbHandler.isNLBGone(nlbId) {
+				cblogger.Infof("Skipping the NLB deleted while listing : %s", nlbId)
+				continue
+			}
+			nlbInfo = irs.NLBInfo{
+				IId:   irs.IID{NameId: nlb.Name, SystemId: nlbId},
+				Type:  "PUBLIC",
+				Scope: "REGION",
+				KeyValueList: []irs.KeyValue{
+					{Key: "NLB_State", Value: nlb.State},
+					lookupErrorKV(err),
+				},
+			}
 		}
 		nlbInfoList = append(nlbInfoList, &nlbInfo)
 	}
@@ -687,6 +700,15 @@ func (nlbHandler *KtCloudNLBHandler) getServiceIdWithVMId(nlbId string, vmId str
 	} else {
 		return serviceId, nil
 	}
+}
+
+// isNLBGone reports whether a lookup by ID finds no NLB. Any other lookup error counts as not gone.
+func (nlbHandler *KtCloudNLBHandler) isNLBGone(nlbId string) bool {
+	nlbResp, err := nlbHandler.NLBClient.ListNLBs(ktsdk.ListNLBsReqInfo{
+		ZoneId: nlbHandler.RegionInfo.Zone,
+		NLBId:  nlbId,
+	})
+	return err == nil && len(nlbResp.Listnlbsresponse.NLB) < 1
 }
 
 func (nlbHandler *KtCloudNLBHandler) mappingNlbInfo(nlb *ktsdk.NLB) (irs.NLBInfo, error) {

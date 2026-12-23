@@ -132,14 +132,25 @@ func (securityHandler *NhnCloudSecurityHandler) ListSecurity() ([]*irs.SecurityI
 	for _, nhnSG := range nhnSGList {
 		sgInfo, err := securityHandler.mappingSecurityInfo(nhnSG)
 		if err != nil {
-			cblogger.Error(err.Error())
-			LoggingError(callLogInfo, err)
-			return nil, err
+			// A rule lookup failure must not fail the whole list.
+			// Leave the S/G out only if it is gone; otherwise keep it with the list fields.
+			if _, getErr := secgroups.Get(securityHandler.VMClient, nhnSG.ID).Extract(); nhnIsNotFound(getErr) {
+				cblogger.Infof("S/G %s is gone, so it is left out of the list: %v", nhnSG.ID, err)
+				continue
+			}
+			cblogger.Errorf("failed to get the rules of S/G %s: %v", nhnSG.ID, err)
+			sgInfo = &irs.SecurityInfo{
+				IId:          irs.IID{NameId: nhnSG.Name, SystemId: nhnSG.ID},
+				KeyValueList: append(irs.StructToKeyValueList(nhnSG), irs.KeyValue{Key: securityLookupErrorKey, Value: err.Error()}),
+			}
 		}
 		sgInfoList = append(sgInfoList, sgInfo)
 	}
 	return sgInfoList, nil
 }
+
+// securityLookupErrorKey is the KeyValueList key that ListSecurity sets on an S/G whose rules could not be read.
+const securityLookupErrorKey = "LookupError"
 
 func (securityHandler *NhnCloudSecurityHandler) getRawSecurity(securityIID irs.IID) (*secgroups.SecurityGroup, error) {
 	if securityIID.SystemId == "" && securityIID.NameId == "" {

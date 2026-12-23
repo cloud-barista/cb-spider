@@ -141,9 +141,13 @@ func (myImageHandler *KtCloudMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, 
 	for _, ktImage := range *ktImages {
 		imgInfo, err := myImageHandler.mappingMyImageInfo(&ktImage)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Map the Image Info. [%v]", err)
-			cblogger.Error(newErr.Error())
-			return nil, newErr
+			// Keep the image: one failed detail lookup must not fail the whole list.
+			cblogger.Errorf("Failed to Map the Image Info. [%v]", err)
+			imgInfo = &irs.MyImageInfo{
+				IId:          irs.IID{NameId: ktImage.Name, SystemId: ktImage.ID},
+				Status:       convertImageStatus(ktImage.IsReady),
+				KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+			}
 		}
 		imageInfoList = append(imageInfoList, imgInfo)
 	}

@@ -77,3 +77,47 @@ func TestBuildRDBMSInfoListKeepsInstancesOnLookupFailure(t *testing.T) {
 		t.Errorf("names not kept: %q, %q, %q", list[0].IId.NameId, list[1].IId.NameId, list[2].IId.NameId)
 	}
 }
+
+// An instance that is already deleted is left out: listed with the status DELETED,
+// or listed but its details return HTTP 404. A detail failure other than 404 keeps it.
+func TestBuildRDBMSInfoListDropsDeletedInstances(t *testing.T) {
+	okHeader := `"header":{"resultCode":0,"resultMessage":"SUCCESS","isSuccessful":true}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(body string) {
+			if _, err := fmt.Fprint(w, body); err != nil {
+				t.Errorf("failed to write the fake response: %v", err)
+			}
+		}
+		switch r.URL.Path {
+		case "/v3.0/db-instances/db-ok":
+			reply(`{` + okHeader + `,"dbInstanceId":"db-ok","dbInstanceName":"db-ok","dbInstanceStatus":"AVAILABLE"}`)
+		case "/v3.0/db-instances/db-404":
+			http.Error(w, "not found", http.StatusNotFound)
+		case "/v3.0/db-instances/db-deleted":
+			t.Errorf("a DELETED instance must not be looked up")
+		default:
+			reply(`{` + okHeader + `}`)
+		}
+	}))
+	defer srv.Close()
+
+	handler := &NhnCloudRDBMSHandler{RegionInfo: idrv.RegionInfo{Region: "KR1"}}
+	endpointFn := func() (string, error) { return srv.URL, nil }
+	instances := []nhnRDSDBInstance{
+		{DBInstanceId: "db-ok", DBInstanceName: "db-ok", DBInstanceStatus: "AVAILABLE"},
+		{DBInstanceId: "db-404", DBInstanceName: "db-404", DBInstanceStatus: "DELETING"},
+		{DBInstanceId: "db-deleted", DBInstanceName: "db-deleted", DBInstanceStatus: "DELETED"},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	list := handler.buildRDBMSInfoList(ctx, endpointFn, instances)
+
+	if len(list) != 1 || list[0].IId.SystemId != "db-ok" {
+		ids := make([]string, 0, len(list))
+		for _, info := range list {
+			ids = append(ids, info.IId.SystemId)
+		}
+		t.Fatalf("got %v, want only db-ok", ids)
+	}
+}

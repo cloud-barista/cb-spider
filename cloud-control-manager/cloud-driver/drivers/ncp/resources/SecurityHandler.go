@@ -469,15 +469,46 @@ func (securityHandler *NcpVpcSecurityHandler) ListSecurity() ([]*irs.SecurityInf
 	cblogger.Info("Succeeded in Getting S/G List.")
 
 	for _, sg := range sgList.AccessControlGroupList {
-		cblogger.Infof("NCP VPC S/G No : [%s]", *sg.AccessControlGroupNo)
+		if sg == nil {
+			continue
+		}
+		sgID := ncloud.StringValue(sg.AccessControlGroupNo)
+		cblogger.Infof("NCP VPC S/G No : [%s]", sgID)
 		sgInfo, sgInfoErr := securityHandler.mappingSecurityInfo(*sg)
 		if sgInfoErr != nil {
-			cblogger.Error(sgInfoErr)
-			return nil, sgInfoErr
+			if securityHandler.isSecurityGone(sgID) {
+				cblogger.Infof("The S/G [%s] is gone, so it is left out of the list", sgID)
+				continue
+			}
+			cblogger.Errorf("Failed to get the rules of the S/G [%s] : [%v]", sgID, sgInfoErr)
+			sgInfo = irs.SecurityInfo{
+				IId:          irs.IID{NameId: ncloud.StringValue(sg.AccessControlGroupName), SystemId: sgID},
+				VpcIID:       irs.IID{SystemId: ncloud.StringValue(sg.VpcNo)},
+				KeyValueList: []irs.KeyValue{{Key: securityLookupErrorKey, Value: "failed to get the S/G rules: " + sgInfoErr.Error()}},
+			}
 		}
 		securityGroupList = append(securityGroupList, &sgInfo)
 	}
 	return securityGroupList, nil
+}
+
+// securityLookupErrorKey is the KeyValueList key that ListSecurity sets on an S/G whose rules could not be read.
+const securityLookupErrorKey = "LookupError"
+
+// isSecurityGone reports whether the S/G is no longer listed by NCP. Lookup errors are not treated as gone.
+func (securityHandler *NcpVpcSecurityHandler) isSecurityGone(sgID string) bool {
+	if sgID == "" {
+		return false
+	}
+	sgReq := vserver.GetAccessControlGroupListRequest{
+		RegionCode:               &securityHandler.RegionInfo.Region,
+		AccessControlGroupNoList: []*string{ncloud.String(sgID)},
+	}
+	result, err := securityHandler.VMClient.V2Api.GetAccessControlGroupList(&sgReq)
+	if err != nil || result == nil {
+		return false
+	}
+	return len(result.AccessControlGroupList) == 0
 }
 
 func (securityHandler *NcpVpcSecurityHandler) DeleteSecurity(securityIID irs.IID) (bool, error) {

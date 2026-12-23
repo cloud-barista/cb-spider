@@ -16,6 +16,7 @@ package resources
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -305,26 +306,47 @@ func (securityHandler *KTVpcSecurityHandler) ListSecurity() ([]*irs.SecurityInfo
 	}
 
 	for _, file := range dirFiles {
-		fileName := strings.TrimSuffix(file.Name(), ".json") // Remove suffix
-		decString, baseErr := base64.StdEncoding.DecodeString(fileName)
-		if baseErr != nil {
-			cblogger.Errorf("Failed to Decode the Filename : %s", fileName)
-			return nil, baseErr
+		// Skip a file that the S/G handler did not write: it is not a S/G.
+		sgFileName, ok := decodeSGFileName(file.Name())
+		if file.IsDir() || !ok {
+			cblogger.Warnf("Skipping the file that is not a S/G file : %s", file.Name())
+			continue
 		}
-		sgFileName := string(decString)
 
 		securityIID.SystemId = sgFileName
-		cblogger.Infof("# S/G Group Name : " + securityIID.SystemId)
+		cblogger.Infof("# S/G Group Name : %s", securityIID.SystemId)
 
-		sgInfo, err := securityHandler.GetSecurity(irs.IID{SystemId: securityIID.SystemId})
+		// Read the listed file directly. GetSecurity would restore a S/G that DeleteSecurity just removed.
+		sgInfo, err := securityHandler.readSGFile(sgFilePath + file.Name())
 		if err != nil {
-			cblogger.Errorf("Failed to Find the SecurityGroup : %s", securityIID.SystemId)
-			return nil, err
+			if errors.Is(err, os.ErrNotExist) {
+				cblogger.Infof("Skipping the S/G deleted while listing : %s", sgFileName)
+				continue
+			}
+			// Keep the S/G: one unreadable S/G must not fail the whole list.
+			cblogger.Errorf("Failed to Get the SecurityGroup %s : [%v]", sgFileName, err)
+			sgInfo = irs.SecurityInfo{
+				IId:          irs.IID{NameId: sgFileName, SystemId: sgFileName},
+				KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+			}
 		}
 		securityGroupList = append(securityGroupList, &sgInfo)
 	}
 
 	return securityGroupList, nil
+}
+
+// readSGFile reads one local S/G file. A missing file returns an error that matches os.ErrNotExist.
+func (securityHandler *KTVpcSecurityHandler) readSGFile(sgFileName string) (irs.SecurityInfo, error) {
+	byteValue, err := os.ReadFile(sgFileName)
+	if err != nil {
+		return irs.SecurityInfo{}, err
+	}
+	var sg SecurityGroup
+	if err := json.Unmarshal(byteValue, &sg); err != nil {
+		return irs.SecurityInfo{}, fmt.Errorf("failed to decode the S/G file %s: %w", sgFileName, err)
+	}
+	return securityHandler.mappingSecurityInfo(sg)
 }
 
 func (securityHandler *KTVpcSecurityHandler) DeleteSecurity(securityIID irs.IID) (bool, error) {
@@ -1248,13 +1270,11 @@ func (securityHandler *KTVpcSecurityHandler) ListIID() ([]*irs.IID, error) {
 
 	var iidList []*irs.IID
 	for _, file := range dirFiles {
-		fileName := strings.TrimSuffix(file.Name(), ".json") // Remove suffix
-		decString, baseErr := base64.StdEncoding.DecodeString(fileName)
-		if baseErr != nil {
-			cblogger.Errorf("Failed to Decode the Filename : %s", fileName)
-			return nil, baseErr
+		// Skip a file that the S/G handler did not write: it is not a S/G.
+		sgFileName, ok := decodeSGFileName(file.Name())
+		if file.IsDir() || !ok {
+			continue
 		}
-		sgFileName := string(decString)
 
 		iid := &irs.IID{
 			NameId:   sgFileName,

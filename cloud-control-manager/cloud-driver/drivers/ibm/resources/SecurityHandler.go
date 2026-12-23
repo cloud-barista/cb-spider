@@ -168,10 +168,9 @@ func (securityHandler *IbmSecurityHandler) ListSecurity() ([]*irs.SecurityInfo, 
 		for _, securityGroup := range securityGroups.SecurityGroups {
 			securityInfo, err := securityHandler.setSecurityGroupInfo(securityGroup)
 			if err != nil {
-				getErr := errors.New(fmt.Sprintf("Failed to List Security. err = %s", err.Error()))
-				cblogger.Error(getErr.Error())
-				LoggingError(hiscallInfo, getErr)
-				return nil, getErr
+				// Keep the security group with the fields of the list response, and report the failed conversion.
+				cblogger.Error(err)
+				securityInfo.KeyValueList = append(securityInfo.KeyValueList, irs.KeyValue{Key: securityLookupErrorKey, Value: err.Error()})
 			}
 
 			// Include all security groups (including NLB and FileSystem SGs)
@@ -269,20 +268,27 @@ func (securityHandler *IbmSecurityHandler) DeleteSecurity(securityIID irs.IID) (
 	}
 }
 
+// securityLookupErrorKey is the KeyValueList key that ListSecurity sets on a security group whose details could not be read.
+const securityLookupErrorKey = "LookupError"
+
 func (securityHandler *IbmSecurityHandler) setSecurityGroupInfo(securityGroup vpcv1.SecurityGroup) (irs.SecurityInfo, error) {
 	securityInfo := irs.SecurityInfo{
 		IId: irs.IID{
-			NameId:   *securityGroup.Name,
-			SystemId: *securityGroup.ID,
+			NameId:   ibmStringValue(securityGroup.Name),
+			SystemId: ibmStringValue(securityGroup.ID),
 		},
-		VpcIID: irs.IID{
-			NameId:   *securityGroup.VPC.Name,
-			SystemId: *securityGroup.VPC.ID,
-		},
+	}
+	if securityGroup.VPC != nil {
+		securityInfo.VpcIID = irs.IID{
+			NameId:   ibmStringValue(securityGroup.VPC.Name),
+			SystemId: ibmStringValue(securityGroup.VPC.ID),
+		}
 	}
 	ruleList, err := setRule(securityGroup)
 	if err != nil {
-		return irs.SecurityInfo{}, err
+		// Return the base fields with the error: ListSecurity keeps the group, the others fail.
+		securityInfo.KeyValueList = irs.StructToKeyValueList(securityGroup)
+		return securityInfo, fmt.Errorf("failed to convert the rules of the security group %s: %w", securityInfo.IId.NameId, err)
 	}
 	securityInfo.SecurityRules = &ruleList
 
@@ -294,9 +300,9 @@ func (securityHandler *IbmSecurityHandler) setSecurityGroupInfo(securityGroup vp
 		SearchService:  securityHandler.SearchService,
 	}
 
-	tags, err := listTagWithKnownCRN(&tagHandler, irs.SG, irs.IID{SystemId: *securityGroup.ID}, securityGroup.CRN) // CRN is in hand: skips re-reading the resource
+	tags, err := listTagWithKnownCRN(&tagHandler, irs.SG, irs.IID{SystemId: securityInfo.IId.SystemId}, securityGroup.CRN) // CRN is in hand: skips re-reading the resource
 	if err != nil {
-		cblogger.Warn("Failed to get tags of the security group (" + *securityGroup.Name + "). err = " + err.Error())
+		cblogger.Warn("Failed to get tags of the security group (" + securityInfo.IId.NameId + "). err = " + err.Error())
 	}
 
 	securityInfo.TagList = tags

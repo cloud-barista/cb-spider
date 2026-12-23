@@ -548,7 +548,9 @@ func (handler *OpenStackRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 		for _, inst := range instanceList {
 			info, err := handler.convertInstanceToRDBMSInfo(&inst, volumeTypes[inst.ID])
 			if err != nil {
-				return false, err
+				// Keep the instance from the list response and report what could not be read.
+				cblogger.Error(err)
+				info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: rdbmsLookupErrorKey, Value: err.Error()})
 			}
 			rdbmsList = append(rdbmsList, &info)
 		}
@@ -681,7 +683,7 @@ func (handler *OpenStackRDBMSHandler) resolveFlavorRef(spec string) (string, err
 
 func (handler *OpenStackRDBMSHandler) resolveFlavorName(flavorID string) (string, error) {
 	if flavorID == "" {
-		return "", errors.New("flavor ID is empty")
+		return "", fmt.Errorf("the flavor ID is empty: %w", errFlavorNotFound)
 	}
 	if handler.ComputeClient == nil {
 		return "", fmt.Errorf("resolveFlavorName: ComputeClient is not available; cannot resolve flavor ID '%s' to name", flavorID)
@@ -700,7 +702,7 @@ func (handler *OpenStackRDBMSHandler) resolveFlavorName(flavorID string) (string
 			return f.Name, nil
 		}
 	}
-	return "", fmt.Errorf("flavor ID '%s' not found; available: %s", flavorID, joinFlavorNames(flavorList))
+	return "", fmt.Errorf("flavor ID '%s': %w; available: %s", flavorID, errFlavorNotFound, joinFlavorNames(flavorList))
 }
 
 // joinFlavorNames returns a comma-separated list of flavor names for error messages.
@@ -957,12 +959,21 @@ func extractVolumeTypesFromPageBody(body interface{}) map[string]string {
 	return result
 }
 
+// rdbmsLookupErrorKey is the KeyValueList key that ListRDBMS sets on an instance whose details could not be read.
+const rdbmsLookupErrorKey = "LookupError"
+
+// errFlavorNotFound means the flavor of an instance is no longer in the flavor catalog.
+var errFlavorNotFound = errors.New("flavor not found")
+
 // convertInstanceToRDBMSInfo converts a Trove Instance to RDBMSInfo.
 // volumeType is passed explicitly because gophercloud's Volume struct omits the Type field.
+// It always returns the instance info. When the flavor name cannot be
+// resolved because the flavor lookup failed, DBSpec is left empty and the error is returned
+// with the info; a flavor that is no longer in the catalog only leaves DBSpec empty.
 func (handler *OpenStackRDBMSHandler) convertInstanceToRDBMSInfo(inst *instances.Instance, volumeType string) (irs.RDBMSInfo, error) {
-	flavorName, err := handler.resolveFlavorName(inst.Flavor.ID)
-	if err != nil {
-		return irs.RDBMSInfo{}, err
+	flavorName, flavorErr := handler.resolveFlavorName(inst.Flavor.ID)
+	if errors.Is(flavorErr, errFlavorNotFound) {
+		flavorName, flavorErr = "", nil
 	}
 
 	// Extract endpoint: prefer public-type address (is_public floating IP), then any address.
@@ -1033,7 +1044,7 @@ func (handler *OpenStackRDBMSHandler) convertInstanceToRDBMSInfo(inst *instances
 			{Key: "Hostname", Value: inst.Hostname},
 			{Key: "VolumeUsed", Value: fmt.Sprintf("%.2f", inst.Volume.Used)},
 		},
-	}, nil
+	}, flavorErr
 }
 
 // convertTroveStatusToRDBMSStatus maps Trove status strings to RDBMSStatus.

@@ -197,10 +197,14 @@ func (diskHandler *KtCloudDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 		// if !strings.Contains(volume.Name, "ROOT-") && !strings.Contains(volume.Name, "DATA-"){ // When need filtering
 		volumeInfo, err := diskHandler.mappingDiskInfo(&volume)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Get Disk Info list!! : [%v] ", err)
-			cblogger.Error(newErr.Error())
-			LoggingError(callLogInfo, newErr)
-			return nil, newErr
+			// Keep the disk: one failed detail lookup must not fail the whole list.
+			cblogger.Errorf("Failed to Get Disk Info : [%v]", err)
+			LoggingError(callLogInfo, err)
+			volumeInfo = irs.DiskInfo{
+				IId:          irs.IID{NameId: volume.Name, SystemId: volume.ID},
+				Zone:         diskHandler.RegionInfo.Zone,
+				KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+			}
 		}
 		volumeInfoList = append(volumeInfoList, &volumeInfo)
 	}
@@ -579,12 +583,12 @@ func (diskHandler *KtCloudDiskHandler) mappingDiskInfo(volume *ktsdk.Volume) (ir
 	cblogger.Info("KT Cloud Driver: called mappingDiskInfo()")
 	cblogger.Infof("# Given Volume State on KT Cloud : %s", volume.State) // Not Correct!!
 
-	volumeIID := irs.IID{SystemId: volume.ID}
-	curStatus, err := diskHandler.getDiskStatus(volumeIID)
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Get the Disk Status : [%v] ", err)
-		cblogger.Error(newErr.Error())
-		return irs.DiskInfo{}, newErr
+	// Take the status from the given volume, as getDiskStatus does, instead of reading the volume again:
+	// a volume deleted after the list call would otherwise fail the whole list.
+	// Note) The 'state' value of volume info (from KT Cloud) does not indicate whether it is attached.
+	curStatus := convertDiskStatus("allocated")
+	if !strings.EqualFold(volume.VMId, "") {
+		curStatus = convertDiskStatus("attached")
 	}
 
 	var convertedTime time.Time

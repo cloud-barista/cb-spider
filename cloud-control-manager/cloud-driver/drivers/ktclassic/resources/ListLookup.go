@@ -1,0 +1,34 @@
+// The CB-Spider is a sub-Framework of the Cloud-Barista Multi-Cloud Project.
+// The CB-Spider Mission is to connect all the clouds with a single interface.
+//
+//      * Cloud-Barista: https://github.com/cloud-barista
+
+package resources
+
+import (
+	"encoding/base64"
+	"strings"
+
+	irs "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
+)
+
+// listLookupErrorKey is the KeyValueList key that a List function sets on an item whose details could not be read.
+const listLookupErrorKey = "LookupError"
+
+// lookupErrorKV returns the KeyValue that marks a list item whose details could not be read.
+func lookupErrorKV(err error) irs.KeyValue {
+	return irs.KeyValue{Key: listLookupErrorKey, Value: err.Error()}
+}
+
+// decodeSGFileName returns the S/G name stored in a local S/G file name.
+// It returns false for a file that was not written by the S/G handler (no ".json" suffix or not base64).
+func decodeSGFileName(fileName string) (string, bool) {
+	if !strings.HasSuffix(fileName, ".json") {
+		return "", false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSuffix(fileName, ".json"))
+	if err != nil || len(decoded) == 0 {
+		return "", false
+	}
+	return string(decoded), true
+}

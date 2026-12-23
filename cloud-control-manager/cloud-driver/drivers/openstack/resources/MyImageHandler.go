@@ -172,7 +172,11 @@ func convertImageMetaData(image images.Image) (ImageMetaData, error) {
 func CheckSnapshot(image images.Image) (bool, error) {
 	metadata, err := convertImageMetaData(image)
 	if err != nil {
-		return false, err
+		// One image with an unexpected property value must not fail the image lists:
+		// decide from the image_type property alone.
+		cblogger.Infof("failed to decode the properties of image %s, checking image_type only: %s", image.ID, err.Error())
+		imageType, _ := image.Properties["image_type"].(string)
+		return imageType == "snapshot", nil
 	}
 	if metadata.ImageType == "snapshot" {
 		return true, nil

@@ -120,19 +120,20 @@ func (h *OracleDiskHandler) volumeToDiskInfo(v core.Volume) (irs.DiskInfo, error
 		info.DiskSize = strconv.FormatInt(*v.SizeInGBs, 10)
 	}
 
+	// FreeformTags → TagList
+	for k, val := range v.FreeformTags {
+		info.TagList = append(info.TagList, irs.KeyValue{Key: k, Value: val})
+	}
+
 	// Determine if the volume is currently attached
 	att, attached, err := h.activeAttachmentForVolume(stringValue(v.Id))
 	if err != nil {
-		return irs.DiskInfo{}, err
+		// Return the volume info with the error, so ListDisk can keep the volume.
+		return info, err
 	}
 	if attached {
 		info.Status = irs.DiskAttached
 		info.OwnerVM = irs.IID{SystemId: stringValue(att.GetInstanceId())}
-	}
-
-	// FreeformTags → TagList
-	for k, val := range v.FreeformTags {
-		info.TagList = append(info.TagList, irs.KeyValue{Key: k, Value: val})
 	}
 	return info, nil
 }
@@ -146,8 +147,14 @@ func (h *OracleDiskHandler) listAllVolumes() ([]core.Volume, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to list volumes: %w", err)
 		}
-		all = append(all, resp.Items...)
-		if resp.OpcNextPage == nil {
+		for _, v := range resp.Items {
+			// A TERMINATED volume is gone; OCI keeps listing it for a while.
+			if v.LifecycleState == core.VolumeLifecycleStateTerminated {
+				continue
+			}
+			all = append(all, v)
+		}
+		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
 			break
 		}
 		req.Page = resp.OpcNextPage
@@ -284,7 +291,11 @@ func (h *OracleDiskHandler) CreateDisk(diskReqInfo irs.DiskInfo) (irs.DiskInfo, 
 	if volume.LifecycleState == core.VolumeLifecycleStateFaulty {
 		return irs.DiskInfo{}, fmt.Errorf("volume creation failed: volume is in FAULTY state")
 	}
-	return h.volumeToDiskInfo(volume)
+	info, err := h.volumeToDiskInfo(volume)
+	if err != nil {
+		return irs.DiskInfo{}, err
+	}
+	return info, nil
 }
 
 // ListDisk returns all block volumes in the compartment.
@@ -297,12 +308,16 @@ func (h *OracleDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 	for i := range volumes {
 		info, err := h.volumeToDiskInfo(volumes[i])
 		if err != nil {
-			return nil, err
+			// Keep the volume from the list response and report what could not be read.
+			info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: diskLookupErrorKey, Value: err.Error()})
 		}
 		result = append(result, &info)
 	}
 	return result, nil
 }
+
+// diskLookupErrorKey is the KeyValueList key that ListDisk sets on a volume whose details could not be read.
+const diskLookupErrorKey = "LookupError"
 
 // GetDisk returns info for a specific block volume identified by IID.
 func (h *OracleDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, error) {
@@ -310,7 +325,11 @@ func (h *OracleDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, error) {
 	if err != nil {
 		return irs.DiskInfo{}, err
 	}
-	return h.volumeToDiskInfo(volume)
+	info, err := h.volumeToDiskInfo(volume)
+	if err != nil {
+		return irs.DiskInfo{}, err
+	}
+	return info, nil
 }
 
 // ChangeDiskSize resizes a block volume (OCI only allows increasing size).
