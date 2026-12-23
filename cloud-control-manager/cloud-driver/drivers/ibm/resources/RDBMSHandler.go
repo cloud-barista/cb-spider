@@ -706,13 +706,9 @@ func (handler *IbmRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 		return nil, err
 	}
 	for _, inst := range mysqlInstances {
-		info := handler.convertResourceInstanceToRDBMSInfo(&inst)
-		if err := handler.enrichRDBMSInfoFromCloudDB(&info, &inst); err != nil {
-			hiscallInfo.ElapsedTime = call.Elapsed(start)
-			LoggingError(hiscallInfo, err)
-			return nil, err
+		if info, keep := handler.listItemRDBMSInfo(&inst); keep {
+			rdbmsList = append(rdbmsList, &info)
 		}
-		rdbmsList = append(rdbmsList, &info)
 	}
 
 	// List PostgreSQL instances
@@ -725,19 +721,49 @@ func (handler *IbmRDBMSHandler) ListRDBMS() ([]*irs.RDBMSInfo, error) {
 		return nil, err
 	}
 	for _, inst := range pgInstances {
-		info := handler.convertResourceInstanceToRDBMSInfo(&inst)
-		if err := handler.enrichRDBMSInfoFromCloudDB(&info, &inst); err != nil {
-			hiscallInfo.ElapsedTime = call.Elapsed(start)
-			LoggingError(hiscallInfo, err)
-			return nil, err
+		if info, keep := handler.listItemRDBMSInfo(&inst); keep {
+			rdbmsList = append(rdbmsList, &info)
 		}
-		rdbmsList = append(rdbmsList, &info)
 	}
 
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	calllogger.Info(call.String(hiscallInfo))
 
 	return rdbmsList, nil
+}
+
+// rdbmsLookupErrorKey is the KeyValueList key that ListRDBMS sets on an instance whose details could not be read.
+const rdbmsLookupErrorKey = "LookupError"
+
+// listItemRDBMSInfo builds the ListRDBMS item of a listed instance. When the Cloud Databases
+// details cannot be read, the instance is left out only if it no longer exists; otherwise it is
+// kept with the fields of the list response and the failure in its KeyValueList.
+func (handler *IbmRDBMSHandler) listItemRDBMSInfo(inst *resourcecontrollerv2.ResourceInstance) (irs.RDBMSInfo, bool) {
+	info := handler.convertResourceInstanceToRDBMSInfo(inst)
+	enrichErr := handler.enrichRDBMSInfoFromCloudDB(&info, inst)
+	if enrichErr == nil {
+		return info, true
+	}
+	if handler.isRDBMSGone(info.IId.SystemId) {
+		cblogger.Infof("ListRDBMS: RDBMS %s is gone, so it is left out: %v", info.IId.NameId, enrichErr)
+		return irs.RDBMSInfo{}, false
+	}
+	cblogger.Error(enrichErr)
+	info = handler.convertResourceInstanceToRDBMSInfo(inst)
+	info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: rdbmsLookupErrorKey, Value: enrichErr.Error()})
+	return info, true
+}
+
+// isRDBMSGone reports whether the resource instance no longer exists: HTTP 404/410, or a removed state.
+func (handler *IbmRDBMSHandler) isRDBMSGone(instanceID string) bool {
+	if instanceID == "" {
+		return false
+	}
+	result, resp, err := handler.ResourceController.GetResourceInstance(&resourcecontrollerv2.GetResourceInstanceOptions{ID: &instanceID})
+	if err != nil {
+		return resp != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone)
+	}
+	return result != nil && result.State != nil && isIBMInstanceRemovedState(*result.State)
 }
 
 func (handler *IbmRDBMSHandler) GetRDBMS(rdbmsIID irs.IID) (irs.RDBMSInfo, error) {

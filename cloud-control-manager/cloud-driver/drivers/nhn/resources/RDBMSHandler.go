@@ -484,6 +484,9 @@ func (handler *NhnCloudRDBMSHandler) getRDSWithEndpoint(ctx context.Context, end
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("NHN Cloud RDS API returned HTTP status %s: %w", resp.Status, errNhnRDSNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("NHN Cloud RDS API returned HTTP status %s", resp.Status)
 	}
@@ -497,6 +500,15 @@ func (handler *NhnCloudRDBMSHandler) getRDSWithEndpoint(ctx context.Context, end
 		return fmt.Errorf("failed to decode NHN Cloud RDS API response: %w", err)
 	}
 	return nil
+}
+
+// errNhnRDSNotFound marks an NHN Cloud RDS API call that returned HTTP 404.
+var errNhnRDSNotFound = errors.New("resource not found")
+
+// isNhnRDSInstanceDeleted reports whether a listed instance is already deleted:
+// the RDS list can still return a deleted instance with the status DELETED.
+func isNhnRDSInstanceDeleted(inst nhnRDSDBInstance) bool {
+	return strings.EqualFold(inst.DBInstanceStatus, "DELETED")
 }
 
 func (handler *NhnCloudRDBMSHandler) rdsEndpoint() (string, error) {
@@ -597,6 +609,9 @@ func (handler *NhnCloudRDBMSHandler) ListIID() ([]*irs.IID, error) {
 		return nil, err
 	}
 	for _, inst := range mysqlResult.DBInstances {
+		if isNhnRDSInstanceDeleted(inst) {
+			continue
+		}
 		iidList = append(iidList, &irs.IID{
 			NameId:   inst.DBInstanceName,
 			SystemId: inst.DBInstanceId,
@@ -609,6 +624,9 @@ func (handler *NhnCloudRDBMSHandler) ListIID() ([]*irs.IID, error) {
 		cblogger.Warnf("[NHN RDS] ListIID: MariaDB endpoint unavailable (non-fatal): %v", err)
 	} else if err := checkRDSResponseHeader(mariaResult.Header); err == nil {
 		for _, inst := range mariaResult.DBInstances {
+			if isNhnRDSInstanceDeleted(inst) {
+				continue
+			}
 			iidList = append(iidList, &irs.IID{
 				NameId:   inst.DBInstanceName,
 				SystemId: inst.DBInstanceId,
@@ -929,6 +947,9 @@ func (handler *NhnCloudRDBMSHandler) buildRDBMSInfoList(ctx context.Context, end
 	// deleted) must not fail the whole list: keep the instance with the fields fetched
 	// so far, and report the failure in its KeyValueList (key rdbmsLookupErrorKey).
 	for _, listInst := range instances {
+		if isNhnRDSInstanceDeleted(listInst) {
+			continue // already deleted
+		}
 		var lookupErr error
 		inst := listInst
 		var detail nhnRDSGetInstanceResponse
@@ -937,6 +958,11 @@ func (handler *NhnCloudRDBMSHandler) buildRDBMSInfoList(ctx context.Context, end
 			detailErr = checkRDSResponseHeader(detail.Header)
 		}
 		var enrichment nhnRDSEnrichmentData
+		if errors.Is(detailErr, errNhnRDSNotFound) {
+			// The instance itself is gone (HTTP 404): leave it out of the list.
+			cblogger.Infof("[NHN RDS] ListRDBMS: instance '%s' is gone, so it is left out: %v", listInst.DBInstanceId, detailErr)
+			continue
+		}
 		if detailErr != nil {
 			cblogger.Warnf("[NHN RDS] ListRDBMS: failed to get details for instance '%s'; using the list fields only: %v", listInst.DBInstanceId, detailErr)
 			lookupErr = fmt.Errorf("failed to get instance details: %w", detailErr)

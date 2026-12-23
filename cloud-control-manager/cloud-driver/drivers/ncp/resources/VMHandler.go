@@ -854,11 +854,14 @@ func (vmHandler *NcpVpcVMHandler) ListVMStatus() ([]*irs.VMStatusInfo, error) {
 
 	var vmStatusList []*irs.VMStatusInfo
 	for _, vm := range result.ServerInstanceList {
-		vmStatus, _ := convertVMStatusString(*vm.ServerInstanceStatusName)
+		if vm == nil {
+			continue
+		}
+		vmStatus, _ := convertVMStatusString(ncloud.StringValue(vm.ServerInstanceStatusName))
 		vmStatusInfo := irs.VMStatusInfo{
 			IId: irs.IID{
-				NameId:   *vm.ServerName,
-				SystemId: *vm.ServerInstanceNo,
+				NameId:   ncloud.StringValue(vm.ServerName),
+				SystemId: ncloud.StringValue(vm.ServerInstanceNo),
 			},
 			VmStatus: vmStatus,
 		}
@@ -892,25 +895,50 @@ func (vmHandler *NcpVpcVMHandler) ListVM() ([]*irs.VMInfo, error) {
 
 	var vmInfoList []*irs.VMInfo
 	for _, vm := range result.ServerInstanceList {
-		curStatus, statusErr := vmHandler.GetVMStatus(irs.IID{SystemId: *vm.ServerInstanceNo})
-		if statusErr != nil {
-			newErr := fmt.Errorf("Failed to Get the Status of VM : [%s], [%v]", *vm.ServerInstanceNo, statusErr.Error())
-			cblogger.Error(newErr.Error())
-			return nil, newErr
+		if vm == nil {
+			continue
 		}
-		cblogger.Infof("===> VM Status : [%s]", string(curStatus))
-
-		if (string(curStatus) != "Creating") && (string(curStatus) != "Terminating") {
-			cblogger.Infof("===> The VM Status not 'Creating' or 'Terminating', you can get the VM info.")
-			vmInfo, error := vmHandler.GetVM(irs.IID{SystemId: *vm.ServerInstanceNo})
-			if error != nil {
-				cblogger.Error(error.Error())
-				return nil, error
+		// Build each item from the list response instead of getting every VM again.
+		// VMs in the Creating and Terminating states still exist, so they are listed with their status.
+		vmInfo, mapErr := vmHandler.mappingVMInfo(vm)
+		if mapErr != nil {
+			vmID := ncloud.StringValue(vm.ServerInstanceNo)
+			if vmHandler.isVMGone(vmID) {
+				cblogger.Infof("The VM [%s] is gone, so it is left out of the list", vmID)
+				continue
 			}
-			vmInfoList = append(vmInfoList, &vmInfo)
+			cblogger.Errorf("Failed to get the details of the VM [%s] : [%v]", vmID, mapErr)
+			vmInfo = irs.VMInfo{
+				IId:          irs.IID{NameId: ncloud.StringValue(vm.ServerName), SystemId: vmID},
+				Region:       irs.RegionInfo{Region: ncloud.StringValue(vm.RegionCode), Zone: ncloud.StringValue(vm.ZoneCode)},
+				VMSpecName:   ncloud.StringValue(vm.ServerSpecCode),
+				VpcIID:       irs.IID{SystemId: ncloud.StringValue(vm.VpcNo)},
+				SubnetIID:    irs.IID{SystemId: ncloud.StringValue(vm.SubnetNo)},
+				KeyValueList: []irs.KeyValue{{Key: vmLookupErrorKey, Value: "failed to get the VM details: " + mapErr.Error()}},
+			}
 		}
+		vmInfoList = append(vmInfoList, &vmInfo)
 	}
 	return vmInfoList, nil
+}
+
+// vmLookupErrorKey is the KeyValueList key that ListVM sets on a VM whose details could not be read.
+const vmLookupErrorKey = "LookupError"
+
+// isVMGone reports whether the VM is no longer listed by NCP. Lookup errors are not treated as gone.
+func (vmHandler *NcpVpcVMHandler) isVMGone(vmID string) bool {
+	if vmID == "" {
+		return false
+	}
+	instanceReq := vserver.GetServerInstanceListRequest{
+		RegionCode:           ncloud.String(vmHandler.RegionInfo.Region),
+		ServerInstanceNoList: []*string{ncloud.String(vmID)},
+	}
+	result, err := vmHandler.VMClient.V2Api.GetServerInstanceList(&instanceReq)
+	if err != nil || result == nil {
+		return false
+	}
+	return len(result.ServerInstanceList) == 0
 }
 
 func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInstance) (irs.VMInfo, error) {
@@ -919,7 +947,7 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 	var publicIp *string
 	var privateIp *string
 
-	convertedTime, err := convertTimeFormat(*NcpInstance.CreateDate)
+	convertedTime, err := convertTimeFormat(ncloud.StringValue(NcpInstance.CreateDate))
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Convert the Time Format!!")
 		cblogger.Error(newErr.Error())
@@ -967,26 +995,26 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 	// PublicIpID : Using for deleting the PublicIP
 	vmInfo := irs.VMInfo{
 		IId: irs.IID{
-			NameId:   *NcpInstance.ServerName,
-			SystemId: *NcpInstance.ServerInstanceNo,
+			NameId:   ncloud.StringValue(NcpInstance.ServerName),
+			SystemId: ncloud.StringValue(NcpInstance.ServerInstanceNo),
 		},
 
 		StartTime: convertedTime,
 
 		// (Ref) NCP region/zone info. Ex) Region: "KR", Zone: "KR-2"
 		Region: irs.RegionInfo{
-			Region: *NcpInstance.RegionCode,
-			Zone:   *NcpInstance.ZoneCode,
+			Region: ncloud.StringValue(NcpInstance.RegionCode),
+			Zone:   ncloud.StringValue(NcpInstance.ZoneCode),
 		},
 
 		ImageIId: irs.IID{
-			NameId:   *NcpInstance.ServerImageNo,
-			SystemId: *NcpInstance.ServerImageNo,
+			NameId:   ncloud.StringValue(NcpInstance.ServerImageNo),
+			SystemId: ncloud.StringValue(NcpInstance.ServerImageNo),
 		},
 
-		VMSpecName:     ncloud.StringValue(NcpInstance.ServerSpecCode), // Old : ~.ServerProductCode
-		VpcIID:         irs.IID{SystemId: *NcpInstance.VpcNo},          // Cauton!!) 'NameId: "N/A"' makes an Error on CB-Spider
-		SubnetIID:      irs.IID{SystemId: *NcpInstance.SubnetNo},       // Cauton!!) 'NameId: "N/A"' makes an Error on CB-Spider
+		VMSpecName:     ncloud.StringValue(NcpInstance.ServerSpecCode),              // Old : ~.ServerProductCode
+		VpcIID:         irs.IID{SystemId: ncloud.StringValue(NcpInstance.VpcNo)},    // Cauton!!) 'NameId: "N/A"' makes an Error on CB-Spider
+		SubnetIID:      irs.IID{SystemId: ncloud.StringValue(NcpInstance.SubnetNo)}, // Cauton!!) 'NameId: "N/A"' makes an Error on CB-Spider
 		KeyPairIId:     irs.IID{NameId: ncloud.StringValue(NcpInstance.LoginKeyName), SystemId: ncloud.StringValue(NcpInstance.LoginKeyName)},
 		PublicIP:       *publicIp,
 		PrivateIP:      *privateIp,
@@ -1073,8 +1101,8 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 	}
 
 	// Set the VM Image Info
-	if !strings.EqualFold(*NcpInstance.ServerImageNo, "") {
-		isPublicImage, known, err := vmHandler.probePublicImageTypeQuiet(*NcpInstance.ServerImageNo) // Caution!! : Not '*NcpInstance.ServerImageProductCode'
+	if !strings.EqualFold(ncloud.StringValue(NcpInstance.ServerImageNo), "") {
+		isPublicImage, known, err := vmHandler.probePublicImageTypeQuiet(ncloud.StringValue(NcpInstance.ServerImageNo)) // Caution!! : Not '*NcpInstance.ServerImageProductCode'
 		if err != nil {
 			cblogger.Debugf("Failed to Check Whether the Image is Public Image (quiet mode): %v", err)
 			vmInfo.ImageType = "NA"

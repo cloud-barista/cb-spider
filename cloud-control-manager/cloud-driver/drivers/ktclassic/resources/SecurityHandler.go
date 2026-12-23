@@ -234,19 +234,26 @@ func (securityHandler *KtCloudSecurityHandler) ListSecurity() ([]*irs.SecurityIn
 	}
 
 	for _, file := range dirFiles {
-		fileName := strings.TrimSuffix(file.Name(), ".json") // remove suffix
-		decString, baseErr := base64.StdEncoding.DecodeString(fileName)
-		if baseErr != nil {
-			cblogger.Errorf("Failed to Decode the Filename : %s", fileName)
-			return []*irs.SecurityInfo{}, baseErr
+		// Skip a file that the S/G handler did not write: it is not a S/G.
+		sgFileName, ok := decodeSGFileName(file.Name())
+		if file.IsDir() || !ok {
+			cblogger.Warnf("Skipping the file that is not a S/G file : %s", file.Name())
+			continue
 		}
-		sgFileName := string(decString)
 		securityIID.SystemId = sgFileName
 
 		sgInfo, err := securityHandler.GetSecurity(irs.IID{SystemId: securityIID.SystemId})
 		if err != nil {
-			cblogger.Errorf("Failed to Find the SecurityGroup : %s", securityIID.SystemId)
-			return []*irs.SecurityInfo{}, err
+			if errors.Is(err, os.ErrNotExist) {
+				cblogger.Infof("Skipping the S/G deleted while listing : %s", sgFileName)
+				continue
+			}
+			// Keep the S/G: one unreadable S/G must not fail the whole list.
+			cblogger.Errorf("Failed to Get the SecurityGroup %s : [%v]", sgFileName, err)
+			sgInfo = irs.SecurityInfo{
+				IId:          irs.IID{NameId: sgFileName, SystemId: sgFileName},
+				KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+			}
 		}
 		securityGroupList = append(securityGroupList, &sgInfo)
 	}
@@ -374,13 +381,11 @@ func (securityHandler *KtCloudSecurityHandler) ListIID() ([]*irs.IID, error) {
 
 	var iidList []*irs.IID
 	for _, file := range dirFiles {
-		fileName := strings.TrimSuffix(file.Name(), ".json") // Remove suffix
-		decString, baseErr := base64.StdEncoding.DecodeString(fileName)
-		if baseErr != nil {
-			cblogger.Errorf("Failed to Decode the Filename : %s", fileName)
-			return nil, baseErr
+		// Skip a file that the S/G handler did not write: it is not a S/G.
+		sgFileName, ok := decodeSGFileName(file.Name())
+		if file.IsDir() || !ok {
+			continue
 		}
-		sgFileName := string(decString)
 
 		iid := &irs.IID{
 			NameId:   sgFileName,

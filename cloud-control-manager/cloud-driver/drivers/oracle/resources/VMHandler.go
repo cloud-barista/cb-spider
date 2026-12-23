@@ -239,13 +239,22 @@ func (handler *OracleVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	}
 	infos := make([]*irs.VMInfo, 0, len(instances))
 	for _, instance := range instances {
-		info, err := handler.vmInfo(instance)
-		if err == nil {
-			infos = append(infos, &info)
+		// Do not wait for a primary VNIC here: a VM that is being created or terminated may
+		// have none, and its NIC fields are left empty.
+		info, err := handler.buildVMInfo(instance, 0)
+		if err != nil && !errors.Is(err, errNoPrimaryVnic) {
+			info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: err.Error()})
 		}
+		infos = append(infos, &info)
 	}
 	return infos, nil
 }
+
+// vmLookupErrorKey is the KeyValueList key that ListVM sets on a VM whose details could not be read.
+const vmLookupErrorKey = "LookupError"
+
+// errNoPrimaryVnic means the instance has no primary VNIC attachment (yet, or any more).
+var errNoPrimaryVnic = errors.New("primary VNIC attachment not found")
 
 func (handler *OracleVMHandler) GetVM(iid irs.IID) (irs.VMInfo, error) {
 	instance, err := handler.getInstance(iid)
@@ -304,7 +313,13 @@ func (handler *OracleVMHandler) listInstances() ([]core.Instance, error) {
 		if err != nil {
 			return nil, statusErr("failed to list Oracle instances", err)
 		}
-		items = append(items, resp.Items...)
+		for _, item := range resp.Items {
+			// A TERMINATED instance is gone; OCI keeps listing it for a while.
+			if item.LifecycleState == core.InstanceLifecycleStateTerminated {
+				continue
+			}
+			items = append(items, item)
+		}
 		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
 			return items, nil
 		}
@@ -358,10 +373,21 @@ func (handler *OracleVMHandler) imageTypeForID(imageID string) irs.ImageType {
 }
 
 func (handler *OracleVMHandler) vmInfo(instance core.Instance) (irs.VMInfo, error) {
-	vnic, subnetID, vcnID, err := handler.primaryVnic(stringValue(instance.Id))
+	info, err := handler.buildVMInfo(instance, primaryVnicWait)
 	if err != nil {
 		return irs.VMInfo{}, err
 	}
+	return info, nil
+}
+
+// primaryVnicWait is how long GetVM waits for the primary VNIC of a new instance.
+const primaryVnicWait = 5 * time.Minute
+
+// buildVMInfo always returns the instance info. When the primary VNIC cannot be read
+// (waiting up to vnicWait for it to appear), the network fields are left empty and the
+// error is returned with the info.
+func (handler *OracleVMHandler) buildVMInfo(instance core.Instance, vnicWait time.Duration) (irs.VMInfo, error) {
+	vnic, subnetID, vcnID, vnicErr := handler.primaryVnic(stringValue(instance.Id), vnicWait)
 	imageID := stringValue(instance.ImageId)
 	if source, ok := instance.SourceDetails.(core.InstanceSourceViaImageDetails); ok {
 		imageID = stringValue(source.ImageId)
@@ -374,7 +400,11 @@ func (handler *OracleVMHandler) vmInfo(instance core.Instance) (irs.VMInfo, erro
 	}
 	dataDisks := handler.dataDisksForInstance(stringValue(instance.Id))
 	imageType := handler.imageTypeForID(imageID)
-	return irs.VMInfo{IId: irs.IID{NameId: stringValue(instance.DisplayName), SystemId: stringValue(instance.Id)}, StartTime: timeValue(instance.TimeCreated), Region: irs.RegionInfo{Region: handler.Region.Region, Zone: stringValue(instance.AvailabilityDomain)}, ImageType: imageType, ImageIId: irs.IID{SystemId: imageID, NameId: imageID}, VMSpecName: stringValue(instance.Shape), VpcIID: irs.IID{SystemId: vcnID}, SubnetIID: irs.IID{SystemId: subnetID}, SecurityGroupIIds: nsgIIDs(vnic.NsgIds), KeyPairIId: irs.IID{NameId: keyPairName, SystemId: keyPairName}, RootDiskType: "default", RootDiskSize: "default", RootDeviceName: "boot", DataDiskIIDs: dataDisks, VMUserId: vmUserID, NICs: []irs.VMNICInfo{{IId: irs.IID{NameId: stringValue(vnic.Id), SystemId: stringValue(vnic.Id)}}}, PublicIP: stringValue(vnic.PublicIp), PrivateIP: stringValue(vnic.PrivateIp), Platform: platform, AccessPoint: accessPoint(stringValue(vnic.PublicIp)), TagList: tagList(instance.FreeformTags)}, nil
+	info := irs.VMInfo{IId: irs.IID{NameId: stringValue(instance.DisplayName), SystemId: stringValue(instance.Id)}, StartTime: timeValue(instance.TimeCreated), Region: irs.RegionInfo{Region: handler.Region.Region, Zone: stringValue(instance.AvailabilityDomain)}, ImageType: imageType, ImageIId: irs.IID{SystemId: imageID, NameId: imageID}, VMSpecName: stringValue(instance.Shape), VpcIID: irs.IID{SystemId: vcnID}, SubnetIID: irs.IID{SystemId: subnetID}, SecurityGroupIIds: nsgIIDs(vnic.NsgIds), KeyPairIId: irs.IID{NameId: keyPairName, SystemId: keyPairName}, RootDiskType: "default", RootDiskSize: "default", RootDeviceName: "boot", DataDiskIIDs: dataDisks, VMUserId: vmUserID, PublicIP: stringValue(vnic.PublicIp), PrivateIP: stringValue(vnic.PrivateIp), Platform: platform, AccessPoint: accessPoint(stringValue(vnic.PublicIp)), TagList: tagList(instance.FreeformTags)}
+	if vnic.Id != nil {
+		info.NICs = []irs.VMNICInfo{{IId: irs.IID{NameId: stringValue(vnic.Id), SystemId: stringValue(vnic.Id)}}}
+	}
+	return info, vnicErr
 }
 
 func cloudInitUserData(publicKey string) (string, error) {
@@ -387,8 +417,8 @@ func cloudInitUserData(publicKey string) (string, error) {
 	return base64.StdEncoding.EncodeToString([]byte(userData)), nil
 }
 
-func (handler *OracleVMHandler) primaryVnic(instanceID string) (core.Vnic, string, string, error) {
-	attachments, err := handler.waitPrimaryVnicAttachment(instanceID)
+func (handler *OracleVMHandler) primaryVnic(instanceID string, wait time.Duration) (core.Vnic, string, string, error) {
+	attachments, err := handler.waitPrimaryVnicAttachment(instanceID, wait)
 	if err != nil {
 		return core.Vnic{}, "", "", err
 	}
@@ -439,9 +469,9 @@ func (handler *OracleVMHandler) waitForInstanceState(instanceID string, targets 
 	return core.Instance{}, fmt.Errorf("timeout waiting for instance %s to reach target state", instanceID)
 }
 
-func (handler *OracleVMHandler) waitPrimaryVnicAttachment(instanceID string) (core.ListVnicAttachmentsResponse, error) {
+func (handler *OracleVMHandler) waitPrimaryVnicAttachment(instanceID string, wait time.Duration) (core.ListVnicAttachmentsResponse, error) {
 	const apiTimeout = 30 * time.Second
-	deadline := time.Now().Add(5 * time.Minute)
+	deadline := time.Now().Add(wait)
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
 		attachments, err := handler.ComputeClient.ListVnicAttachments(ctx, core.ListVnicAttachmentsRequest{CompartmentId: common.String(handler.CompartmentID), InstanceId: common.String(instanceID)})
@@ -453,7 +483,7 @@ func (handler *OracleVMHandler) waitPrimaryVnicAttachment(instanceID string) (co
 			return attachments, nil
 		}
 		if time.Now().After(deadline) {
-			return core.ListVnicAttachmentsResponse{}, fmt.Errorf("Oracle primary VNIC attachment not found: %s", instanceID)
+			return core.ListVnicAttachmentsResponse{}, fmt.Errorf("%w: %s", errNoPrimaryVnic, instanceID)
 		}
 		time.Sleep(resourcePollInterval)
 	}

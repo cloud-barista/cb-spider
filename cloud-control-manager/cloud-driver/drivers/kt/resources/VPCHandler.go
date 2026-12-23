@@ -162,10 +162,14 @@ func (vpcHandler *KTVpcVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		for _, vpc := range vpcs {
 			vpcInfo, err := vpcHandler.mappingVpcInfo(&vpc)
 			if err != nil {
-				newErr := fmt.Errorf("Failed to Map the VPC Info : [%v]", err)
-				cblogger.Error(newErr.Error())
-				loggingError(callLogInfo, newErr)
-				return false, newErr
+				// Keep the VPC: a failed subnet lookup must not fail the whole list.
+				cblogger.Errorf("Failed to Map the VPC Info : [%v]", err)
+				loggingError(callLogInfo, err)
+				vpcInfo = &irs.VPCInfo{
+					IId:          irs.IID{NameId: vpc.Name, SystemId: vpc.VpcID},
+					IPv4_CIDR:    DefaultVpcCIDR,
+					KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+				}
 			}
 			vpcInfoList = append(vpcInfoList, vpcInfo)
 		}

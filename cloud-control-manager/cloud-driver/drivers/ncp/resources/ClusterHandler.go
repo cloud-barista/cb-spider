@@ -558,15 +558,19 @@ func (nvch *NcpVpcClusterHandler) ListCluster() (_ []*irs.ClusterInfo, retErr er
 
 	clusterInfoList := []*irs.ClusterInfo{}
 	for _, cluster := range clusterList {
-		if ncloud.StringValue(cluster.Status) == ncpClusterStatusReturned {
+		if cluster == nil || ncloud.StringValue(cluster.Status) == ncpClusterStatusReturned {
 			continue // already deleted
 		}
 		clusterInfo, err := nvch.convertCluster(cluster)
 		if err != nil {
-			listErr := fmt.Errorf("failed to get cluster %s: %v", ncloud.StringValue(cluster.Uuid), err)
-			cblogger.Error(listErr)
-			LoggingError(hiscallInfo, listErr)
-			return nil, listErr
+			// The cluster is in the list response, so keep it with the fields read from that response.
+			cblogger.Errorf("failed to get cluster %s: %v", ncloud.StringValue(cluster.Uuid), err)
+			clusterInfo = irs.ClusterInfo{
+				IId:          irs.IID{NameId: ncloud.StringValue(cluster.Name), SystemId: ncloud.StringValue(cluster.Uuid)},
+				Version:      ncloud.StringValue(cluster.K8sVersion),
+				Status:       convertNCPClusterStatus(ncloud.StringValue(cluster.Status)),
+				KeyValueList: []irs.KeyValue{{Key: clusterLookupErrorKey, Value: "failed to read the cluster details: " + err.Error()}},
+			}
 		}
 		clusterInfoList = append(clusterInfoList, &clusterInfo)
 	}
@@ -574,6 +578,9 @@ func (nvch *NcpVpcClusterHandler) ListCluster() (_ []*irs.ClusterInfo, retErr er
 	LoggingInfo(hiscallInfo, start)
 	return clusterInfoList, nil
 }
+
+// clusterLookupErrorKey is the KeyValueList key that ListCluster sets on a cluster whose details could not be read.
+const clusterLookupErrorKey = "LookupError"
 
 func (nvch *NcpVpcClusterHandler) GetCluster(clusterIID irs.IID) (_ irs.ClusterInfo, retErr error) {
 	defer func() {
@@ -2008,6 +2015,9 @@ func (nvch *NcpVpcClusterHandler) ListIID() (_ []*irs.IID, retErr error) {
 	}
 
 	for _, cluster := range clusterList {
+		if cluster == nil || ncloud.StringValue(cluster.Status) == ncpClusterStatusReturned {
+			continue // already deleted
+		}
 		var iid irs.IID
 		iid.SystemId = ncloud.StringValue(cluster.Uuid)
 		iid.NameId = ncloud.StringValue(cluster.Name)

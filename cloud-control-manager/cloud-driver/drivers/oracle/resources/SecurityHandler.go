@@ -40,14 +40,20 @@ func (handler *OracleSecurityHandler) CreateSecurity(req irs.SecurityReqInfo) (i
 
 func (handler *OracleSecurityHandler) ListSecurity() ([]*irs.SecurityInfo, error) {
 	// ListNetworkSecurityGroups is paginated: read every page.
-	req := core.ListNetworkSecurityGroupsRequest{CompartmentId: common.String(handler.CompartmentID), LifecycleState: core.NetworkSecurityGroupLifecycleStateAvailable}
+	req := core.ListNetworkSecurityGroupsRequest{CompartmentId: common.String(handler.CompartmentID)}
 	var nsgs []core.NetworkSecurityGroup
 	for {
 		resp, err := handler.Client.ListNetworkSecurityGroups(handler.Ctx, req)
 		if err != nil {
 			return nil, statusErr("failed to list Oracle NSGs", err)
 		}
-		nsgs = append(nsgs, resp.Items...)
+		for _, nsg := range resp.Items {
+			// A TERMINATED NSG is gone; NSGs being created or terminated are kept with the rest.
+			if nsg.LifecycleState == core.NetworkSecurityGroupLifecycleStateTerminated {
+				continue
+			}
+			nsgs = append(nsgs, nsg)
+		}
 		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
 			break
 		}
@@ -56,11 +62,28 @@ func (handler *OracleSecurityHandler) ListSecurity() ([]*irs.SecurityInfo, error
 	infos := make([]*irs.SecurityInfo, 0, len(nsgs))
 	for _, nsg := range nsgs {
 		info, err := handler.securityInfo(nsg)
-		if err == nil {
-			infos = append(infos, &info)
+		if err != nil {
+			if isNotFound(err) && handler.isNsgGone(stringValue(nsg.Id)) {
+				continue
+			}
+			// Keep the NSG from the list response and report what could not be read.
+			info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: securityLookupErrorKey, Value: err.Error()})
 		}
+		infos = append(infos, &info)
 	}
 	return infos, nil
+}
+
+// securityLookupErrorKey is the KeyValueList key that ListSecurity sets on an NSG whose rules could not be read.
+const securityLookupErrorKey = "LookupError"
+
+// isNsgGone reports whether the NSG no longer exists (not found, or TERMINATED).
+func (handler *OracleSecurityHandler) isNsgGone(nsgID string) bool {
+	resp, err := handler.Client.GetNetworkSecurityGroup(handler.Ctx, core.GetNetworkSecurityGroupRequest{NetworkSecurityGroupId: common.String(nsgID)})
+	if err != nil {
+		return isNotFound(err)
+	}
+	return resp.LifecycleState == core.NetworkSecurityGroupLifecycleStateTerminated
 }
 
 func (handler *OracleSecurityHandler) GetSecurity(iid irs.IID) (irs.SecurityInfo, error) {
@@ -68,7 +91,11 @@ func (handler *OracleSecurityHandler) GetSecurity(iid irs.IID) (irs.SecurityInfo
 	if err != nil {
 		return irs.SecurityInfo{}, err
 	}
-	return handler.securityInfo(nsg)
+	info, err := handler.securityInfo(nsg)
+	if err != nil {
+		return irs.SecurityInfo{}, err
+	}
+	return info, nil
 }
 
 func (handler *OracleSecurityHandler) DeleteSecurity(iid irs.IID) (bool, error) {
@@ -162,24 +189,37 @@ func (handler *OracleSecurityHandler) getNsg(iid irs.IID, vcnID string) (core.Ne
 	return resp.Items[0], nil
 }
 
+// securityInfo always returns the NSG info; when its rules cannot be read, the rules are
+// left empty and the error is returned with the info.
 func (handler *OracleSecurityHandler) securityInfo(nsg core.NetworkSecurityGroup) (irs.SecurityInfo, error) {
+	info := irs.SecurityInfo{IId: irs.IID{NameId: stringValue(nsg.DisplayName), SystemId: stringValue(nsg.Id)}, VpcIID: irs.IID{SystemId: stringValue(nsg.VcnId)}, TagList: tagList(nsg.FreeformTags)}
 	rules, err := handler.listSecurityRules(stringValue(nsg.Id))
 	if err != nil {
-		return irs.SecurityInfo{}, err
+		return info, err
 	}
 	cbRules := make([]irs.SecurityRuleInfo, 0, len(rules))
 	for _, rule := range rules {
 		cbRules = append(cbRules, fromOCIRule(rule))
 	}
-	return irs.SecurityInfo{IId: irs.IID{NameId: stringValue(nsg.DisplayName), SystemId: stringValue(nsg.Id)}, VpcIID: irs.IID{SystemId: stringValue(nsg.VcnId)}, SecurityRules: &cbRules, TagList: tagList(nsg.FreeformTags)}, nil
+	info.SecurityRules = &cbRules
+	return info, nil
 }
 
 func (handler *OracleSecurityHandler) listSecurityRules(nsgID string) ([]core.SecurityRule, error) {
-	resp, err := handler.Client.ListNetworkSecurityGroupSecurityRules(handler.Ctx, core.ListNetworkSecurityGroupSecurityRulesRequest{NetworkSecurityGroupId: common.String(nsgID)})
-	if err != nil {
-		return nil, statusErr("failed to list Oracle NSG rules", err)
+	// ListNetworkSecurityGroupSecurityRules is paginated: read every page.
+	req := core.ListNetworkSecurityGroupSecurityRulesRequest{NetworkSecurityGroupId: common.String(nsgID)}
+	var rules []core.SecurityRule
+	for {
+		resp, err := handler.Client.ListNetworkSecurityGroupSecurityRules(handler.Ctx, req)
+		if err != nil {
+			return nil, statusErr("failed to list Oracle NSG rules", err)
+		}
+		rules = append(rules, resp.Items...)
+		if resp.OpcNextPage == nil || *resp.OpcNextPage == "" {
+			return rules, nil
+		}
+		req.Page = resp.OpcNextPage
 	}
-	return resp.Items, nil
 }
 
 func toOCIAddRule(rule irs.SecurityRuleInfo) (core.AddSecurityRuleDetails, error) {

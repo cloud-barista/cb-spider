@@ -851,9 +851,17 @@ func (vmHandler *KTVpcVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	for _, vm := range vmList {
 		vmInfo, err := vmHandler.mappingVMInfo(vm)
 		if err != nil {
+			// Keep the VM: one failed detail lookup must not fail the whole list.
 			cblogger.Error(err.Error())
 			loggingError(callLogInfo, err)
-			return nil, err
+			vmInfo = irs.VMInfo{
+				IId: irs.IID{NameId: vm.Name, SystemId: vm.ID},
+				Region: irs.RegionInfo{
+					Region: vmHandler.RegionInfo.Region,
+					Zone:   vmHandler.RegionInfo.Zone,
+				},
+				KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+			}
 		}
 		vmInfoList = append(vmInfoList, &vmInfo)
 	}

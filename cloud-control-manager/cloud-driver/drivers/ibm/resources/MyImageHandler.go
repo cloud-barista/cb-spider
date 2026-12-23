@@ -207,6 +207,10 @@ func (myImageHandler *IbmMyImageHandler) ListMyImage() ([]*irs.MyImageInfo, erro
 			LoggingError(hiscallInfo, createErr)
 			return nil, createErr
 		}
+		// A group without a bootable snapshot is not a MyImage (its boot snapshot is gone): leave it out.
+		if myImage.IId.SystemId == "" {
+			continue
+		}
 
 		// The MyImage CRN is the CRN of its bootable snapshot (SystemId), which is in this group.
 		// Passing it skips getCRN(), which lists all snapshots again for every MyImage.
@@ -531,6 +535,10 @@ func (myImageHandler *IbmMyImageHandler) ListIID() ([]*irs.IID, error) {
 			cblogger.Error(err.Error())
 			LoggingError(hiscallInfo, err)
 			return make([]*irs.IID, 0), err
+		}
+		// A group without a bootable snapshot is not a MyImage (its boot snapshot is gone): leave it out.
+		if myImageIID.SystemId == "" {
+			continue
 		}
 
 		iidList = append(iidList, &myImageIID)

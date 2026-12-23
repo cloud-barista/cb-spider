@@ -293,17 +293,55 @@ func (nlbHandler *NcpVpcNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		cblogger.Info("# NLB does Not Exist!!")
 	} else {
 		for _, nlb := range result.LoadBalancerInstanceList {
+			if nlb == nil {
+				continue
+			}
 			nlbInfo, err := nlbHandler.mappingNlbInfo(*nlb)
 			if err != nil {
-				newErr := fmt.Errorf("Failed to Map NLB lnfo. : [%v]", err)
-				cblogger.Error(newErr.Error())
-				LoggingError(callLogInfo, newErr)
-				return nil, newErr
+				nlbID := ncloud.StringValue(nlb.LoadBalancerInstanceNo)
+				if nlbHandler.isNLBGone(nlbID) {
+					cblogger.Infof("The NLB [%s] is gone, so it is left out of the list", nlbID)
+					continue
+				}
+				cblogger.Errorf("Failed to get the details of the NLB [%s] : [%v]", nlbID, err)
+				nlbInfo = irs.NLBInfo{
+					IId:          irs.IID{NameId: ncloud.StringValue(nlb.LoadBalancerName), SystemId: nlbID},
+					VpcIID:       irs.IID{SystemId: ncloud.StringValue(nlb.VpcNo)},
+					Type:         ncpNlbType(nlb),
+					Scope:        "REGION",
+					KeyValueList: []irs.KeyValue{{Key: nlbLookupErrorKey, Value: "failed to get the NLB details: " + err.Error()}},
+				}
 			}
 			nlbInfoList = append(nlbInfoList, &nlbInfo)
 		}
 	}
 	return nlbInfoList, nil
+}
+
+// nlbLookupErrorKey is the KeyValueList key that ListNLB sets on an NLB whose details could not be read.
+const nlbLookupErrorKey = "LookupError"
+
+// isNLBGone reports whether NCP no longer returns the NLB. Lookup errors are not treated as gone.
+func (nlbHandler *NcpVpcNLBHandler) isNLBGone(nlbID string) bool {
+	if nlbID == "" {
+		return false
+	}
+	_, err := nlbHandler.getNcpNlbInfo(irs.IID{SystemId: nlbID})
+	return errors.Is(err, errNcpNlbNotExist)
+}
+
+// ncpNlbType maps the NCP network type of an NLB to the Spider NLB type.
+func ncpNlbType(nlb *vlb.LoadBalancerInstance) string {
+	if nlb == nil || nlb.LoadBalancerNetworkType == nil {
+		return ""
+	}
+	switch strings.ToUpper(ncloud.StringValue(nlb.LoadBalancerNetworkType.CodeName)) {
+	case "PUBLIC":
+		return "PUBLIC"
+	case "PRIVATE":
+		return "INTERNAL"
+	}
+	return ""
 }
 
 func (nlbHandler *NcpVpcNLBHandler) GetNLB(nlbIID irs.IID) (irs.NLBInfo, error) {
@@ -1635,20 +1673,15 @@ func targetGroupOfNlb(tgList []*vlb.TargetGroup, nlbNo string) *vlb.TargetGroup 
 func (nlbHandler *NcpVpcNLBHandler) mappingNlbInfo(nlb vlb.LoadBalancerInstance) (irs.NLBInfo, error) {
 	cblogger.Info("NCP VPC Cloud Driver: called mappingNlbInfo()")
 
-	if strings.EqualFold(*nlb.LoadBalancerInstanceNo, "") {
+	if strings.EqualFold(ncloud.StringValue(nlb.LoadBalancerInstanceNo), "") {
 		newErr := fmt.Errorf("Invalid LoadBalancer Instance Info!!")
 		cblogger.Error(newErr.Error())
 		return irs.NLBInfo{}, newErr
 	}
 
-	var nlbType string
-	if strings.EqualFold(*nlb.LoadBalancerNetworkType.CodeName, "PUBLIC") {
-		nlbType = "PUBLIC"
-	} else if strings.EqualFold(*nlb.LoadBalancerNetworkType.CodeName, "PRIVATE") {
-		nlbType = "INTERNAL"
-	}
+	nlbType := ncpNlbType(&nlb)
 
-	convertedTime, err := convertTimeFormat(*nlb.CreateDate)
+	convertedTime, err := convertTimeFormat(ncloud.StringValue(nlb.CreateDate))
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Convert the Time Format!!")
 		cblogger.Error(newErr.Error())
@@ -1657,11 +1690,11 @@ func (nlbHandler *NcpVpcNLBHandler) mappingNlbInfo(nlb vlb.LoadBalancerInstance)
 
 	nlbInfo := irs.NLBInfo{
 		IId: irs.IID{
-			NameId:   *nlb.LoadBalancerName,
-			SystemId: *nlb.LoadBalancerInstanceNo,
+			NameId:   ncloud.StringValue(nlb.LoadBalancerName),
+			SystemId: ncloud.StringValue(nlb.LoadBalancerInstanceNo),
 		},
 		VpcIID: irs.IID{
-			SystemId: *nlb.VpcNo,
+			SystemId: ncloud.StringValue(nlb.VpcNo),
 		},
 		Type:         nlbType,
 		Scope:        "REGION",

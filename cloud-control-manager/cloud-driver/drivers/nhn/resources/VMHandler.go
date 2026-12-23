@@ -730,15 +730,27 @@ func (vmHandler *NhnCloudVMHandler) ListVM() ([]*irs.VMInfo, error) {
 	for _, server := range serverList {
 		vmInfo, err := vmHandler.mappingVMInfo(server)
 		if err != nil {
-			newErr := fmt.Errorf("Failed to Map New VM Info. %s", err)
-			cblogger.Error(newErr.Error())
-			LoggingError(callLogInfo, newErr)
-			return nil, newErr
+			// One VM whose details fail must not fail the whole list.
+			// Leave it out only if the VM itself is gone; otherwise keep it with the list fields.
+			if _, getErr := servers.Get(vmHandler.VMClient, server.ID).Extract(); nhnIsNotFound(getErr) {
+				cblogger.Infof("VM %s is gone, so it is left out of the list: %v", server.ID, err)
+				continue
+			}
+			cblogger.Errorf("failed to get the details of VM %s: %v", server.ID, err)
+			vmInfo = irs.VMInfo{
+				IId:          irs.IID{NameId: server.Name, SystemId: server.ID},
+				Region:       irs.RegionInfo{Region: vmHandler.RegionInfo.Region},
+				KeyPairIId:   irs.IID{NameId: server.KeyName, SystemId: server.KeyName},
+				KeyValueList: []irs.KeyValue{{Key: vmLookupErrorKey, Value: err.Error()}},
+			}
 		}
 		vmInfoList = append(vmInfoList, &vmInfo)
 	}
 	return vmInfoList, nil
 }
+
+// vmLookupErrorKey is the KeyValueList key that ListVM sets on a VM whose details could not be read.
+const vmLookupErrorKey = "LookupError"
 
 func (vmHandler *NhnCloudVMHandler) GetVM(vmIID irs.IID) (irs.VMInfo, error) {
 	cblogger.Info("NHN Cloud Driver: called GetVM()")
@@ -895,15 +907,23 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 	}
 
 	// Image Info
-	imageId, _ := server.Image["id"].(string) // Image is nil for a boot-from-volume VM without ImageRef; the Get below then returns an error
-	nhnImage, err := comimages.Get(vmHandler.VMClient, imageId).Extract() // Caution!!) Wtih VMClient (Not Like ImageHandler)
-	if err != nil {
-		newErr := fmt.Errorf("Failed to Get the Image info from NHN Cloud!! : [%v] ", err)
-		cblogger.Error(newErr.Error())
-		return irs.VMInfo{}, newErr
-	} else if nhnImage != nil {
-		vmInfo.ImageIId.NameId = nhnImage.ID
-		vmInfo.ImageIId.SystemId = nhnImage.ID
+	imageId, _ := server.Image["id"].(string) // Image is nil for a boot-from-volume VM without ImageRef
+	var nhnImage *comimages.Image
+	if imageId != "" {
+		var err error
+		nhnImage, err = comimages.Get(vmHandler.VMClient, imageId).Extract() // Caution!!) Wtih VMClient (Not Like ImageHandler)
+		if err != nil {
+			if !nhnIsNotFound(err) {
+				newErr := fmt.Errorf("failed to get the image %s from NHN Cloud: %v", imageId, err)
+				cblogger.Error(newErr.Error())
+				return irs.VMInfo{}, newErr
+			}
+			// The image was deleted after the VM was created: leave the image empty.
+			cblogger.Infof("the image %s of VM %s is gone, so it is left empty", imageId, server.ID)
+		} else if nhnImage != nil {
+			vmInfo.ImageIId.NameId = nhnImage.ID
+			vmInfo.ImageIId.SystemId = nhnImage.ID
+		}
 	}
 
 	// Flavor Info
@@ -1160,8 +1180,11 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 	}
 
 	vmInfo.Platform = irs.LINUX_UNIX
-	if osType, ok := nhnImage.Metadata["os_type"].(string); ok && strings.EqualFold(osType, "windows") {
-		vmInfo.Platform = irs.WINDOWS
+	// An unknown image (boot from volume, or deleted) keeps the Linux default.
+	if nhnImage != nil {
+		if osType, ok := nhnImage.Metadata["os_type"].(string); ok && strings.EqualFold(osType, "windows") {
+			vmInfo.Platform = irs.WINDOWS
+		}
 	}
 
 	if (vmInfo.PublicIP != "") && (vmInfo.Platform == irs.WINDOWS) {

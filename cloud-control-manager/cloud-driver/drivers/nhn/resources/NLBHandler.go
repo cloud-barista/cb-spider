@@ -371,6 +371,11 @@ func (nlbHandler *NhnCloudNLBHandler) ListNLB() ([]*irs.NLBInfo, error) {
 		}
 
 		nlbInfo, err := nlbHandler.setterNLB(lbMap)
+		if (err != nil || nlbInfo.VMGroup.CspID == "") && nlbHandler.isNLBGone(nlbInfo.IId.SystemId) {
+			// The detail lookups failed because the NLB itself is gone: leave it out.
+			cblogger.Infof("NLB %s is gone, so it is left out of the list", nlbInfo.IId.SystemId)
+			continue
+		}
 		if err != nil {
 			// Keep the NLB: report the failed lookup instead of dropping it.
 			cblogger.Error(fmt.Sprintf("failed to set NLB Info: %v", err))
@@ -1195,6 +1200,15 @@ func (nlbHandler *NhnCloudNLBHandler) setterNLB(raw map[string]interface{}) (irs
 	nlbInfo.KeyValueList = irs.StructToKeyValueList(lb)
 
 	return nlbInfo, vpcErr
+}
+
+// isNLBGone reports whether the NLB no longer exists: 404, or the provisioning status DELETED.
+func (nlbHandler *NhnCloudNLBHandler) isNLBGone(nlbId string) bool {
+	lb, err := loadbalancers.Get(nlbHandler.NetworkClient, nlbId).Extract()
+	if err != nil {
+		return nhnIsNotFound(err)
+	}
+	return lb != nil && strings.EqualFold(lb.ProvisioningStatus, "DELETED")
 }
 
 // getVPCIIDBySubnetID returns the IID of the VPC that the subnet belongs to.

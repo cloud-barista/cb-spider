@@ -1262,7 +1262,19 @@ func (vmHandler *KtCloudVMHandler) ListVM() ([]*irs.VMInfo, error) {
 		vmInfo, err := vmHandler.mappingVMInfo(&ktVM)
 		if err != nil {
 			cblogger.Errorf("Failed to Map the VM info : [%v]", err)
-			return nil, err
+			// Drop the VM only when it is gone; otherwise keep it with the lookup error.
+			if vmHandler.isVMGone(ktVM.ID) {
+				cblogger.Infof("Skipping the VM deleted while listing : %s", ktVM.ID)
+				continue
+			}
+			vmInfo = irs.VMInfo{
+				IId: irs.IID{NameId: ktVM.Name, SystemId: ktVM.ID},
+				Region: irs.RegionInfo{
+					Region: vmHandler.RegionInfo.Region,
+					Zone:   vmHandler.RegionInfo.Zone,
+				},
+				KeyValueList: []irs.KeyValue{lookupErrorKV(err)},
+			}
 		}
 		vmInfoList = append(vmInfoList, &vmInfo)
 	}
@@ -1318,6 +1330,15 @@ func (vmHandler *KtCloudVMHandler) getKTCloudVM(vmId string) (ktsdk.Virtualmachi
 		return ktsdk.Virtualmachine{}, errors.New("Failed to Find the VM with the SystemId : " + vmId)
 	}
 	return result.Listvirtualmachinesresponse.Virtualmachine[0], nil
+}
+
+// isVMGone reports whether a lookup by ID finds no VM. Any other lookup error counts as not gone.
+func (vmHandler *KtCloudVMHandler) isVMGone(vmId string) bool {
+	result, err := vmHandler.Client.ListVirtualMachines(ktsdk.ListVMReqInfo{
+		ZoneId: vmHandler.RegionInfo.Zone,
+		VMId:   vmId,
+	})
+	return err == nil && len(result.Listvirtualmachinesresponse.Virtualmachine) < 1
 }
 
 func (vmHandler *KtCloudVMHandler) getVmIdWithName(vmNameId string) (string, error) {

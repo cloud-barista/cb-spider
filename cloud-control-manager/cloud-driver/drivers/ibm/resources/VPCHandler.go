@@ -259,10 +259,9 @@ func (vpcHandler *IbmVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		for _, vpc := range vpcs.Vpcs {
 			vpcInfo, err := vpcHandler.setVPCInfo(vpc, vpcHandler.VpcService, vpcHandler.Ctx)
 			if err != nil {
-				getErr := errors.New(fmt.Sprintf("Failed to List VPC err = %s", err.Error()))
-				cblogger.Error(getErr.Error())
-				LoggingError(hiscallInfo, getErr)
-				return nil, getErr
+				// Keep the VPC with the fields of the list response, and report the failed lookup.
+				cblogger.Error(err)
+				vpcInfo.KeyValueList = append(vpcInfo.KeyValueList, irs.KeyValue{Key: vpcLookupErrorKey, Value: err.Error()})
 			}
 			vpcInfos = append(vpcInfos, &vpcInfo)
 		}
@@ -646,11 +645,14 @@ func listTagWithKnownCRN(tagHandler *IbmTagHandler, resType irs.RSType, resIID i
 	return tagHandler.listTagByCRN(*crn, GetCallLogScheme(tagHandler.Region, call.TAG, resIID.NameId, "ListTag()"), call.Start())
 }
 
+// vpcLookupErrorKey is the KeyValueList key that ListVPC sets on a VPC whose details could not be read.
+const vpcLookupErrorKey = "LookupError"
+
 func (vpcHandler *IbmVPCHandler) setVPCInfo(vpc vpcv1.VPC, vpcService *vpcv1.VpcV1, ctx context.Context) (irs.VPCInfo, error) {
 	vpcInfo := irs.VPCInfo{
 		IId: irs.IID{
-			NameId:   *vpc.Name,
-			SystemId: *vpc.ID,
+			NameId:   ibmStringValue(vpc.Name),
+			SystemId: ibmStringValue(vpc.ID),
 		},
 	}
 
@@ -674,7 +676,8 @@ func (vpcHandler *IbmVPCHandler) setVPCInfo(vpc vpcv1.VPC, vpcService *vpcv1.Vpc
 
 	rawSubnets, err := getVPCRawSubnets(vpc, vpcService, ctx)
 	if err != nil {
-		return irs.VPCInfo{}, err
+		// Return the VPC fields read so far with the error: ListVPC keeps the VPC, the others fail.
+		return vpcInfo, fmt.Errorf("failed to list the subnets: %w", err)
 	}
 	if len(rawSubnets) > 0 {
 		var newSubnetInfos []irs.SubnetInfo

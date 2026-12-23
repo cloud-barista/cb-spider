@@ -165,18 +165,28 @@ func (diskHandler *NcpVpcDiskHandler) ListDisk() ([]*irs.DiskInfo, error) {
 	} else {
 		cblogger.Info("Succeeded in Getting Block Storage list from NCP VPC.")
 		for _, storage := range result.BlockStorageInstanceList {
+			if storage == nil {
+				continue
+			}
 			storageInfo, err := diskHandler.mappingDiskInfo(*storage)
 			if err != nil {
-				newErr := fmt.Errorf("Failed to Map Block Storage Info : [%v]", err)
-				cblogger.Error(newErr.Error())
-				LoggingError(callLogInfo, newErr)
-				return nil, newErr
+				// The disk is in the list response, so keep it with the fields read from that response.
+				cblogger.Errorf("Failed to map the Block Storage [%s] : [%v]", ncloud.StringValue(storage.BlockStorageInstanceNo), err)
+				storageInfo = irs.DiskInfo{
+					IId:          irs.IID{NameId: ncloud.StringValue(storage.BlockStorageName), SystemId: ncloud.StringValue(storage.BlockStorageInstanceNo)},
+					Zone:         ncloud.StringValue(storage.ZoneCode),
+					Status:       convertDiskStatus(ncloud.StringValue(storage.BlockStorageInstanceStatusName)),
+					KeyValueList: []irs.KeyValue{{Key: diskLookupErrorKey, Value: "failed to read the disk details: " + err.Error()}},
+				}
 			}
 			diskInfoList = append(diskInfoList, &storageInfo)
 		}
 	}
 	return diskInfoList, nil
 }
+
+// diskLookupErrorKey is the KeyValueList key that ListDisk sets on a disk whose details could not be read.
+const diskLookupErrorKey = "LookupError"
 
 func (diskHandler *NcpVpcDiskHandler) GetDisk(diskIID irs.IID) (irs.DiskInfo, error) {
 	cblogger.Info("NCP VPC Driver: called GetDisk()")
@@ -724,11 +734,15 @@ func (diskHandler *NcpVpcDiskHandler) mappingDiskInfo(storage vserver.BlockStora
 		return irs.DiskInfo{}, newErr
 	}
 
-	convertedTime, err := convertTimeFormat(*storage.CreateDate)
+	convertedTime, err := convertTimeFormat(ncloud.StringValue(storage.CreateDate))
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Convert the Time Format!!")
 		cblogger.Error(newErr.Error())
 		return irs.DiskInfo{}, newErr
+	}
+
+	if storage.BlockStorageSize == nil {
+		return irs.DiskInfo{}, fmt.Errorf("no size in the Block Storage info")
 	}
 
 	diskType := ncpDiskType(storage.BlockStorageVolumeType, storage.BlockStorageDiskDetailType)

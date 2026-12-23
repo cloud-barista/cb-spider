@@ -2137,12 +2137,17 @@ func (ic *IbmClusterHandler) setClusterInfo(rawCluster kubernetesserviceapiv1.Ge
 	var nodeGroupList []irs.NodeGroupInfo
 	for _, element := range *getWorkerPoolsResult {
 		// Get Workers in pool
-		getWorkersResult, _, getWorkersErr := ic.ClusterService.VpcGetWorkersWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkersOptions{
+		getWorkersResult, getWorkersRes, getWorkersErr := ic.ClusterService.VpcGetWorkersWithContext(ic.Ctx, &kubernetesserviceapiv1.VpcGetWorkersOptions{
 			Cluster:            core.StringPtr(rawCluster.Id),
 			XAuthResourceGroup: core.StringPtr(resourceGroupId),
 			ShowDeleted:        core.StringPtr("false"),
 			Pool:               core.StringPtr(element.Id),
 		})
+		if getWorkersErr != nil && isIbmHTTPNotFound(getWorkersRes) {
+			// The worker pool was removed after the pool list: leave it out.
+			cblogger.Infof("worker pool %s of cluster %s is gone, so it is left out: %v", element.Id, rawCluster.Id, getWorkersErr)
+			continue
+		}
 		if getWorkersErr != nil {
 			return irs.ClusterInfo{}, fmt.Errorf("failed to get the workers of pool %s in cluster %s: %w", element.Id, rawCluster.Id, getWorkersErr)
 		}
@@ -2658,6 +2663,10 @@ func (ic *IbmClusterHandler) ListIID() ([]*irs.IID, error) {
 	}
 
 	for _, cluster := range clusterList {
+		// IKS keeps a removed cluster listed with state "deleted": leave it out, as ListCluster does.
+		if strings.EqualFold(ibmStringValue(cluster.State), clusterStateDeleted) {
+			continue
+		}
 		var iid irs.IID
 
 		if cluster.ID != nil {

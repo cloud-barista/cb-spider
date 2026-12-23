@@ -204,9 +204,13 @@ func (vpcHandler *NhnCloudVPCHandler) ListVPC() ([]*irs.VPCInfo, error) {
 		for _, vpc := range vpcList {
 			vpcInfo, err := vpcHandler.mappingVpcSubnetInfo(vpc) // Caution!!
 			if err != nil {
-				newErr := fmt.Errorf("Failed to Map the VPC Info : [%v]", err)
-				cblogger.Error(newErr.Error())
-				return nil, newErr
+				// A subnet lookup failure must not fail the whole list: keep the VPC with the list fields.
+				cblogger.Errorf("failed to get the subnets of VPC %s: %v", vpc.ID, err)
+				vpcInfo = &irs.VPCInfo{
+					IId:          irs.IID{NameId: vpc.Name, SystemId: vpc.ID},
+					IPv4_CIDR:    vpc.CIDRv4,
+					KeyValueList: append(irs.StructToKeyValueList(vpc), irs.KeyValue{Key: vpcLookupErrorKey, Value: err.Error()}),
+				}
 			}
 			vpcInfoList = append(vpcInfoList, vpcInfo)
 		}
@@ -442,6 +446,9 @@ func (vpcHandler *NhnCloudVPCHandler) RemoveSubnet(vpcIID irs.IID, subnetIID irs
 
 	return true, nil
 }
+
+// vpcLookupErrorKey is the KeyValueList key that ListVPC sets on a VPC whose subnets could not be read.
+const vpcLookupErrorKey = "LookupError"
 
 func (vpcHandler *NhnCloudVPCHandler) mappingVpcInfo(vpc vpcs.VPC) (*irs.VPCInfo, error) {
 	cblogger.Info("NHN Cloud driver: called mappingVpcInfo()!!")
