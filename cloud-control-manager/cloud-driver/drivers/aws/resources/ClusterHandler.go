@@ -1691,8 +1691,8 @@ func (ClusterHandler *AwsClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 		return irs.ClusterInfo{}, err
 	}
 
-	// Determine whether each Node Group needs an upgrade
-	needsNodeGroupUpgrade := false
+	// Determine which Node Groups need an upgrade: EKS rejects an update to the version a node group already has
+	var nodeGroupsToUpgrade []*irs.NodeGroupInfo
 	for _, nodeGroup := range nodeGroups {
 		// Check the Node Group version
 		nodeGroupVersion := ""
@@ -1705,11 +1705,12 @@ func (ClusterHandler *AwsClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 
 		// If the version cannot be determined or differs from the target version
 		if nodeGroupVersion == "" || nodeGroupVersion != newVersion {
-			needsNodeGroupUpgrade = true
+			nodeGroupsToUpgrade = append(nodeGroupsToUpgrade, nodeGroup)
 			cblogger.Infof("Node group %s needs upgrade from version %s to %s",
 				nodeGroup.IId.SystemId, nodeGroupVersion, newVersion)
 		}
 	}
+	needsNodeGroupUpgrade := len(nodeGroupsToUpgrade) > 0
 
 	// Early return if no upgrade is needed
 	if !needsControlPlaneUpgrade && !needsNodeGroupUpgrade {
@@ -1775,15 +1776,14 @@ func (ClusterHandler *AwsClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 		callogger.Info(call.String(callLogInfo))
 		cblogger.Infof("Control plane upgrade initiated: %s", *result.Update.Id)
 
-		// Wait for Control Plane upgrade to complete
+		// Wait for the update itself: the cluster turns ACTIVE again also when the update fails.
 		cblogger.Info("Waiting for control plane upgrade to complete...")
-		errWait := ClusterHandler.WaitUntilClusterActive(clusterIID.SystemId)
+		errWait := ClusterHandler.waitEKSUpdate(clusterIID.SystemId, "", aws.StringValue(result.Update.Id), eksUpgradeWaitTimeout, eksUpgradeWaitInterval)
 		if errWait != nil {
-			cblogger.Errorf("Failed to wait for cluster to become active after control plane upgrade: %v", errWait)
-			// Continue with Node Group upgrades even if waiting for Control Plane fails
-		} else {
-			cblogger.Info("Control plane upgrade completed successfully")
+			cblogger.Errorf("Control plane upgrade failed: %v", errWait)
+			return irs.ClusterInfo{}, fmt.Errorf("failed to upgrade the control plane of cluster %s to %s: %w", clusterIID.SystemId, newVersion, errWait)
 		}
+		cblogger.Info("Control plane upgrade completed successfully")
 
 		// Additional wait time after Control Plane upgrade
 		cblogger.Info("Control plane marked as ACTIVE, waiting additional time for version propagation...")
@@ -1796,13 +1796,12 @@ func (ClusterHandler *AwsClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 		checkResult, checkErr := ClusterHandler.Client.DescribeCluster(checkInput)
 		if checkErr != nil {
 			cblogger.Errorf("Failed to verify cluster version: %v", checkErr)
-		} else {
-			cblogger.Infof("Verified control plane version: %s", *checkResult.Cluster.Version)
-			if *checkResult.Cluster.Version != newVersion {
-				cblogger.Warnf("Control plane version mismatch: expected %s, found %s",
-					newVersion, *checkResult.Cluster.Version)
-				// Proceed even if the version does not match
-			}
+			return irs.ClusterInfo{}, fmt.Errorf("failed to verify the control plane version of cluster %s: %w", clusterIID.SystemId, checkErr)
+		}
+		cblogger.Infof("Verified control plane version: %s", aws.StringValue(checkResult.Cluster.Version))
+		if aws.StringValue(checkResult.Cluster.Version) != newVersion {
+			return irs.ClusterInfo{}, fmt.Errorf("control plane of cluster %s is at version %s after the upgrade to %s",
+				clusterIID.SystemId, aws.StringValue(checkResult.Cluster.Version), newVersion)
 		}
 	}
 
@@ -1844,7 +1843,7 @@ func (ClusterHandler *AwsClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 		// Track failed Node Group upgrades
 		upgradeFailures := []string{}
 
-		for _, nodeGroup := range nodeGroups {
+		for _, nodeGroup := range nodeGroupsToUpgrade {
 			cblogger.Infof("Upgrading node group: %s to version: %s", nodeGroup.IId.SystemId, newVersion)
 
 			// Retry logic for Node Group upgrade
@@ -1905,25 +1904,27 @@ func (ClusterHandler *AwsClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 				continue // continue upgrading remaining node groups
 			}
 
-			// Upgrade node groups sequentially one by one (no parallel processing)
-			// Use a shorter timeout than the Control Plane for Node Group upgrade
+			// Upgrade node groups sequentially one by one (no parallel processing).
+			// Wait for the update itself: the node group turns ACTIVE again also when the update fails,
+			// for example when a PodDisruptionBudget keeps a node from being drained.
 			cblogger.Infof("Waiting for node group %s upgrade to complete...", nodeGroup.IId.SystemId)
-			errWaitNodeGroup := ClusterHandler.WaitUntilNodegroupActive(clusterIID.SystemId, nodeGroup.IId.SystemId)
+			errWaitNodeGroup := ClusterHandler.waitEKSUpdate(clusterIID.SystemId, nodeGroup.IId.SystemId,
+				aws.StringValue(nodeGroupUpdateResult.Update.Id), eksUpgradeWaitTimeout, eksUpgradeWaitInterval)
 			if errWaitNodeGroup != nil {
-				cblogger.Errorf("Failed to wait for node group to become active: %v", errWaitNodeGroup)
+				cblogger.Errorf("Node group %s upgrade failed: %v", nodeGroup.IId.SystemId, errWaitNodeGroup)
 				upgradeFailures = append(upgradeFailures,
-					fmt.Sprintf("Waiting for NodeGroup %s: %v", nodeGroup.IId.SystemId, errWaitNodeGroup))
+					fmt.Sprintf("NodeGroup %s: %v", nodeGroup.IId.SystemId, errWaitNodeGroup))
 			} else {
 				cblogger.Infof("Node group %s upgraded successfully", nodeGroup.IId.SystemId)
 			}
 		}
 
-		// Aggregate and log upgrade failures
 		if len(upgradeFailures) > 0 {
-			cblogger.Warnf("Some node groups failed to upgrade: %s", strings.Join(upgradeFailures, "; "))
-		} else {
-			cblogger.Info("All node group upgrades completed successfully")
+			cblogger.Errorf("Some node groups failed to upgrade: %s", strings.Join(upgradeFailures, "; "))
+			return irs.ClusterInfo{}, fmt.Errorf("failed to upgrade node groups of cluster %s to %s: %s",
+				clusterIID.SystemId, newVersion, strings.Join(upgradeFailures, "; "))
 		}
+		cblogger.Info("All node group upgrades completed successfully")
 	} else {
 		cblogger.Info("No node groups need upgrading")
 	}
@@ -1937,14 +1938,53 @@ func (ClusterHandler *AwsClusterHandler) UpgradeCluster(clusterIID irs.IID, newV
 	}
 
 	// Verify upgrade result
-	if needsControlPlaneUpgrade && updatedClusterInfo.Version != newVersion {
-		cblogger.Warnf("Control plane upgrade may not have completed. Expected version: %s, Actual version: %s",
-			newVersion, updatedClusterInfo.Version)
-	} else {
-		cblogger.Info("Cluster upgrade completed successfully")
+	if updatedClusterInfo.Version != newVersion {
+		return irs.ClusterInfo{}, fmt.Errorf("cluster %s is at version %s after the upgrade to %s",
+			clusterIID.SystemId, updatedClusterInfo.Version, newVersion)
 	}
+	cblogger.Info("Cluster upgrade completed successfully")
 
 	return updatedClusterInfo, nil
+}
+
+const (
+	eksUpgradeWaitTimeout  = 60 * time.Minute
+	eksUpgradeWaitInterval = 30 * time.Second
+)
+
+// waitEKSUpdate polls DescribeUpdate until a cluster update (nodegroupName is "") or a node group
+// update ends, and returns an error if it does not succeed.
+func (ClusterHandler *AwsClusterHandler) waitEKSUpdate(clusterName, nodegroupName, updateID string, timeout, interval time.Duration) error {
+	input := &eks.DescribeUpdateInput{
+		Name:     aws.String(clusterName),
+		UpdateId: aws.String(updateID),
+	}
+	if nodegroupName != "" {
+		input.NodegroupName = aws.String(nodegroupName)
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		result, err := ClusterHandler.Client.DescribeUpdate(input)
+		if err != nil {
+			return fmt.Errorf("failed to describe update %s: %w", updateID, err)
+		}
+		if result.Update != nil {
+			switch aws.StringValue(result.Update.Status) {
+			case eks.UpdateStatusSuccessful:
+				return nil
+			case eks.UpdateStatusFailed, eks.UpdateStatusCancelled:
+				var reasons []string
+				for _, e := range result.Update.Errors {
+					reasons = append(reasons, fmt.Sprintf("%s: %s", aws.StringValue(e.ErrorCode), aws.StringValue(e.ErrorMessage)))
+				}
+				return fmt.Errorf("update %s %s: %s", updateID, aws.StringValue(result.Update.Status), strings.Join(reasons, "; "))
+			}
+		}
+		if time.Now().Add(interval).After(deadline) {
+			return fmt.Errorf("update %s did not finish within %v", updateID, timeout)
+		}
+		time.Sleep(interval)
+	}
 }
 
 // Helper function to check if cluster has active operations
