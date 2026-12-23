@@ -611,6 +611,14 @@ func CreateCluster(connectionName string, rsType string, reqInfo cres.ClusterInf
 		return nil, err
 	}
 
+	// refine RootDiskType and RootDiskSize of each NodeGroup, as AddNodeGroup does
+	for idx := range reqInfo.NodeGroupList {
+		if err := translateRootDiskInfo(providerName, &reqInfo.NodeGroupList[idx]); err != nil {
+			cblog.Error(err)
+			return nil, err
+		}
+	}
+
 	// Create SP-UUID for NodeGroup list
 	ngReqIIdList := []cres.IID{}
 	ngInfoList := []cres.NodeGroupInfo{}
@@ -1425,7 +1433,10 @@ func AddNodeGroup(connectionName string, rsType string, clusterName string, reqI
 	}
 
 	// refine RootDisk and RootDiskSize in reqInfo(NodeGroupInfo)
-	translateRootDiskInfo(providerName, &reqInfo)
+	if err := translateRootDiskInfo(providerName, &reqInfo); err != nil {
+		cblog.Error(err)
+		return nil, err
+	}
 
 	nodeGroupUUID := ""
 	if GetID_MGMT(IDTransformMode) == "ON" { // Use IID Management
