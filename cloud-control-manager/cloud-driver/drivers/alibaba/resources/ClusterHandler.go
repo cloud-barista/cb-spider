@@ -570,55 +570,21 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 	// Image: prefer NameId (user-specified ACK image_type alias) over SystemId (resolved ECS image ID).
 	// TB resolves ACK aliases (e.g. "AliyunLinux3") to ECS image IDs before calling Spider, but
 	// ACK rejects ECS IDs on AddNodeGroup with "does not support cgroup v2". Using NameId keeps
-	// the alias intact so the ackImageTypeAliases check below can route it correctly, consistent
+	// the alias intact so resolveAckNodeImage can route it correctly, consistent
 	// with how CreateCluster's buildNodepoolsForCreateCluster uses ImageIID.NameId.
-	imageId := nodeGroupReqInfo.ImageIID.NameId
-	if imageId == "" {
-		imageId = nodeGroupReqInfo.ImageIID.SystemId
+	requestedImage := nodeGroupReqInfo.ImageIID.NameId
+	if requestedImage == "" {
+		requestedImage = nodeGroupReqInfo.ImageIID.SystemId
 	}
 
-	// ACK image_type aliases - these must be passed as image_type, not image_id.
-	// Actual ECS image IDs start with "m-"; anything else that matches a known
-	// ACK image_type value should be routed accordingly.
-	ackImageTypeAliases := map[string]bool{
-		"AliyunLinux":                    true,
-		"AliyunLinux3":                   true,
-		"AliyunLinux3ContainerOptimized": true,
-		"AliyunLinux3Arm64":              true,
-		"AliyunLinuxSecurity":            true,
-		"AliyunLinuxUEFI":                true,
-		"ContainerOS":                    true,
-		"CentOS":                         true,
-		"Ubuntu":                         true,
-		"Windows":                        true,
-		"WindowsCore":                    true,
+	imageId, imageType, err := resolveAckNodeImage(ach.CsClient, regionId, tea.StringValue(cluster.CurrentVersion), requestedImage)
+	if err != nil {
+		err = fmt.Errorf("failed to Add NodeGroup: %v", err)
+		cblogger.Error(err)
+		LoggingError(hiscallInfo, err)
+		return emptyNodeGroupInfo, err
 	}
-
-	imageType := ""
-	if strings.EqualFold(imageId, "") || strings.EqualFold(imageId, "default") {
-		imageId = ""
-		imageType = defaultNodePoolImageType
-		cblogger.Debugf("Using default image type: %s", imageType)
-	} else if ackImageTypeAliases[imageId] {
-		// imageId is an ACK image_type alias, not an actual ECS image ID
-		imageType = imageId
-		imageId = ""
-		cblogger.Debugf("Routing ACK image_type alias as image_type: %s", imageType)
-	} else {
-		// A raw image ID. ACK checks custom images (m-...) itself; a public image must be one
-		// that ACK lists as a node image for the cluster's version, otherwise the node pool
-		// fails later at the CSP.
-		if !strings.HasPrefix(imageId, "m-") {
-			err = checkAckNodeImageId(ach.CsClient, regionId, tea.StringValue(cluster.CurrentVersion), imageId)
-			if err != nil {
-				err = fmt.Errorf("failed to Add NodeGroup: %v", err)
-				cblogger.Error(err)
-				LoggingError(hiscallInfo, err)
-				return emptyNodeGroupInfo, err
-			}
-		}
-		cblogger.Debugf("Using specified image ID: %s", imageId)
-	}
+	cblogger.Debugf("Using node image: image_type=%q image_id=%q", imageType, imageId)
 	desiredSize := int64(nodeGroupReqInfo.DesiredNodeSize)
 
 	// Use the cluster's SecurityGroupId for the nodepool's worker nodes.
@@ -1611,25 +1577,39 @@ func aliDescribeKubernetesVersionMetadata(csClient *cs2015.Client, regionId, clu
 	return describeKubernetesVersionMetadataResponse.Body, nil
 }
 
-// checkAckNodeImageId returns an error that lists the node images ACK supports for the
-// given Kubernetes version when imageId is not one of them.
-func checkAckNodeImageId(csClient *cs2015.Client, regionId, k8sVersion, imageId string) error {
+// resolveAckNodeImage maps the requested node image to the ACK node pool fields image_id and
+// image_type. A public node image is accepted only if ACK lists it for the cluster's version,
+// either by its image_type alias or by its image_id, so the driver keeps no alias list of its own.
+// An empty value or "default" uses defaultNodePoolImageType, and a custom image (m-...) is passed
+// as image_id for ACK to check.
+func resolveAckNodeImage(csClient *cs2015.Client, regionId, k8sVersion, requested string) (imageId, imageType string, err error) {
+	if requested == "" || strings.EqualFold(requested, "default") {
+		return "", defaultNodePoolImageType, nil
+	}
+	if strings.HasPrefix(requested, "m-") {
+		return requested, "", nil
+	}
+
 	metadata, err := aliDescribeKubernetesVersionMetadata(csClient, regionId, defaultClusterType, k8sVersion)
 	if err != nil {
-		return fmt.Errorf("failed to get the ACK node images for Kubernetes %s: %v", k8sVersion, err)
+		return "", "", fmt.Errorf("failed to get the ACK node images for Kubernetes %s: %v", k8sVersion, err)
 	}
 	var available []string
 	for _, m := range metadata {
 		for _, img := range m.Images {
 			id := tea.StringValue(img.ImageId)
-			if id == imageId {
-				return nil
+			imgType := tea.StringValue(img.ImageType)
+			if imgType == requested {
+				return "", imgType, nil
 			}
-			available = append(available, fmt.Sprintf("%s (%s)", id, tea.StringValue(img.ImageType)))
+			if id == requested {
+				return id, "", nil
+			}
+			available = append(available, fmt.Sprintf("%s (%s)", imgType, id))
 		}
 	}
-	return fmt.Errorf("image %s is not an ACK node image for Kubernetes %s. Available images: %s",
-		imageId, k8sVersion, strings.Join(available, ", "))
+	return "", "", fmt.Errorf("image %s is not an ACK node image for Kubernetes %s. Available images: %s",
+		requested, k8sVersion, strings.Join(available, ", "))
 }
 
 // extractRuntimeFromMetadata extracts runtime name and version from cluster metadata
