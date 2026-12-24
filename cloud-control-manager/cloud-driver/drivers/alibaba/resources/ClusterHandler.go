@@ -605,6 +605,18 @@ func (ach *AlibabaClusterHandler) AddNodeGroup(clusterIID irs.IID, nodeGroupReqI
 		imageId = ""
 		cblogger.Debugf("Routing ACK image_type alias as image_type: %s", imageType)
 	} else {
+		// A raw image ID. ACK checks custom images (m-...) itself; a public image must be one
+		// that ACK lists as a node image for the cluster's version, otherwise the node pool
+		// fails later at the CSP.
+		if !strings.HasPrefix(imageId, "m-") {
+			err = checkAckNodeImageId(ach.CsClient, regionId, tea.StringValue(cluster.CurrentVersion), imageId)
+			if err != nil {
+				err = fmt.Errorf("failed to Add NodeGroup: %v", err)
+				cblogger.Error(err)
+				LoggingError(hiscallInfo, err)
+				return emptyNodeGroupInfo, err
+			}
+		}
 		cblogger.Debugf("Using specified image ID: %s", imageId)
 	}
 	desiredSize := int64(nodeGroupReqInfo.DesiredNodeSize)
@@ -1597,6 +1609,27 @@ func aliDescribeKubernetesVersionMetadata(csClient *cs2015.Client, regionId, clu
 	}
 
 	return describeKubernetesVersionMetadataResponse.Body, nil
+}
+
+// checkAckNodeImageId returns an error that lists the node images ACK supports for the
+// given Kubernetes version when imageId is not one of them.
+func checkAckNodeImageId(csClient *cs2015.Client, regionId, k8sVersion, imageId string) error {
+	metadata, err := aliDescribeKubernetesVersionMetadata(csClient, regionId, defaultClusterType, k8sVersion)
+	if err != nil {
+		return fmt.Errorf("failed to get the ACK node images for Kubernetes %s: %v", k8sVersion, err)
+	}
+	var available []string
+	for _, m := range metadata {
+		for _, img := range m.Images {
+			id := tea.StringValue(img.ImageId)
+			if id == imageId {
+				return nil
+			}
+			available = append(available, fmt.Sprintf("%s (%s)", id, tea.StringValue(img.ImageType)))
+		}
+	}
+	return fmt.Errorf("image %s is not an ACK node image for Kubernetes %s. Available images: %s",
+		imageId, k8sVersion, strings.Join(available, ", "))
 }
 
 // extractRuntimeFromMetadata extracts runtime name and version from cluster metadata
