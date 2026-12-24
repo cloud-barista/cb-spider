@@ -1,11 +1,13 @@
 package profile
 
 import (
+	"context"
 	"sync"
 
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/request"
 	"github.com/aws/aws-sdk-go/aws/session"
+	"github.com/aws/smithy-go/middleware"
 	cblogger "github.com/cloud-barista/cb-log"
 )
 
@@ -46,4 +48,14 @@ func NewCountingSession(config *aws.Config) *session.Session {
 	})
 
 	return sess
+}
+
+// AddV2CallCounter counts aws-sdk-go-v2 API calls in the same counter.
+// It runs after the retry middleware, so every attempt is counted, like the v1 Send handler.
+func AddV2CallCounter(stack *middleware.Stack) error {
+	return stack.Finalize.Add(middleware.FinalizeMiddlewareFunc("CBSpiderCallCount",
+		func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
+			incrementCallCount()
+			return next.HandleFinalize(ctx, in)
+		}), middleware.After)
 }
