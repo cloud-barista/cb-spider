@@ -30,9 +30,8 @@ import (
 	tag "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tag/v20180813"
 	vpc "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc/v20170312"
 
-	tkeprofile "github.com/tencentcloud/tencentcloud-sdk-go-intl-en/tencentcloud/common/profile"
-	tsts "github.com/tencentcloud/tencentcloud-sdk-go-intl-en/tencentcloud/sts/v20180813"
-	tke "github.com/tencentcloud/tencentcloud-sdk-go-intl-en/tencentcloud/tke/v20180525"
+	tsts "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/sts/v20180813"
+	tke "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tke/v20180525"
 
 	cblog "github.com/cloud-barista/cb-log"
 	"github.com/sirupsen/logrus"
@@ -244,8 +243,9 @@ func getClusterClient(connectionInfo idrv.ConnectionInfo) (*tke.Client, error) {
 		connectionInfo.CredentialInfo.ClientSecret,
 	)
 
-	cpf := tkeprofile.NewClientProfile()
+	cpf := profile.NewClientProfile()
 	cpf.HttpProfile.Endpoint = "tke.tencentcloudapi.com"
+	cpf.Language = "en-US" // return messages in English
 	client, err := tke.NewClient(credential, connectionInfo.RegionInfo.Region, cpf)
 	if err != nil {
 		cblogger.Error("Could not create New Session")
@@ -336,7 +336,7 @@ func (driver *TencentDriver) ValidateCredential(credentialInfo idrv.CredentialIn
 		credentialInfo.ClientId,
 		credentialInfo.ClientSecret,
 	)
-	cpf := tkeprofile.NewClientProfile()
+	cpf := profile.NewClientProfile()
 	cpf.HttpProfile.Endpoint = "sts.tencentcloudapi.com"
 	cpf.Language = "en-US"
 	client, err := tsts.NewClient(credential, "ap-guangzhou", cpf)
