@@ -132,6 +132,11 @@ func (vmHandler *OpenStackVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (startvm i
 		}
 	} else {
 		//MyImage
+		// the VM is created from the snapshot image as-is: a requested root disk size is not applied.
+		// It is ignored rather than rejected because CB-Tumblebug resends the current size when it adds nodes.
+		if vmReqInfo.RootDiskSize != "" && !strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
+			cblogger.Warnf("RootDiskSize %s is ignored for VM %s: a VM from a MyImage keeps the snapshot disk size", vmReqInfo.RootDiskSize, vmReqInfo.IId.NameId)
+		}
 		if vmReqInfo.WindowsType {
 			server, err = severCreateMyImageWindowOS(serverCreateOpts, vmReqInfo, vmHandler.VolumeClient, vmHandler.ImageClient, vmHandler.ComputeClient)
 			if err != nil {

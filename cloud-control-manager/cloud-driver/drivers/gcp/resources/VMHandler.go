@@ -192,6 +192,13 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 
 	// For a MyImage, set SourceMachineImage
 	if isMyImage {
+		// GCP does not allow overriding the disk properties of a machine image, so a requested root disk
+		// type or size is not applied. It is ignored rather than rejected because CB-Tumblebug resends
+		// the current size when it adds nodes.
+		isSet := func(v string) bool { return v != "" && !strings.EqualFold(v, "default") }
+		if isSet(vmReqInfo.RootDiskType) || isSet(vmReqInfo.RootDiskSize) {
+			cblogger.Warnf("RootDiskType %q and RootDiskSize %q are ignored for VM %s: a VM from a machine image keeps its disks", vmReqInfo.RootDiskType, vmReqInfo.RootDiskSize, vmReqInfo.IId.NameId)
+		}
 		instance.SourceMachineImage = imageURL
 	} else {
 		// GCP does not propagate instance labels to disks, so set them on the boot disk explicitly.
