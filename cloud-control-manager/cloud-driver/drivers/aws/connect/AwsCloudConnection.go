@@ -14,6 +14,7 @@ import (
 
 	ars "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/drivers/aws/resources"
 
+	ec2v2 "github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go/service/cloudwatch"
 	"github.com/aws/aws-sdk-go/service/costexplorer"
 	"github.com/aws/aws-sdk-go/service/ec2"
@@ -44,9 +45,8 @@ type AwsCloudConnection struct {
 
 	NLBClient *elbv2.ELBV2
 
-	RegionZoneClient *ec2.EC2
-
 	PriceInfoClient *pricing.Pricing
+	EC2V2Client     *ec2v2.Client // aws-sdk-go-v2 (#1118)
 
 	DiskClient    *ec2.EC2
 	MyImageClient *ec2.EC2
@@ -191,7 +191,7 @@ func (cloudConn *AwsCloudConnection) CreateAnyCallHandler() (irs.AnyCallHandler,
 }
 
 func (cloudConn *AwsCloudConnection) CreateRegionZoneHandler() (irs.RegionZoneHandler, error) {
-	handler := ars.AwsRegionZoneHandler{Region: cloudConn.Region, Client: cloudConn.RegionZoneClient}
+	handler := ars.AwsRegionZoneHandler{Region: cloudConn.Region, Client: cloudConn.EC2V2Client}
 	return &handler, nil
 }
 

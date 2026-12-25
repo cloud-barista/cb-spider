@@ -288,6 +288,9 @@ func (driver *AwsDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (icon.
 
 	cloudwatchClient, err := getCloudWatchClient(connectionInfo)
 
+	// aws-sdk-go-v2 EC2 client, shared by the handlers already moved to v2 (#1118)
+	ec2V2Client := ars.NewEC2V2Client(connectionInfo.CredentialInfo, connectionInfo.RegionInfo.Region)
+
 	iConn := acon.AwsCloudConnection{
 		CredentialInfo: connectionInfo.CredentialInfo,
 		Region:         connectionInfo.RegionInfo,
@@ -308,8 +311,8 @@ func (driver *AwsDriver) ConnectCloud(connectionInfo idrv.ConnectionInfo) (icon.
 		StsClient:         stsClient,
 		AutoScalingClient: autoScalingClient,
 
-		RegionZoneClient: vmClient,
-		PriceInfoClient:  pricingClient,
+		PriceInfoClient: pricingClient,
+		EC2V2Client:     ec2V2Client,
 
 		// Connection for AnyCall
 		AnyCallClient: vmClient,
