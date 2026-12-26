@@ -961,6 +961,21 @@ func ncpKvmVolumeType(diskType string, rootDisk bool) (string, error) {
 	return "", fmt.Errorf("invalid NCP %s type [%s]: use one of %s (%s)", diskKind, diskType, strings.Join(allowed, ", "), aliases)
 }
 
+// myImageRootVolumeType returns the root volume type to request for a VM created from a MyImage.
+// It is nil when no type is requested, so that the root disk keeps the volume type stored in the
+// MyImage. A requested type is checked like a public image root type; whether NCP accepts it for
+// the MyImage (for example CB1 on a MyImage taken from a CB2 VM) is left to NCP.
+func myImageRootVolumeType(diskType string) (*string, error) {
+	if t := strings.TrimSpace(diskType); t == "" || strings.EqualFold(t, "default") {
+		return nil, nil
+	}
+	volumeType, err := ncpKvmVolumeType(diskType, true)
+	if err != nil {
+		return nil, err
+	}
+	return &volumeType, nil
+}
+
 // ncpDiskType returns the disk type to report: the NCP volume type (e.g. FB1, CB2) when the storage
 // has one, otherwise its disk detail type (HDD or SSD).
 func ncpDiskType(volumeType *vserver.CommonCode, detailType *vserver.CommonCode) string {
