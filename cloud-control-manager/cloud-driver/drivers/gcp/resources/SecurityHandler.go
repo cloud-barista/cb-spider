@@ -546,41 +546,9 @@ func (securityHandler *GCPSecurityHandler) AddRules(sgIID irs.IID, securityRules
 		return irs.SecurityInfo{}, errors.New("Same SecurityRule exists")
 	}
 
-	// Find the max sequence of the existing items
-	reqIngressCount := maxFirewallSequence(firewallList, Const_GCP_Direction_INGRESS)
-	reqEgressCount := maxFirewallSequence(firewallList, Const_GCP_Direction_EGRESS)
-
-	reqIngressCount++
-	reqEgressCount++
-
-	for _, item := range *securityRules {
-		firewallDirection := switchDirectionSpiderAndGCP(item.Direction, "GCP") // "GCP" when sending to GCP, "SPIDER" when used by Spider
-
-		var fireWall compute.Firewall
-		if strings.EqualFold(firewallDirection, Const_GCP_Direction_INGRESS) {
-			fireWall, err = setNewFirewall(item, projectID, searchSecurityInfo.VpcIID.SystemId, securityGroupTag, reqIngressCount, Const_Firewall_Allow)
-			if err != nil {
-				errorFirewallList = append(errorFirewallList, err.Error())
-			}
-			reqIngressCount++
-		} else if strings.EqualFold(firewallDirection, Const_GCP_Direction_EGRESS) {
-			fireWall, err = setNewFirewall(item, projectID, searchSecurityInfo.VpcIID.SystemId, securityGroupTag, reqEgressCount, Const_Firewall_Allow)
-			if err != nil {
-				errorFirewallList = append(errorFirewallList, err.Error())
-			}
-			reqEgressCount++
-		} else {
-			// No direction: skip
-			cblogger.Info("no direction : ", firewallDirection)
-			errorFirewallList = append(errorFirewallList, "there is no direction ")
-			continue
-		}
-
-		addFilewallList = append(addFilewallList, fireWall)
-	}
-
-	if len(errorFirewallList) > 0 {
-		return irs.SecurityInfo{}, errors.New(strings.Join(errorFirewallList, ","))
+	addFilewallList, nextEgressSequence, err := newAddRuleFirewalls(*securityRules, projectID, searchSecurityInfo.VpcIID.SystemId, securityGroupTag, firewallList)
+	if err != nil {
+		return irs.SecurityInfo{}, err
 	}
 
 	for _, addFirewall := range addFilewallList {
@@ -595,9 +563,8 @@ func (securityHandler *GCPSecurityHandler) AddRules(sgIID irs.IID, securityRules
 	cblogger.Info("existsAllDenyOutbound ----------------- ", existsAllDenyOutbound)
 	if !existsAllDenyOutbound {
 		cblogger.Info("default outbound all deny does not exist, create one")
-		maxEgessCount := maxFirewallSequence(firewallList, Const_GCP_Direction_EGRESS)
-		maxEgessCount++
-		_, err = securityHandler.insertDefaultOutboundPolicy(projectID, vpcId, securityGroupTag, maxEgessCount)
+		// use the sequence after the egress rules added above, so that the deny rule name does not collide with them
+		_, err = securityHandler.insertDefaultOutboundPolicy(projectID, vpcId, securityGroupTag, nextEgressSequence)
 		if err != nil {
 			err = fmt.Errorf("failed to add the default outbound deny rule: %w", err)
 			cblogger.Error(err)
@@ -605,6 +572,45 @@ func (securityHandler *GCPSecurityHandler) AddRules(sgIID irs.IID, securityRules
 		}
 	}
 	return securityHandler.GetSecurity(sgIID)
+}
+
+// newAddRuleFirewalls builds the firewalls for the rules to add, numbering them after the existing
+// firewalls of the security group. It also returns the next free egress sequence, which is past the
+// egress rules built here.
+func newAddRuleFirewalls(rules []irs.SecurityRuleInfo, projectID, vpcID, securityGroupTag string, firewallList []compute.FirewallList) ([]compute.Firewall, int, error) {
+	ingressSequence := maxFirewallSequence(firewallList, Const_GCP_Direction_INGRESS) + 1
+	egressSequence := maxFirewallSequence(firewallList, Const_GCP_Direction_EGRESS) + 1
+
+	var firewalls []compute.Firewall
+	var errorList []string
+	for _, item := range rules {
+		firewallDirection := switchDirectionSpiderAndGCP(item.Direction, "GCP") // "GCP" when sending to GCP, "SPIDER" when used by Spider
+
+		var fireWall compute.Firewall
+		var err error
+		if strings.EqualFold(firewallDirection, Const_GCP_Direction_INGRESS) {
+			fireWall, err = setNewFirewall(item, projectID, vpcID, securityGroupTag, ingressSequence, Const_Firewall_Allow)
+			ingressSequence++
+		} else if strings.EqualFold(firewallDirection, Const_GCP_Direction_EGRESS) {
+			fireWall, err = setNewFirewall(item, projectID, vpcID, securityGroupTag, egressSequence, Const_Firewall_Allow)
+			egressSequence++
+		} else {
+			// No direction: skip
+			cblogger.Info("no direction : ", firewallDirection)
+			errorList = append(errorList, "there is no direction ")
+			continue
+		}
+		if err != nil {
+			errorList = append(errorList, err.Error())
+		}
+
+		firewalls = append(firewalls, fireWall)
+	}
+
+	if len(errorList) > 0 {
+		return nil, 0, errors.New(strings.Join(errorList, ","))
+	}
+	return firewalls, egressSequence, nil
 }
 
 // RemoveRules deletes the firewalls whose rule equals a requested SecurityRule of the security group.
