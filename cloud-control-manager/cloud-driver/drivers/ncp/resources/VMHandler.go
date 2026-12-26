@@ -186,6 +186,7 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 	} else { // In case of My Image
 		myImageId = vmReqInfo.ImageIID.SystemId
 		myImageSpecId = vmReqInfo.VMSpecName
+		var myImageRootType *string
 
 		myImageHandler := NcpVpcMyImageHandler{
 			RegionInfo: vmHandler.RegionInfo,
@@ -204,6 +205,13 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 			cblogger.Error(newErr.Error())
 			LoggingError(callLogInfo, newErr)
 			return irs.VMInfo{}, newErr
+		}
+		var typeErr error
+		myImageRootType, typeErr = myImageRootVolumeType(vmReqInfo.RootDiskType)
+		if typeErr != nil {
+			cblogger.Error(typeErr.Error())
+			LoggingError(callLogInfo, typeErr)
+			return irs.VMInfo{}, typeErr
 		}
 		if vmReqInfo.SkipDefaultUserSetup {
 			// No CB-Spider script (no cb-user template, no Windows password script): the VM keeps the
@@ -273,7 +281,7 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 		instanceReq.BlockStorageMappingList = []*vserver.BlockStorageMappingParameter{
 			{
 				Order:                      orderInt32,
-				BlockStorageVolumeTypeCode: ncloud.String(KVMRootDiskType),
+				BlockStorageVolumeTypeCode: myImageRootType, // nil: the root disk keeps the volume type stored in the MyImage
 				BlockStorageSize:           ncloud.String(vmReqInfo.RootDiskSize),
 			},
 		}
