@@ -280,6 +280,13 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 
 	var newNhnVM *servers.Server
 	if strings.EqualFold(nhnVMSpecType, "u2") { // Only HDD and Default RootDiskSize according to the VMSpec
+		// u2 specs boot from a local disk whose size is fixed by the spec, so a requested root disk type
+		// or size is not applied (NHN ignores the size too). It is ignored rather than rejected because
+		// CB-Tumblebug resends the root disk settings when it adds nodes.
+		isSet := func(v string) bool { return v != "" && !strings.EqualFold(v, "default") }
+		if isSet(vmReqInfo.RootDiskType) || isSet(vmReqInfo.RootDiskSize) {
+			cblogger.Warnf("RootDiskType %q and RootDiskSize %q are ignored for VM %s: a %s spec uses a local root disk of a fixed size", vmReqInfo.RootDiskType, vmReqInfo.RootDiskSize, vmReqInfo.IId.NameId, vmReqInfo.VMSpecName)
+		}
 		newNhnVM, err = servers.Create(vmHandler.VMClient, createOpts).Extract()
 		if err != nil {
 			newErr := fmt.Errorf("Failed to Create a VM with the Local Disk!! [%v]", err)
