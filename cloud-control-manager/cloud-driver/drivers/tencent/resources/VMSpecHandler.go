@@ -334,8 +334,8 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 	}
 	vmSpecInfo.Gpu = gpuInfoList
 
-	// Disk   string    `json:"Disk" validate:"required" example:"8"`           // Disk size in GB, "-1" when not applicable
-	vmSpecInfo.DiskSizeGB = "-1"
+	// The total local disk size is not provided (StorageBlockAmount gives only a count)
+	vmSpecInfo.DiskSizeGiB = "-1"
 
 	vmSpecInfo.KeyValueList = irs.StructToKeyValueList(instanceTypeInfo)
 

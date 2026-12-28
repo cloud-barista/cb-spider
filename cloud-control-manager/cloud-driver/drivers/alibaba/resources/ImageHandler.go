@@ -227,7 +227,7 @@ func ExtractImageDescribeInfo(image *ecs.Image) irs.ImageInfo {
 		OSPlatform:     extractOsPlatform(image),
 		OSDistribution: image.OSNameEn,
 		OSDiskType:     "NA",
-		OSDiskSizeGB:   strconv.Itoa(image.Size),
+		OSDiskSizeGiB:  strconv.Itoa(image.Size),
 		ImageStatus:    irs.ImageStatus(image.Status),
 		KeyValueList:   irs.StructToKeyValueList(image),
 	}

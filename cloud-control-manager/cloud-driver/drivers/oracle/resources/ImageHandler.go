@@ -153,7 +153,9 @@ func (handler *OracleImageHandler) imageInfo(image core.Image) irs.ImageInfo {
 	if image.LifecycleState == core.ImageLifecycleStateAvailable {
 		status = irs.ImageAvailable
 	}
-	diskSize := "-1"
+	// SizeInMBs (MiB) is the boot volume size of an instance launched from the image, rounded up to GiB;
+	// "0" when the field has no value.
+	diskSize := "0"
 	if image.SizeInMBs != nil && *image.SizeInMBs > 0 {
 		diskSize = strconv.FormatInt((*image.SizeInMBs+1023)/1024, 10)
 	}
@@ -164,7 +166,7 @@ func (handler *OracleImageHandler) imageInfo(image core.Image) irs.ImageInfo {
 		OSPlatform:     extractOsPlatform(image),
 		OSDistribution: strings.TrimSpace(stringValue(image.OperatingSystem) + " " + stringValue(image.OperatingSystemVersion)),
 		OSDiskType:     "block",
-		OSDiskSizeGB:   diskSize,
+		OSDiskSizeGiB:  diskSize,
 		ImageStatus:    status,
 		KeyValueList: []irs.KeyValue{
 			{Key: "OperatingSystem", Value: stringValue(image.OperatingSystem)},

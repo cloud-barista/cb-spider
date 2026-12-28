@@ -683,7 +683,7 @@ func setterVmSpec(region string, vmSpec *armcompute.VirtualMachineSize, resource
 		// conversion is applied.
 		MemSizeMiB: strconv.FormatInt(int64(*vmSpec.MemoryInMB), 10),
 		// ref) https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/ncast4v3-series
-		DiskSizeGB:   irs.ConvertMiBToGBInt64(int64(*vmSpec.ResourceDiskSizeInMB)), // MiB(real) -> GB
+		DiskSizeGiB:  azureResourceDiskSizeGiB(vmSpec.ResourceDiskSizeInMB),
 		Gpu:          gpuInfoList,
 		Accelerator:  accInfoList,
 		KeyValueList: keyValueList,
@@ -917,4 +917,14 @@ func getSkuCapability(resourceSKU *armcompute.ResourceSKU, name string) string {
 		}
 	}
 	return ""
+}
+
+// azureResourceDiskSizeGiB returns the temporary (resource) disk size in GiB.
+// ResourceDiskSizeInMB is labeled MB but is MiB (D2ds_v5: 76800 = 75 GiB, measured in a VM).
+// Returns "0" when the field has no value or the size has no temporary disk.
+func azureResourceDiskSizeGiB(sizeMiB *int32) string {
+	if sizeMiB == nil {
+		return "0"
+	}
+	return irs.ConvertMiBToGiBInt64(int64(*sizeMiB))
 }

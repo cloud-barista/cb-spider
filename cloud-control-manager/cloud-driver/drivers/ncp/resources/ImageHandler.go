@@ -181,17 +181,7 @@ func mappingImageInfo(serverImage *vserver.ServerImage) irs.ImageInfo {
 		diskType = "NA"
 	}
 
-	var blockStorageSize string
-	if len(serverImage.BlockStorageMappingList) > 0 {
-		blockStorageMapping := serverImage.BlockStorageMappingList[0]
-		if blockStorageMapping.BlockStorageSize != nil {
-			blockStorageSize = irs.ConvertByteToGBInt64(int64(*blockStorageMapping.BlockStorageSize))
-		} else {
-			blockStorageSize = "-1"
-		}
-	} else {
-		blockStorageSize = "-1"
-	}
+	rootDiskSizeGiB := imageRootDiskSizeGiB(serverImage.BlockStorageMappingList)
 
 	var imageStatus irs.ImageStatus
 	if serverImage.ServerImageStatusName != nil {
@@ -217,7 +207,7 @@ func mappingImageInfo(serverImage *vserver.ServerImage) irs.ImageInfo {
 		OSPlatform:     osPlatform,
 		OSDistribution: guestOS,
 		OSDiskType:     diskType,
-		OSDiskSizeGB:   blockStorageSize,
+		OSDiskSizeGiB:  rootDiskSizeGiB,
 		ImageStatus:    imageStatus,
 		KeyValueList:   irs.StructToKeyValueList(serverImage),
 	}
@@ -324,4 +314,27 @@ func (imageHandler *NcpVpcImageHandler) getNcpVpcImage(imageName string) (*vserv
 		return nil, newErr
 	}
 	return result.ServerImageList[0], nil
+}
+
+// imageRootDiskSizeGiB returns the minimum root disk size (GiB) of a server image: the size of the
+// root block storage mapping (order 0, else the first mapping), reported in bytes.
+// "0" when there is no mapping or the mapping has no size.
+func imageRootDiskSizeGiB(mappings []*vserver.BlockStorageMapping) string {
+	var root *vserver.BlockStorageMapping
+	for _, mapping := range mappings {
+		if mapping == nil {
+			continue
+		}
+		if mapping.Order != nil && *mapping.Order == 0 {
+			root = mapping
+			break
+		}
+		if root == nil {
+			root = mapping
+		}
+	}
+	if root == nil || root.BlockStorageSize == nil {
+		return "0"
+	}
+	return irs.ConvertByteToGiBCeil(*root.BlockStorageSize)
 }

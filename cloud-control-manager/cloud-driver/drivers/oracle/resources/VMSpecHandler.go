@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 
 	idrv "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces"
@@ -171,17 +172,18 @@ func (handler *OracleVMSpecHandler) vmSpecInfo(shape core.Shape) irs.VMSpecInfo 
 	if shape.Gpus != nil && *shape.Gpus > 0 {
 		gpus = append(gpus, irs.GpuInfo{Count: strconv.Itoa(*shape.Gpus), Mfr: "NA", Model: stringValue(shape.GpuDescription), MemSizeGB: "-1", TotalMemSizeGB: "-1"})
 	}
-	diskSize := "-1"
-	if shape.LocalDisksTotalSizeInGBs != nil {
-		diskSize = strconv.FormatFloat(float64(*shape.LocalDisksTotalSizeInGBs), 'f', -1, 32)
+	// LocalDisksTotalSizeInGBs is in GiB (OCI GB = 2^30 bytes); "0" when the field has no value
+	diskSize := "0"
+	if shape.LocalDisksTotalSizeInGBs != nil && *shape.LocalDisksTotalSizeInGBs > 0 {
+		diskSize = strconv.FormatInt(int64(math.Round(float64(*shape.LocalDisksTotalSizeInGBs))), 10)
 	}
 	return irs.VMSpecInfo{
-		Region:     handler.Region.Region,
-		Name:       name,
-		VCpu:       irs.VCpuInfo{Count: vcpuCount, ClockGHz: "-1"},
-		MemSizeMiB: memMiB,
-		DiskSizeGB: diskSize,
-		Gpu:        gpus,
+		Region:      handler.Region.Region,
+		Name:        name,
+		VCpu:        irs.VCpuInfo{Count: vcpuCount, ClockGHz: "-1"},
+		MemSizeMiB:  memMiB,
+		DiskSizeGiB: diskSize,
+		Gpu:         gpus,
 		KeyValueList: []irs.KeyValue{
 			{Key: "ProcessorDescription", Value: stringValue(shape.ProcessorDescription)},
 			{Key: "IsFlexible", Value: boolString(shape.IsFlexible)},

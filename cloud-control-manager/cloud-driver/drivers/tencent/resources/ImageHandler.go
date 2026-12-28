@@ -145,8 +145,10 @@ func ExtractImageDescribeInfo(image *cvm.Image) irs.ImageInfo {
 	imageInfo.OSArchitecture = osArchitecture
 	imageInfo.OSDistribution = distribution
 	imageInfo.ImageStatus = imageStatus
+	// ImageSize is in GiB; "0" when the field has no value
+	imageInfo.OSDiskSizeGiB = "0"
 	if image.ImageSize != nil {
-		imageInfo.OSDiskSizeGB = strconv.FormatInt(*image.ImageSize, 10)
+		imageInfo.OSDiskSizeGiB = strconv.FormatInt(*image.ImageSize, 10)
 	}
 	imageInfo.OSDiskType = "NA"
 	imageInfo.KeyValueList = irs.StructToKeyValueList(image)

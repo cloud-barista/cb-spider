@@ -1146,8 +1146,17 @@ definitions:
         description: arm64, x86_64 etc.
         example: x86_64
       OSDiskSizeGB:
-        description: 10, 50, 100 etc.
-        example: "50"
+        description: |-
+          Minimum root disk size of the image in decimal GB (10^9 bytes), converted by the Spider server from OSDiskSizeGiB.
+          A VM cannot be created with a root disk smaller than this size.
+          "-1": the CSP does not provide the value, "0": the CSP provides the field but no value.
+        example: "9"
+        type: string
+      OSDiskSizeGiB:
+        description: |-
+          Minimum root disk size of the image in GiB (2^30 bytes), set by the driver from the CSP value.
+          A VM cannot be created with a root disk smaller than this size. "-1" and "0" mean the same as in OSDiskSizeGB.
+        example: "8"
         type: string
       OSDiskType:
         description: ebs, HDD, etc.
@@ -1168,6 +1177,7 @@ definitions:
     - Name
     - OSArchitecture
     - OSDiskSizeGB
+    - OSDiskSizeGiB
     - OSDiskType
     - OSDistribution
     - OSPlatform
@@ -2452,8 +2462,17 @@ definitions:
           $ref: '#/definitions/spider.AcceleratorInfo'
         type: array
       DiskSizeGB:
-        description: Disk size in GB, "-1" when not applicable
-        example: "8"
+        description: |-
+          Total size of the local disks (instance storage, temporary disk, local root disk) bundled with the spec,
+          in decimal GB (10^9 bytes), converted by the Spider server from DiskSizeGiB.
+          "-1": the CSP does not provide the value, "0": the CSP provides the field but no value (e.g. no local disk).
+        example: "81"
+        type: string
+      DiskSizeGiB:
+        description: |-
+          Total size of the local disks bundled with the spec in GiB (2^30 bytes), set by the driver from the CSP value.
+          "-1" and "0" mean the same as in DiskSizeGB. Not set in the VMSpecInfo of PriceInfo.
+        example: "75"
         type: string
       Gpu:
         description: GPU details if available

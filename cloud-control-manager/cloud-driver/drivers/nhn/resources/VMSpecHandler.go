@@ -229,12 +229,12 @@ func (vmSpecHandler *NhnCloudVMSpecHandler) mappingVMSpecInfo(vmSpec flavors.Fla
 	}
 
 	vmSpecInfo := &irs.VMSpecInfo{
-		Region:     vmSpecHandler.RegionInfo.Region,
-		Name:       vmSpec.Name,
-		VCpu:       irs.VCpuInfo{Count: strconv.Itoa(vmSpec.VCPUs), ClockGHz: "-1"},
-		MemSizeMiB: strconv.Itoa(vmSpec.RAM),
-		DiskSizeGB: strconv.Itoa(vmSpec.Disk),
-		Gpu:        gpuInfoList,
+		Region:      vmSpecHandler.RegionInfo.Region,
+		Name:        vmSpec.Name,
+		VCpu:        irs.VCpuInfo{Count: strconv.Itoa(vmSpec.VCPUs), ClockGHz: "-1"},
+		MemSizeMiB:  strconv.Itoa(vmSpec.RAM),
+		DiskSizeGiB: strconv.Itoa(vmSpec.Disk + vmSpec.Ephemeral), // local root disk + local ephemeral disk (GiB)
+		Gpu:         gpuInfoList,
 
 		KeyValueList: irs.StructToKeyValueList(vmSpec),
 	}

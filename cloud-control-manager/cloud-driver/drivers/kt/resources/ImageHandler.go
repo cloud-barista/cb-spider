@@ -177,11 +177,8 @@ func (imageHandler *KTVpcImageHandler) mappingImageInfo(image *images.Image) (*i
 	}
 
 	// ### Note) 'image.SizeBytes' is not Root Disk Size
-	// The root disk size is the minimum disk size of the image; "-1" when KT does not report it.
-	osDiskSizeGB := "-1"
-	if image.MinDiskGigabytes > 0 {
-		osDiskSizeGB = strconv.Itoa(image.MinDiskGigabytes)
-	}
+	// The minimum root disk size is the image's min_disk (GiB); "0" when KT does not set it.
+	osDiskSizeGiB := strconv.Itoa(image.MinDiskGigabytes)
 
 	imageInfo := &irs.ImageInfo{
 		IId: irs.IID{
@@ -194,7 +191,7 @@ func (imageHandler *KTVpcImageHandler) mappingImageInfo(image *images.Image) (*i
 		OSPlatform:     osPlatform,
 		OSDistribution: image.Name,
 		OSDiskType:     "NA",
-		OSDiskSizeGB:   osDiskSizeGB,
+		OSDiskSizeGiB:  osDiskSizeGiB,
 		ImageStatus:    imageStatus,
 		KeyValueList:   irs.StructToKeyValueList(image),
 	}

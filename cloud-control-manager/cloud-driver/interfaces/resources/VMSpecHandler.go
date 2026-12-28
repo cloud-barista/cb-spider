@@ -12,12 +12,20 @@ package resources
 
 // VMSpecInfo represents the detailed information of a VM specification.
 type VMSpecInfo struct {
-	Region     string    `json:"Region" validate:"required" example:"us-east-1"` // Region where the VM spec is available
-	Name       string    `json:"Name" validate:"required" example:"t2.micro"`    // Name of the VM spec
-	VCpu       VCpuInfo  `json:"VCpu" validate:"required"`                       // CPU details of the VM spec
-	MemSizeMiB string    `json:"MemSizeMiB" validate:"required" example:"1024"`  // Memory size in MiB
-	DiskSizeGB string    `json:"DiskSizeGB" validate:"required" example:"8"`     // Disk size in GB, "-1" when not applicable
-	Gpu        []GpuInfo `json:"Gpu,omitempty" validate:"omitempty"`             // GPU details if available
+	Region     string   `json:"Region" validate:"required" example:"us-east-1"` // Region where the VM spec is available
+	Name       string   `json:"Name" validate:"required" example:"t2.micro"`    // Name of the VM spec
+	VCpu       VCpuInfo `json:"VCpu" validate:"required"`                       // CPU details of the VM spec
+	MemSizeMiB string   `json:"MemSizeMiB" validate:"required" example:"1024"`  // Memory size in MiB
+
+	// Total size of the local disks (instance storage, temporary disk, local root disk) bundled with the spec,
+	// in decimal GB (10^9 bytes), converted by the Spider server from DiskSizeGiB.
+	// "-1": the CSP does not provide the value, "0": the CSP provides the field but no value (e.g. no local disk).
+	DiskSizeGB string `json:"DiskSizeGB" validate:"required" example:"81"`
+	// Total size of the local disks bundled with the spec in GiB (2^30 bytes), set by the driver from the CSP value.
+	// "-1" and "0" mean the same as in DiskSizeGB. Not set in the VMSpecInfo of PriceInfo.
+	DiskSizeGiB string `json:"DiskSizeGiB,omitempty" validate:"omitempty" example:"75"`
+
+	Gpu []GpuInfo `json:"Gpu,omitempty" validate:"omitempty"` // GPU details if available
 
 	Accelerator []AcceleratorInfo `json:"Accelerator,omitempty" validate:"omitempty"` // AI accelerator(GPU/TPU/NPU) details if available
 

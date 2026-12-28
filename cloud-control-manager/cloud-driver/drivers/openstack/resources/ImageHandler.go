@@ -101,7 +101,7 @@ func setterImage(imageClient *gophercloud.ServiceClient, image imgsvc.Image) *ir
 		OSPlatform:     irs.PlatformNA,
 		OSDistribution: image.Name,
 		OSDiskType:     "NA",
-		OSDiskSizeGB:   strconv.Itoa(image.MinDiskGigabytes),
+		OSDiskSizeGiB:  strconv.Itoa(image.MinDiskGigabytes),
 		ImageStatus:    imageStatus,
 		KeyValueList:   irs.StructToKeyValueList(image),
 	}

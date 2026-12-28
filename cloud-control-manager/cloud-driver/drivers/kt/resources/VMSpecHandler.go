@@ -171,11 +171,11 @@ func (vmSpecHandler *KTVpcVMSpecHandler) mappingVMSpecInfo(flavor *flavors.Flavo
 	cblogger.Info("KT Cloud VPC Driver: called mappingVMSpecInfo()!")
 
 	vmSpecInfo := irs.VMSpecInfo{
-		Region:     vmSpecHandler.RegionInfo.Zone,
-		Name:       flavor.Name,
-		VCpu:       irs.VCpuInfo{Count: strconv.Itoa(flavor.VCPUs), ClockGHz: "-1"},
-		MemSizeMiB: strconv.Itoa(flavor.RAM),
-		DiskSizeGB: strconv.Itoa(flavor.Disk),
+		Region:      vmSpecHandler.RegionInfo.Zone,
+		Name:        flavor.Name,
+		VCpu:        irs.VCpuInfo{Count: strconv.Itoa(flavor.VCPUs), ClockGHz: "-1"},
+		MemSizeMiB:  strconv.Itoa(flavor.RAM),
+		DiskSizeGiB: strconv.Itoa(flavor.Disk + flavor.Ephemeral), // local root disk + local ephemeral disk (GiB)
 
 		KeyValueList: irs.StructToKeyValueList(flavor),
 	}

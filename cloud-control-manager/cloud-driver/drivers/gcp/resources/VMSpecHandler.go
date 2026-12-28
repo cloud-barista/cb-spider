@@ -69,7 +69,7 @@ func (vmSpecHandler *GCPVMSpecHandler) ListVMSpec() ([]*irs.VMSpecInfo, error) {
 				// (e.g. n1-standard-1 returns 3840, matching its real 3.75 GiB spec exactly);
 				// no unit conversion is applied.
 				MemSizeMiB:  strconv.FormatInt(i.MemoryMb, 10),
-				DiskSizeGB:  "-1",
+				DiskSizeGiB: "-1", // the API gives only the bundled Local SSD count, not the size
 				Gpu:         gpuInfoList,
 				Accelerator: accInfoList,
 			}
@@ -140,7 +140,7 @@ func (vmSpecHandler *GCPVMSpecHandler) GetVMSpec(Name string) (irs.VMSpecInfo, e
 		// no unit conversion is applied (see ListVMSpec).
 		MemSizeMiB: strconv.FormatInt(info.MemoryMb, 10),
 
-		DiskSizeGB:  "-1",
+		DiskSizeGiB: "-1", // the API gives only the bundled Local SSD count, not the size
 		Gpu:         gpuInfoList,
 		Accelerator: accInfoList,
 	}

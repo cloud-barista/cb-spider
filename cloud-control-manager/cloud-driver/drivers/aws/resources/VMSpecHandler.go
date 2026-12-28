@@ -129,8 +129,8 @@ func ExtractVMSpecInfo(Region string, instanceTypeInfo typesv2.InstanceTypeInfo)
 		Region: Region,
 	}
 
-	//Check Disk Info (Root volume information is only provided in AMI information)
-	vmSpecInfo.DiskSizeGB = "-1"
+	// Local instance store size (the root volume size comes from the AMI)
+	vmSpecInfo.DiskSizeGiB = awsInstanceStorageSizeGiB(instanceTypeInfo.InstanceStorageInfo)
 
 	// Check VCPU - Count
 	if instanceTypeInfo.VCpuInfo != nil && instanceTypeInfo.VCpuInfo.DefaultVCpus != nil {
@@ -513,4 +513,14 @@ func (vmSpecHandler *AwsVmSpecHandler) GetOrgVMSpec(Name string) (string, error)
 		cblogger.Error(errJson)
 	}
 	return jsonString, errJson
+}
+
+// awsInstanceStorageSizeGiB returns the total instance store size in GiB.
+// TotalSizeInGB is decimal GB (m5d.large: 75 = 75000000000 bytes, measured in a VM), so it is converted to GiB.
+// Returns "0" when the type has no instance store.
+func awsInstanceStorageSizeGiB(info *typesv2.InstanceStorageInfo) string {
+	if info == nil || info.TotalSizeInGB == nil {
+		return "0"
+	}
+	return irs.ConvertDecimalGBToGiBInt64(*info.TotalSizeInGB)
 }

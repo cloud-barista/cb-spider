@@ -602,7 +602,7 @@ func mappingImageInfo(imageInfo *compute.Image) irs.ImageInfo {
 		OSPlatform:     extractOsPlatform(imageInfo), // imageInfo.Description
 		OSDistribution: distribution,
 		OSDiskType:     "NA",
-		OSDiskSizeGB:   strconv.FormatInt(imageInfo.DiskSizeGb, 10),
+		OSDiskSizeGiB:  strconv.FormatInt(imageInfo.DiskSizeGb, 10),
 		ImageStatus:    imageStatus,
 		KeyValueList:   irs.StructToKeyValueList(imageInfo),
 	}

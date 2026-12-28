@@ -255,6 +255,8 @@ func setVmSpecInfo(profile vpcv1.InstanceProfile, region string) (irs.VMSpecInfo
 		return irs.VMSpecInfo{}, err
 	}
 
+	// Local instance storage disks of the profile; the name-only path keeps "-1"
+	vmSpecInfo.DiskSizeGiB = ibmInstanceStorageSizeGiB(profile.Disks)
 	vmSpecInfo.KeyValueList = irs.StructToKeyValueList(profile)
 
 	return vmSpecInfo, nil
@@ -265,9 +267,9 @@ func setVmSpecInfoWithVMSpecName(Name string, region string) (irs.VMSpecInfo, er
 		return irs.VMSpecInfo{}, errors.New(fmt.Sprintf("Invalid vmspec"))
 	}
 	vmSpecInfo := irs.VMSpecInfo{
-		Region:     region,
-		Name:       Name,
-		DiskSizeGB: "-1",
+		Region:      region,
+		Name:        Name,
+		DiskSizeGiB: "-1",
 	}
 
 	// Extract vCPU and memory using regex pattern: {digits}x{digits}
@@ -327,4 +329,47 @@ func getRawSpec(specName string, vpcService *vpcv1.VpcV1, ctx context.Context) (
 		return vpcv1.InstanceProfile{}, err
 	}
 	return *profile, nil
+}
+
+// ibmInstanceStorageSizeGiB returns the total instance storage size of a profile in GiB.
+// Each disk entry is quantity x size; size is decimal GB (bx2d-2x8: 75 = 75000000512 bytes, measured in a VM),
+// so the total is converted to GiB. A fixed value is used, else the default. Returns "0" when there is no disk.
+func ibmInstanceStorageSizeGiB(disks []vpcv1.InstanceProfileDisk) string {
+	var totalGB int64
+	for _, disk := range disks {
+		totalGB += ibmProfileDiskValue(disk.Quantity) * ibmProfileDiskValue(disk.Size)
+	}
+	return irs.ConvertDecimalGBToGiBInt64(totalGB)
+}
+
+// ibmProfileDiskValue returns the fixed value of a disk quantity or size, else its default, else 0.
+func ibmProfileDiskValue(value interface{}) int64 {
+	pick := func(fixed, def *int64) int64 {
+		if fixed != nil {
+			return *fixed
+		}
+		if def != nil {
+			return *def
+		}
+		return 0
+	}
+	switch v := value.(type) {
+	case *vpcv1.InstanceProfileDiskQuantity:
+		return pick(v.Value, v.Default)
+	case *vpcv1.InstanceProfileDiskQuantityFixed:
+		return pick(v.Value, nil)
+	case *vpcv1.InstanceProfileDiskQuantityEnum:
+		return pick(nil, v.Default)
+	case *vpcv1.InstanceProfileDiskQuantityRange:
+		return pick(nil, v.Default)
+	case *vpcv1.InstanceProfileDiskSize:
+		return pick(v.Value, v.Default)
+	case *vpcv1.InstanceProfileDiskSizeFixed:
+		return pick(v.Value, nil)
+	case *vpcv1.InstanceProfileDiskSizeEnum:
+		return pick(nil, v.Default)
+	case *vpcv1.InstanceProfileDiskSizeRange:
+		return pick(nil, v.Default)
+	}
+	return 0
 }

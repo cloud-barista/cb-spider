@@ -47,10 +47,22 @@ func PrepareVMSpec(mockName string) {
 	}
 
 	prepareVMSpecInfoList = []*irs.VMSpecInfo{
-		{"common-region", "mock-vmspec-01", irs.VCpuInfo{"4", "2.7"}, "32768", "-1", []irs.GpuInfo{{"2", "NVIDIA", "V100", "512", "1024"}}, []irs.AcceleratorInfo{{irs.AcceleratorGPU, "NVIDIA", "V100", "2", "", "512", "1024"}}, nil},
-		{"common-region", "mock-vmspec-02", irs.VCpuInfo{"4", "3.2"}, "32768", "-1", []irs.GpuInfo{{"1", "NVIDIA", "V100", "512", "512"}}, []irs.AcceleratorInfo{{irs.AcceleratorGPU, "NVIDIA", "V100", "1", "", "512", "512"}}, nil},
-		{"common-region", "mock-vmspec-03", irs.VCpuInfo{"8", "2.7"}, "62464", "-1", nil, nil, nil},
-		{"common-region", "mock-vmspec-04", irs.VCpuInfo{"8", "2.7"}, "1024", "-1", nil, nil, nil},
+		{
+			Region: "common-region", Name: "mock-vmspec-01", VCpu: irs.VCpuInfo{Count: "4", ClockGHz: "2.7"}, MemSizeMiB: "32768",
+			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: []irs.GpuInfo{{Count: "2", Mfr: "NVIDIA", Model: "V100", MemSizeGB: "512", TotalMemSizeGB: "1024"}}, Accelerator: []irs.AcceleratorInfo{{Type: irs.AcceleratorGPU, Mfr: "NVIDIA", Model: "V100", Count: "2", Fraction: "", MemSizeGB: "512", TotalMemSizeGB: "1024"}}, KeyValueList: nil,
+		},
+		{
+			Region: "common-region", Name: "mock-vmspec-02", VCpu: irs.VCpuInfo{Count: "4", ClockGHz: "3.2"}, MemSizeMiB: "32768",
+			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: []irs.GpuInfo{{Count: "1", Mfr: "NVIDIA", Model: "V100", MemSizeGB: "512", TotalMemSizeGB: "512"}}, Accelerator: []irs.AcceleratorInfo{{Type: irs.AcceleratorGPU, Mfr: "NVIDIA", Model: "V100", Count: "1", Fraction: "", MemSizeGB: "512", TotalMemSizeGB: "512"}}, KeyValueList: nil,
+		},
+		{
+			Region: "common-region", Name: "mock-vmspec-03", VCpu: irs.VCpuInfo{Count: "8", ClockGHz: "2.7"}, MemSizeMiB: "62464",
+			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: nil, Accelerator: nil, KeyValueList: nil,
+		},
+		{
+			Region: "common-region", Name: "mock-vmspec-04", VCpu: irs.VCpuInfo{Count: "8", ClockGHz: "2.7"}, MemSizeMiB: "1024",
+			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: nil, Accelerator: nil, KeyValueList: nil,
+		},
 	}
 	vmSpecInfoMap[mockName] = prepareVMSpecInfoList
 }
