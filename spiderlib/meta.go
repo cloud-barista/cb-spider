@@ -16,12 +16,24 @@ func (i *ImageClient) mk() (cres.ImageHandler, error) { return i.c.conn.CreateIm
 
 // List lists the public images available in the region.
 func (i *ImageClient) List(ctx context.Context) ([]*ImageInfo, error) {
-	return withHandler(ctx, i.mk, func(h cres.ImageHandler) ([]*ImageInfo, error) { return h.ListImage() })
+	return withHandler(ctx, i.mk, func(h cres.ImageHandler) ([]*ImageInfo, error) {
+		list, err := h.ListImage()
+		for _, info := range list {
+			cres.FillImageDiskSizeGB(info)
+		}
+		return list, err
+	})
 }
 
 // Get returns one public image.
 func (i *ImageClient) Get(ctx context.Context, iid IID) (ImageInfo, error) {
-	return withHandler(ctx, i.mk, func(h cres.ImageHandler) (ImageInfo, error) { return h.GetImage(iid) })
+	return withHandler(ctx, i.mk, func(h cres.ImageHandler) (ImageInfo, error) {
+		info, err := h.GetImage(iid)
+		if err == nil {
+			cres.FillImageDiskSizeGB(&info)
+		}
+		return info, err
+	})
 }
 
 // IsWindows reports whether an image is a Windows image.
@@ -39,12 +51,24 @@ func (s *VMSpecClient) mk() (cres.VMSpecHandler, error) { return s.c.conn.Create
 
 // List lists the VM specs available in the region.
 func (s *VMSpecClient) List(ctx context.Context) ([]*VMSpecInfo, error) {
-	return withHandler(ctx, s.mk, func(h cres.VMSpecHandler) ([]*VMSpecInfo, error) { return h.ListVMSpec() })
+	return withHandler(ctx, s.mk, func(h cres.VMSpecHandler) ([]*VMSpecInfo, error) {
+		list, err := h.ListVMSpec()
+		for _, info := range list {
+			cres.FillVMSpecDiskSizeGB(info)
+		}
+		return list, err
+	})
 }
 
 // Get returns one VM spec by name.
 func (s *VMSpecClient) Get(ctx context.Context, name string) (VMSpecInfo, error) {
-	return withHandler(ctx, s.mk, func(h cres.VMSpecHandler) (VMSpecInfo, error) { return h.GetVMSpec(name) })
+	return withHandler(ctx, s.mk, func(h cres.VMSpecHandler) (VMSpecInfo, error) {
+		info, err := h.GetVMSpec(name)
+		if err == nil {
+			cres.FillVMSpecDiskSizeGB(&info)
+		}
+		return info, err
+	})
 }
 
 // ListOrg returns the CSP's original VM spec list as JSON.

@@ -76,12 +76,8 @@ func ExtractVMSpecInfo(Region string, instanceTypeInfo ecs.InstanceType) irs.VMS
 	vmSpecInfo.MemSizeMiB = strconv.FormatFloat(instanceTypeInfo.MemorySize*1024, 'f', 0, 64) // GiB (real) to MiB
 	//}
 
-	// LocalStorageCapacity: GiB -> GB (1GiB = 1.073741824GB)
-	if instanceTypeInfo.LocalStorageCapacity > 0 {
-		vmSpecInfo.DiskSizeGB = irs.ConvertGiBToGBInt64(instanceTypeInfo.LocalStorageCapacity)
-	} else {
-		vmSpecInfo.DiskSizeGB = "-1"
-	}
+	// Local disks: LocalStorageCapacity (GiB per disk) x LocalStorageAmount; "0" when there is no local disk
+	vmSpecInfo.DiskSizeGiB = alibabaLocalStorageSizeGiB(instanceTypeInfo.LocalStorageCapacity, instanceTypeInfo.LocalStorageAmount)
 
 	vmSpecInfo.KeyValueList = irs.StructToKeyValueList(instanceTypeInfo)
 
@@ -306,4 +302,16 @@ func (vmSpecHandler *AlibabaVmSpecHandler) GetOrgVMSpec(Name string) (string, er
 	}
 
 	return jsonString, nil
+}
+
+// alibabaLocalStorageSizeGiB returns the total local disk size in GiB.
+// LocalStorageCapacity is the size of each local disk in GiB, LocalStorageAmount is the number of disks.
+func alibabaLocalStorageSizeGiB(capacityGiB int64, amount int) string {
+	if capacityGiB <= 0 {
+		return "0"
+	}
+	if amount < 1 {
+		amount = 1
+	}
+	return strconv.FormatInt(capacityGiB*int64(amount), 10)
 }

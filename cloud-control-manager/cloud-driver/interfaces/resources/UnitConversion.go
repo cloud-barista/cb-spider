@@ -96,3 +96,67 @@ func ConvertByteToGBInt64(byteValue int64) string {
 	gb := int(byteValue / (1000 * 1000 * 1000))
 	return strconv.Itoa(gb)
 }
+
+// Disk sizes: drivers report disk sizes in GiB (2^30 bytes), the unit the CSPs use for disks,
+// and the Spider server derives the decimal GB (10^9 bytes) value from it.
+// "-1" means the CSP does not provide the value and "0" means the CSP provides the field
+// but no value (or 0); both are kept as they are by the conversions below.
+
+const bytesPerGiB = 1024 * 1024 * 1024
+
+// ConvertDiskSizeGiBToGB converts a disk size in GiB (string) to decimal GB (int string), rounded.
+// "-1" and "0" are kept; an empty or invalid value is returned as "-1".
+func ConvertDiskSizeGiBToGB(gib string) string {
+	gibValue, err := strconv.ParseFloat(gib, 64)
+	if err != nil || gibValue < 0 {
+		return "-1"
+	}
+	return strconv.FormatInt(int64(math.Round(gibValue*1.073741824)), 10)
+}
+
+// FillImageDiskSizeGB sets OSDiskSizeGB from OSDiskSizeGiB; an empty OSDiskSizeGiB is set to "-1".
+func FillImageDiskSizeGB(info *ImageInfo) {
+	if info == nil {
+		return
+	}
+	if info.OSDiskSizeGiB == "" {
+		info.OSDiskSizeGiB = "-1"
+	}
+	info.OSDiskSizeGB = ConvertDiskSizeGiBToGB(info.OSDiskSizeGiB)
+}
+
+// FillVMSpecDiskSizeGB sets DiskSizeGB from DiskSizeGiB; an empty DiskSizeGiB is set to "-1".
+func FillVMSpecDiskSizeGB(info *VMSpecInfo) {
+	if info == nil {
+		return
+	}
+	if info.DiskSizeGiB == "" {
+		info.DiskSizeGiB = "-1"
+	}
+	info.DiskSizeGB = ConvertDiskSizeGiBToGB(info.DiskSizeGiB)
+}
+
+// ConvertByteToGiBCeil converts bytes to GiB (int string), rounded up so that a minimum size is not undercut.
+func ConvertByteToGiBCeil(byteValue int64) string {
+	if byteValue <= 0 {
+		return "0"
+	}
+	return strconv.FormatInt((byteValue+bytesPerGiB-1)/bytesPerGiB, 10)
+}
+
+// ConvertMiBToGiBInt64 converts MiB to GiB (int string), rounded.
+func ConvertMiBToGiBInt64(mib int64) string {
+	if mib <= 0 {
+		return "0"
+	}
+	return strconv.FormatInt(int64(math.Round(float64(mib)/1024.0)), 10)
+}
+
+// ConvertDecimalGBToGiBInt64 converts decimal GB (10^9 bytes) to GiB (int string), rounded.
+// Used for local NVMe disks that CSPs publish in decimal GB (e.g. 75 GB -> 70 GiB).
+func ConvertDecimalGBToGiBInt64(gb int64) string {
+	if gb <= 0 {
+		return "0"
+	}
+	return strconv.FormatInt(int64(math.Round(float64(gb)/1.073741824)), 10)
+}

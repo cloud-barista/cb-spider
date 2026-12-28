@@ -182,11 +182,11 @@ func (vmSpecHandler *KtCloudVMSpecHandler) mappingVMSpecInfo(productType *ktsdk.
 	MemCountMbStr := strconv.Itoa(MemCountGb * 1024) // Convert number to string
 
 	vmSpecInfo := irs.VMSpecInfo{
-		Region:     productType.ZoneDesc,
-		Name:       ktVMSpecId,
-		VCpu:       irs.VCpuInfo{Count: productVCpu, ClockGHz: "-1"},
-		MemSizeMiB: MemCountMbStr,
-		DiskSizeGB: strings.TrimSuffix(productType.DiskOfferingDesc, "GB"),
+		Region:      productType.ZoneDesc,
+		Name:        ktVMSpecId,
+		VCpu:        irs.VCpuInfo{Count: productVCpu, ClockGHz: "-1"},
+		MemSizeMiB:  MemCountMbStr,
+		DiskSizeGiB: "-1", // no local disk field; DiskOfferingDesc is not a local disk size
 		// No GPU, No Info Gpu:    []irs.GpuInfo{{Count: "-1", Mfr: "NA", Model: "NA", Mem: "-1"}},
 
 		// Since KT Cloud supports different specs for each zone, the zone information is also provided.

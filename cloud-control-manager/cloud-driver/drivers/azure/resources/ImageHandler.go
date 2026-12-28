@@ -45,7 +45,7 @@ func (imageHandler *AzureImageHandler) setterVMImage(vmiCleintGetRes *armcompute
 		OSPlatform:     platform,
 		OSDistribution: distribution,
 		OSDiskType:     "NA",
-		OSDiskSizeGB:   "-1",
+		OSDiskSizeGiB:  "-1",
 		ImageStatus:    irs.ImageAvailable,
 		KeyValueList:   irs.StructToKeyValueList(vmiCleintGetRes.VirtualMachineImage),
 	}

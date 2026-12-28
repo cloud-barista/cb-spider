@@ -12,6 +12,7 @@ package resources
 import (
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go/aws"
@@ -55,7 +56,7 @@ func (imageHandler *AwsImageHandler) CreateImage(imageReqInfo irs.ImageReqInfo) 
 		OSPlatform:     "Linux/UNIX",
 		OSDistribution: "Ubuntu 18.04",
 		OSDiskType:     "gp3",
-		OSDiskSizeGB:   "35",
+		OSDiskSizeGiB:  "35",
 		ImageStatus:    "Available",
 		KeyValueList:   nil,
 	}, nil
@@ -163,7 +164,7 @@ func ExtractImageDescribeInfo(image *ec2.Image) irs.ImageInfo {
 	imageInfo.OSArchitecture = osArchitecture
 	imageInfo.OSDistribution = distribution
 	imageInfo.ImageStatus = imageStatus
-	imageInfo.OSDiskSizeGB = "-1"
+	imageInfo.OSDiskSizeGiB = extractRootDiskSizeGiB(image)
 	imageInfo.OSDiskType = imageDiskType
 	imageInfo.KeyValueList = irs.StructToKeyValueList(image)
 	return imageInfo
@@ -295,6 +296,25 @@ func (imageHandler *AwsImageHandler) CheckWindowsImage(imageIID irs.IID) (bool, 
 	}
 
 	return isWindowsImage, nil
+}
+
+// extractRootDiskSizeGiB returns the minimum root disk size (GiB) of the AMI: the EBS volume size
+// of the root device mapping, which is the root snapshot size. "0" when the AMI has no EBS root
+// device mapping with a volume size (e.g. an instance store-backed AMI).
+func extractRootDiskSizeGiB(image *ec2.Image) string {
+	if image == nil || image.RootDeviceName == nil {
+		return "0"
+	}
+	for _, mapping := range image.BlockDeviceMappings {
+		if mapping == nil || mapping.DeviceName == nil || *mapping.DeviceName != *image.RootDeviceName {
+			continue
+		}
+		if mapping.Ebs == nil || mapping.Ebs.VolumeSize == nil {
+			return "0"
+		}
+		return strconv.FormatInt(*mapping.Ebs.VolumeSize, 10)
+	}
+	return "0"
 }
 
 func extractOsPlatform(image *ec2.Image) irs.OSPlatform {

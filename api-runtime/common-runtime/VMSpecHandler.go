@@ -45,6 +45,9 @@ func ListVMSpec(connectionName string) ([]*cres.VMSpecInfo, error) {
 	if infoList == nil || len(infoList) <= 0 {
 		infoList = []*cres.VMSpecInfo{}
 	}
+	for _, info := range infoList {
+		cres.FillVMSpecDiskSizeGB(info)
+	}
 
 	return infoList, nil
 }
@@ -81,6 +84,7 @@ func GetVMSpec(connectionName string, nameID string) (*cres.VMSpecInfo, error) {
 		cblog.Error(err)
 		return nil, err
 	}
+	cres.FillVMSpecDiskSizeGB(&info)
 
 	return &info, nil
 }

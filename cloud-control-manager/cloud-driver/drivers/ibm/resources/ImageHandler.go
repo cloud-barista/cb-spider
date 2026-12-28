@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/IBM/go-sdk-core/v5/core"
@@ -238,7 +239,7 @@ func setImageInfo(image *vpcv1.Image) (irs.ImageInfo, error) {
 			OSPlatform:     osPlatform,
 			OSDistribution: *image.OperatingSystem.DisplayName,
 			OSDiskType:     "NA",
-			OSDiskSizeGB:   "-1",
+			OSDiskSizeGiB:  imageMinRootDiskSizeGiB(image.MinimumProvisionedSize),
 			ImageStatus:    imageStatus,
 			KeyValueList:   irs.StructToKeyValueList(image),
 		}
@@ -283,4 +284,14 @@ func (imageHandler *IbmImageHandler) CheckWindowsImage(imageIID irs.IID) (bool, 
 	LoggingInfo(hiscallInfo, start)
 	isWindows := strings.Contains(strings.ToLower(*rawImage.OperatingSystem.Name), "window")
 	return isWindows, nil
+}
+
+// imageMinRootDiskSizeGiB returns the image's minimum_provisioned_size (GB, the boot volume capacity unit,
+// which is GiB): the smallest boot volume the image can be provisioned on. "0" when IBM does not set it
+// (e.g. an image in the pending or failed status).
+func imageMinRootDiskSizeGiB(minimumProvisionedSize *int64) string {
+	if minimumProvisionedSize == nil {
+		return "0"
+	}
+	return strconv.FormatInt(*minimumProvisionedSize, 10)
 }

@@ -17018,6 +17018,7 @@
                 "Name",
                 "OSArchitecture",
                 "OSDiskSizeGB",
+                "OSDiskSizeGiB",
                 "OSDiskType",
                 "OSDistribution",
                 "OSPlatform"
@@ -17061,9 +17062,14 @@
                     "example": "x86_64"
                 },
                 "OSDiskSizeGB": {
-                    "description": "10, 50, 100 etc.",
+                    "description": "Minimum root disk size of the image in decimal GB (10^9 bytes), converted by the Spider server from OSDiskSizeGiB.\nA VM cannot be created with a root disk smaller than this size.\n\"-1\": the CSP does not provide the value, \"0\": the CSP provides the field but no value.",
                     "type": "string",
-                    "example": "50"
+                    "example": "9"
+                },
+                "OSDiskSizeGiB": {
+                    "description": "Minimum root disk size of the image in GiB (2^30 bytes), set by the driver from the CSP value.\nA VM cannot be created with a root disk smaller than this size. \"-1\" and \"0\" mean the same as in OSDiskSizeGB.",
+                    "type": "string",
+                    "example": "8"
                 },
                 "OSDiskType": {
                     "description": "ebs, HDD, etc.",
@@ -18867,9 +18873,14 @@
                     }
                 },
                 "DiskSizeGB": {
-                    "description": "Disk size in GB, \"-1\" when not applicable",
+                    "description": "Total size of the local disks (instance storage, temporary disk, local root disk) bundled with the spec,\nin decimal GB (10^9 bytes), converted by the Spider server from DiskSizeGiB.\n\"-1\": the CSP does not provide the value, \"0\": the CSP provides the field but no value (e.g. no local disk).",
                     "type": "string",
-                    "example": "8"
+                    "example": "81"
+                },
+                "DiskSizeGiB": {
+                    "description": "Total size of the local disks bundled with the spec in GiB (2^30 bytes), set by the driver from the CSP value.\n\"-1\" and \"0\" mean the same as in DiskSizeGB. Not set in the VMSpecInfo of PriceInfo.",
+                    "type": "string",
+                    "example": "75"
                 },
                 "Gpu": {
                     "description": "GPU details if available",

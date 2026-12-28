@@ -54,7 +54,14 @@ type ImageInfo struct {
 	OSPlatform     OSPlatform     `json:"OSPlatform" validate:"required" example:"Linux/UNIX" description:"The platform of the operating system of the image."`            // Linux/UNIX, Windows, NA
 	OSDistribution string         `json:"OSDistribution" validate:"required" example:"Ubuntu 22.04~" description:"The distribution of the operating system of the image."` // Ubuntu 22.04~, CentOS 8 etc.
 	OSDiskType     string         `json:"OSDiskType" validate:"required" example:"HDD" description:"The type of the OS disk of for the VM being created."`                 // ebs, HDD, etc.
-	OSDiskSizeGB   string         `json:"OSDiskSizeGB" validate:"required" example:"50" description:"The (minimum) OS disk size in GB for the VM being created."`          // 10, 50, 100 etc.
+
+	// Minimum root disk size of the image in decimal GB (10^9 bytes), converted by the Spider server from OSDiskSizeGiB.
+	// A VM cannot be created with a root disk smaller than this size.
+	// "-1": the CSP does not provide the value, "0": the CSP provides the field but no value.
+	OSDiskSizeGB string `json:"OSDiskSizeGB" validate:"required" example:"9"`
+	// Minimum root disk size of the image in GiB (2^30 bytes), set by the driver from the CSP value.
+	// A VM cannot be created with a root disk smaller than this size. "-1" and "0" mean the same as in OSDiskSizeGB.
+	OSDiskSizeGiB string `json:"OSDiskSizeGiB" validate:"required" example:"8"`
 
 	ImageStatus ImageStatus `json:"ImageStatus" validate:"required" example:"Available" description:"The status of the image, e.g., Available or Unavailable."` // Available, Unavailable
 

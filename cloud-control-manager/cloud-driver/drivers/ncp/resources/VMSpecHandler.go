@@ -194,25 +194,13 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) mappingVMSpecInfo(ImageId string, vmSp
 		return irs.VMSpecInfo{}
 	}
 
-	// Define a regex to match the number before "GB" in "Disk <number>GB"
-	// *vmSpec.ServerSpecDescription : Ex) "Tesla T4 GPU 2EA, GPUMemory 32GB, vCPU 32EA, Memory 160GB, Disk 50GB"
-	re := regexp.MustCompile(`Disk (\d+)GB`)
-	matches := re.FindStringSubmatch(*vmSpec.ServerSpecDescription) // Find the match
-
-	var diskSize string
-	if len(matches) > 1 {
-		diskSize = matches[1] // Extract only the numeric part
-	}
-	if strings.EqualFold(diskSize, "") {
-		diskSize = "-1"
-	}
-
 	vmSpecInfo := irs.VMSpecInfo{
 		Region:     vmSpecHandler.RegionInfo.Region,
 		Name:       *vmSpec.ServerSpecCode,
 		VCpu:       irs.VCpuInfo{Count: String(*vmSpec.CpuCount), ClockGHz: "-1"},
 		MemSizeMiB: irs.ConvertByteToMiBInt64(int64(*vmSpec.MemorySize)), // Byte -> MiB
-		DiskSizeGB: diskSize,
+		// ServerSpec has no local disk field; the "Disk" in the description is the root block storage
+		DiskSizeGiB: "-1",
 
 		KeyValueList: irs.StructToKeyValueList(vmSpec),
 	}

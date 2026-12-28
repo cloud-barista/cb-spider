@@ -132,19 +132,19 @@ func TestMappingNICInfoReportsFailedSubnetLookup(t *testing.T) {
 	}
 }
 
-// The image's root disk size comes from its minimum disk size; "-1" when KT does not report it.
+// The image root disk minimum comes from min_disk in GiB; "0" when the field is 0.
 func TestMappingImageInfoUsesMinDiskSize(t *testing.T) {
 	handler := &KTVpcImageHandler{}
 	for _, tc := range []struct {
 		minDisk int
 		want    string
-	}{{50, "50"}, {0, "-1"}} {
+	}{{50, "50"}, {0, "0"}} {
 		info, err := handler.mappingImageInfo(&images.Image{ID: "img-1", Name: "ubuntu-22.04", Status: "active", MinDiskGigabytes: tc.minDisk})
 		if err != nil {
 			t.Fatalf("mappingImageInfo() error = %v", err)
 		}
-		if info.OSDiskSizeGB != tc.want {
-			t.Errorf("MinDiskGigabytes %d: OSDiskSizeGB = %q, want %q", tc.minDisk, info.OSDiskSizeGB, tc.want)
+		if info.OSDiskSizeGiB != tc.want {
+			t.Errorf("MinDiskGigabytes %d: OSDiskSizeGiB = %q, want %q", tc.minDisk, info.OSDiskSizeGiB, tc.want)
 		}
 	}
 }

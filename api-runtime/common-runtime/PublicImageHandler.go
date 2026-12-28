@@ -44,6 +44,9 @@ func ListImage(connectionName string, rsType string) ([]*cres.ImageInfo, error) 
 	if infoList == nil || len(infoList) <= 0 {
 		infoList = []*cres.ImageInfo{}
 	}
+	for _, info := range infoList {
+		cres.FillImageDiskSizeGB(info)
+	}
 
 	return infoList, nil
 }
@@ -82,6 +85,7 @@ func GetImage(connectionName string, rsType string, nameID string) (*cres.ImageI
 		cblog.Error(err)
 		return nil, err
 	}
+	cres.FillImageDiskSizeGB(&info)
 
 	return &info, nil
 }

@@ -192,7 +192,7 @@ func (imageHandler *NhnCloudImageHandler) mappingImageInfo(image images.Image) *
 		OSPlatform:     platform,
 		OSDistribution: strings.TrimSpace(nhnImageProperty(image, "os_distro") + " " + nhnImageProperty(image, "os_version")),
 		OSDiskType:     "NA",
-		OSDiskSizeGB:   strconv.Itoa(image.MinDiskGigabytes),
+		OSDiskSizeGiB:  strconv.Itoa(image.MinDiskGigabytes),
 		ImageStatus:    imgAvailability,
 		KeyValueList:   irs.StructToKeyValueList(image),
 	}

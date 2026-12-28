@@ -13,7 +13,6 @@ package resources
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	// "github.com/davecgh/go-spew/spew"
@@ -121,8 +120,6 @@ func mappingImageInfo(productType *ktsdk.ProductTypes) irs.ImageInfo {
 		imageStatus = irs.ImageNA
 	}
 
-	diskSize := getImageDiskSize(productType.DiskOfferingDesc)
-
 	imageInfo := irs.ImageInfo{
 		// NOTE!! : TemplateId -> Image Name (TemplateId as Image Name)
 		IId: irs.IID{NameId: productType.TemplateId, SystemId: productType.TemplateId},
@@ -132,7 +129,7 @@ func mappingImageInfo(productType *ktsdk.ProductTypes) irs.ImageInfo {
 		OSPlatform:     osPlatform,
 		OSDistribution: productType.TemplateDesc,
 		OSDiskType:     "NA",
-		OSDiskSizeGB:   diskSize,
+		OSDiskSizeGiB:  "-1", // DiskOfferingDesc is not the image minimum root disk size
 		ImageStatus:    imageStatus,
 		KeyValueList:   irs.StructToKeyValueList(productType),
 	}
@@ -210,19 +207,4 @@ func (imageHandler *KtCloudImageHandler) getKTProductType(imageIID irs.IID) (*kt
 		return nil, newErr
 	}
 	return nil, nil
-}
-
-func getImageDiskSize(sizeGB string) string {
-	// sizeGB Ex : "100GB"
-	re := regexp.MustCompile(`(\d+)GB`)
-	matches := re.FindStringSubmatch(sizeGB) // Find the match
-
-	var diskSize string
-	if len(matches) > 1 {
-		diskSize = matches[1] // Extract only the numeric part
-	}
-	if strings.EqualFold(diskSize, "") {
-		diskSize = "-1"
-	}
-	return diskSize // diskSize Ex : "100"
 }
