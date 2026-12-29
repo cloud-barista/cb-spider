@@ -79,3 +79,79 @@ func TestApplyEC2VMSpec(t *testing.T) {
 
 	applyEC2VMSpec(nil, ec2) // must not panic
 }
+
+// TestPriceSizeFilter checks that the DiskSizeGB and Gpu.MemSizeGB filters match the values of the response
+// (decimal GB, the same as the VMSpec API), not the Pricing "storage" text or the "gpuMemory" total of the instance.
+func TestPriceSizeFilter(t *testing.T) {
+	newSpec := func(name, diskGiB string, gpu []irs.GpuInfo) *irs.VMSpecInfo {
+		info := &irs.VMSpecInfo{Name: name, DiskSizeGiB: diskGiB, Gpu: gpu}
+		irs.FillVMSpecSizeGB(info)
+		return info
+	}
+	p4d := newSpec("p4d.24xlarge", "7451", []irs.GpuInfo{{Count: "8", MemSizeGiB: "40", TotalMemSizeGiB: "320"}}) // disk 8000, GPU 43/344
+	g4dn := newSpec("g4dn.12xlarge", "838", []irs.GpuInfo{{Count: "4", MemSizeGiB: "16", TotalMemSizeGiB: "64"}}) // disk 900, GPU 17/69
+	g6f := newSpec("g6f.large", "93", []irs.GpuInfo{{Count: "0.125", MemSizeGiB: "22", TotalMemSizeGiB: "3"}})    // disk 100, GPU 24/3
+	t3 := newSpec("t3.nano", "0", nil)                                                                            // EBS only
+	unknown := newSpec("x.large", "-1", []irs.GpuInfo{{Count: "1", MemSizeGiB: "-1", TotalMemSizeGiB: "-1"}})
+
+	kv := func(pairs ...string) []irs.KeyValue {
+		list := []irs.KeyValue{{Key: "VCpu.Count", Value: "2"}}
+		for i := 0; i+1 < len(pairs); i += 2 {
+			list = append(list, irs.KeyValue{Key: pairs[i], Value: pairs[i+1]})
+		}
+		return list
+	}
+	tests := []struct {
+		name    string
+		filters []irs.KeyValue
+		info    *irs.VMSpecInfo
+		want    bool
+	}{
+		{"gpu 43 p4d", kv("Gpu.MemSizeGB", "43"), p4d, true},
+		{"gpu spaces", kv("Gpu.MemSizeGB", " 43 "), p4d, true},
+		{"gpu total is not per-GPU", kv("Gpu.MemSizeGB", "320"), p4d, false},
+		{"gpu GiB is not GB", kv("Gpu.MemSizeGB", "40"), p4d, false},
+		{"gpu 24 g6f", kv("Gpu.MemSizeGB", "24"), g6f, true},
+		{"gpu on CPU spec", kv("Gpu.MemSizeGB", "43"), t3, false},
+		{"gpu -1", kv("Gpu.MemSizeGB", "-1"), unknown, false},
+		{"disk 900 g4dn", kv("DiskSizeGB", "900"), g4dn, true},
+		{"disk GiB is not GB", kv("DiskSizeGB", "838"), g4dn, false},
+		{"disk 8000 p4d", kv("DiskSizeGB", "8000"), p4d, true},
+		{"disk 0 EBS only", kv("DiskSizeGB", "0"), t3, true},
+		{"disk 0 not local", kv("DiskSizeGB", "0"), g4dn, false},
+		{"disk -1", kv("DiskSizeGB", "-1"), unknown, false},
+		{"disk and gpu", kv("DiskSizeGB", "900", "Gpu.MemSizeGB", "17"), g4dn, true},
+		{"disk and gpu one fails", kv("DiskSizeGB", "900", "Gpu.MemSizeGB", "43"), g4dn, false},
+		{"nil spec", kv("DiskSizeGB", "900"), nil, false},
+		{"no size filter", kv(), nil, true},
+		{"non-numeric disk is a Pricing filter", kv("DiskSizeGB", "900 GB NVMe SSD"), t3, true},
+		{"non-numeric gpu ignored", kv("Gpu.MemSizeGB", "abc"), t3, true},
+	}
+	for _, tt := range tests {
+		if got := newAwsPriceSizeFilter(tt.filters).matched(tt.info); got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	filters, err := setProductsInputRequestFilter(kv("DiskSizeGB", "900", "Gpu.MemSizeGB", "43"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range filters {
+		if f.Field != nil && (*f.Field == "gpuMemory" || *f.Field == "storage") {
+			t.Errorf("size filter must not be sent as the Pricing %s filter", *f.Field)
+		}
+	}
+	if len(filters) != 1 { // VCpu.Count only
+		t.Errorf("got %d Pricing filters, want 1", len(filters))
+	}
+
+	// A non-numeric DiskSizeGB value is the Pricing "storage" text, as before.
+	filters, err = setProductsInputRequestFilter([]irs.KeyValue{{Key: "DiskSizeGB", Value: "900 GB NVMe SSD"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filters) != 1 || *filters[0].Field != "storage" || *filters[0].Value != "900 GB NVMe SSD" {
+		t.Errorf("non-numeric DiskSizeGB: got %v", filters)
+	}
+}
