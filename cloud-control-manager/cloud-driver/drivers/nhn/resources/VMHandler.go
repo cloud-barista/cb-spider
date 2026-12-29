@@ -1230,7 +1230,7 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 
 	vmInfo.KeyValueList = append(vmInfo.KeyValueList,
 		irs.KeyValue{Key: "vCPU", Value: vCPU},
-		irs.KeyValue{Key: "vRAM(GB)", Value: vRam},
+		irs.KeyValue{Key: "vRAM(MiB)", Value: vRam}, // flavor RAM is in MiB
 	)
 	if len(volumeErrs) > 0 {
 		vmInfo.KeyValueList = append(vmInfo.KeyValueList, irs.KeyValue{Key: vmLookupErrorKey, Value: strings.Join(volumeErrs, "; ")})

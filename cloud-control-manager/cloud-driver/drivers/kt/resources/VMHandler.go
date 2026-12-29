@@ -1441,7 +1441,7 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 		keyValueList = append(keyValueList, keyValue)
 	}
 	if vRAM != "" {
-		keyValue := irs.KeyValue{Key: "vRAM(GB)", Value: vRAM}
+		keyValue := irs.KeyValue{Key: "vRAM(MiB)", Value: vRAM} // flavor RAM is in MiB
 		keyValueList = append(keyValueList, keyValue)
 	}
 	if vm.Status != "" {
