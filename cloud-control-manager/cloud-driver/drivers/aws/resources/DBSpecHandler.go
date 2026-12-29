@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go/aws"
@@ -40,43 +41,117 @@ func awsRDSClassToEC2Type(dbInstanceClass string) string {
 	return strings.TrimPrefix(dbInstanceClass, "db.")
 }
 
-// fetchAwsInstanceClassDetails calls DescribeOrderableDBInstanceOptions for the given engine
-// (across all versions, since instance-class availability is queried here, not per-version
-// meta capability) and aggregates min/max storage (GiB, AWS's native unit) per DBInstanceClass.
-func (handler *AwsRDBMSHandler) fetchAwsInstanceClassDetails(awsEngineName string) (map[string]*awsInstanceClassDetail, error) {
-	// mariadb alone has been observed to exceed a 45s budget here (many more
-	// (EngineVersion, AZ, StorageType) combinations to page through than mysql/postgres),
-	// causing "context deadline exceeded" before pagination finished; 120s gives real calls
-	// enough headroom while still failing fast on a genuinely broken/unreachable API.
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
+const (
+	// awsOrderableMaxRecords is the largest page size DescribeOrderableDBInstanceOptions accepts.
+	awsOrderableMaxRecords = 1000
+	// awsOrderableConcurrency bounds the per-engine-version calls running at the same time.
+	awsOrderableConcurrency = 8
+	// awsOrderableTimeout bounds one whole orderable-options lookup.
+	awsOrderableTimeout = 120 * time.Second
+)
 
-	details := map[string]*awsInstanceClassDetail{}
-	input := &rds.DescribeOrderableDBInstanceOptionsInput{
-		Engine:     aws.String(awsEngineName),
-		MaxRecords: aws.Int64(100),
-	}
-	err := handler.Client.DescribeOrderableDBInstanceOptionsPagesWithContext(ctx, input, func(page *rds.DescribeOrderableDBInstanceOptionsOutput, lastPage bool) bool {
-		for _, option := range page.OrderableDBInstanceOptions {
-			if option.DBInstanceClass == nil || *option.DBInstanceClass == "" {
-				continue
-			}
-			d, ok := details[*option.DBInstanceClass]
-			if !ok {
-				d = &awsInstanceClassDetail{}
-				details[*option.DBInstanceClass] = d
-			}
-			if option.MinStorageSize != nil && *option.MinStorageSize > 0 && (d.minStorageGiB == 0 || *option.MinStorageSize < d.minStorageGiB) {
-				d.minStorageGiB = *option.MinStorageSize
-			}
-			if option.MaxStorageSize != nil && *option.MaxStorageSize > d.maxStorageGiB {
-				d.maxStorageGiB = *option.MaxStorageSize
+// listAwsEngineVersions returns the engine versions DescribeDBEngineVersions reports for the engine.
+func (handler *AwsRDBMSHandler) listAwsEngineVersions(ctx context.Context, awsEngineName string) ([]string, error) {
+	var versions []string
+	input := &rds.DescribeDBEngineVersionsInput{Engine: aws.String(awsEngineName)}
+	err := handler.Client.DescribeDBEngineVersionsPagesWithContext(ctx, input, func(page *rds.DescribeDBEngineVersionsOutput, lastPage bool) bool {
+		for _, v := range page.DBEngineVersions {
+			if v.EngineVersion != nil && *v.EngineVersion != "" {
+				versions = append(versions, *v.EngineVersion)
 			}
 		}
 		return true
 	})
 	if err != nil {
-		return nil, fmt.Errorf("DescribeOrderableDBInstanceOptions failed for engine %s: %w", awsEngineName, err)
+		return nil, fmt.Errorf("DescribeDBEngineVersions failed for engine %s: %w", awsEngineName, err)
+	}
+	return versions, nil
+}
+
+// fetchAwsOrderableOptions returns all OrderableDBInstanceOptions of the engine, optionally for
+// one DBInstanceClass. One engine-wide call pages through every (EngineVersion, AZ, StorageType)
+// combination in sequence, which took over 200s for mariadb in us-east-2 (about 32,000 options)
+// and exceeded the timeout. The lookup is therefore split by engine version, run in parallel
+// with the largest page size, and the results are joined in engine version order.
+func (handler *AwsRDBMSHandler) fetchAwsOrderableOptions(awsEngineName string, dbInstanceClass string) ([]*rds.OrderableDBInstanceOption, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), awsOrderableTimeout)
+	defer cancel()
+
+	versions, err := handler.listAwsEngineVersions(ctx, awsEngineName)
+	if err != nil {
+		return nil, err
+	}
+	if len(versions) == 0 {
+		versions = []string{""} // no version list: query the whole engine at once
+	}
+
+	results := make([][]*rds.OrderableDBInstanceOption, len(versions))
+	errs := make([]error, len(versions))
+	sem := make(chan struct{}, awsOrderableConcurrency)
+	var wg sync.WaitGroup
+	for i, version := range versions {
+		wg.Add(1)
+		go func(i int, version string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			input := &rds.DescribeOrderableDBInstanceOptionsInput{
+				Engine:     aws.String(awsEngineName),
+				MaxRecords: aws.Int64(awsOrderableMaxRecords),
+			}
+			if version != "" {
+				input.EngineVersion = aws.String(version)
+			}
+			if dbInstanceClass != "" {
+				input.DBInstanceClass = aws.String(dbInstanceClass)
+			}
+			errs[i] = handler.Client.DescribeOrderableDBInstanceOptionsPagesWithContext(ctx, input, func(page *rds.DescribeOrderableDBInstanceOptionsOutput, lastPage bool) bool {
+				results[i] = append(results[i], page.OrderableDBInstanceOptions...)
+				return true
+			})
+			if errs[i] != nil {
+				cancel() // stop the other calls; the lookup fails anyway
+			}
+		}(i, version)
+	}
+	wg.Wait()
+
+	var options []*rds.OrderableDBInstanceOption
+	for i, version := range versions {
+		if errs[i] != nil {
+			return nil, fmt.Errorf("DescribeOrderableDBInstanceOptions failed for engine %s version %s: %w", awsEngineName, version, errs[i])
+		}
+		options = append(options, results[i]...)
+	}
+	return options, nil
+}
+
+// fetchAwsInstanceClassDetails aggregates min/max storage (GiB, AWS's native unit) per
+// DBInstanceClass over all OrderableDBInstanceOptions of the engine (all versions, since
+// instance-class availability is queried here, not per-version meta capability).
+func (handler *AwsRDBMSHandler) fetchAwsInstanceClassDetails(awsEngineName string) (map[string]*awsInstanceClassDetail, error) {
+	options, err := handler.fetchAwsOrderableOptions(awsEngineName, "")
+	if err != nil {
+		return nil, err
+	}
+
+	details := map[string]*awsInstanceClassDetail{}
+	for _, option := range options {
+		if option.DBInstanceClass == nil || *option.DBInstanceClass == "" {
+			continue
+		}
+		d, ok := details[*option.DBInstanceClass]
+		if !ok {
+			d = &awsInstanceClassDetail{}
+			details[*option.DBInstanceClass] = d
+		}
+		if option.MinStorageSize != nil && *option.MinStorageSize > 0 && (d.minStorageGiB == 0 || *option.MinStorageSize < d.minStorageGiB) {
+			d.minStorageGiB = *option.MinStorageSize
+		}
+		if option.MaxStorageSize != nil && *option.MaxStorageSize > d.maxStorageGiB {
+			d.maxStorageGiB = *option.MaxStorageSize
+		}
 	}
 	if len(details) == 0 {
 		return nil, fmt.Errorf("DescribeOrderableDBInstanceOptions returned no instance classes for engine %s", awsEngineName)
@@ -85,10 +160,11 @@ func (handler *AwsRDBMSHandler) fetchAwsInstanceClassDetails(awsEngineName strin
 }
 
 // fetchAwsEC2InstanceTypeSpecs batch-queries EC2 DescribeInstanceTypes for the given EC2
-// instance type names and returns vCPU/Memory per type. EC2 DescribeInstanceTypes fails the
-// ENTIRE call if any requested type name is unknown, so on error this returns the error to
-// the caller, which falls back to marking VCpu/MemSizeMiB as unavailable rather than failing
-// the whole spec listing.
+// instance type names and returns vCPU/Memory per type. The names are passed as an
+// "instance-type" filter, not as InstanceTypes: with InstanceTypes, EC2 fails the whole call
+// when any name is unknown (e.g. RDS-only classes such as db.x2g.* have no EC2 type), which
+// used to discard every result. With the filter, unknown names are just absent from the
+// result and those classes alone fall back to VCpu/MemSizeMiB "-1".
 func (handler *AwsRDBMSHandler) fetchAwsEC2InstanceTypeSpecs(ec2TypeNames []string) (map[string]*ec2.InstanceTypeInfo, error) {
 	if handler.EC2Client == nil {
 		return nil, fmt.Errorf("EC2 client is not available")
@@ -100,19 +176,22 @@ func (handler *AwsRDBMSHandler) fetchAwsEC2InstanceTypeSpecs(ec2TypeNames []stri
 		if end > len(ec2TypeNames) {
 			end = len(ec2TypeNames)
 		}
-		batch := ec2TypeNames[i:end]
-		types := make([]*string, 0, len(batch))
-		for _, t := range batch {
-			types = append(types, aws.String(t))
+		input := &ec2.DescribeInstanceTypesInput{
+			Filters: []*ec2.Filter{{
+				Name:   aws.String("instance-type"),
+				Values: aws.StringSlice(ec2TypeNames[i:end]),
+			}},
 		}
-		out, err := handler.EC2Client.DescribeInstanceTypes(&ec2.DescribeInstanceTypesInput{InstanceTypes: types})
+		err := handler.EC2Client.DescribeInstanceTypesPages(input, func(page *ec2.DescribeInstanceTypesOutput, lastPage bool) bool {
+			for _, info := range page.InstanceTypes {
+				if info.InstanceType != nil {
+					result[*info.InstanceType] = info
+				}
+			}
+			return true
+		})
 		if err != nil {
 			return nil, fmt.Errorf("EC2 DescribeInstanceTypes failed: %w", err)
-		}
-		for _, info := range out.InstanceTypes {
-			if info.InstanceType != nil {
-				result[*info.InstanceType] = info
-			}
 		}
 	}
 	return result, nil
@@ -216,6 +295,9 @@ func (handler *AwsRDBMSHandler) ListDBSpec(dbEngine string) ([]*irs.DBSpecInfo, 
 	for _, className := range classNames {
 		infoList = append(infoList, handler.buildAwsDBSpecInfo(requestedEngine, className, details[className], ec2Specs))
 	}
+	// RDS-only classes with no EC2 type (e.g. db.x2g.*) carry no vCPU/memory: drop them from
+	// the list, as GetDBSpec still returns them with the reason in DataSourceNotes.
+	infoList = irs.FilterDBSpecsWithNoData(infoList)
 
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	calllogger.Info(call.String(hiscallInfo))
@@ -266,24 +348,9 @@ func (handler *AwsRDBMSHandler) fetchAwsOrderableOptionsRaw(dbEngine string, dbI
 		return nil, fmt.Errorf("DBEngine '%s' is not supported by AWS RDS", requestedEngine)
 	}
 
-	// Same pagination workload as fetchAwsInstanceClassDetails above; see its comment for
-	// why 120s (not the previous 45s, which mariadb was observed to exceed).
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	input := &rds.DescribeOrderableDBInstanceOptionsInput{
-		Engine:     aws.String(awsEngineName),
-		MaxRecords: aws.Int64(100),
-	}
-	if dbInstanceClass != "" {
-		input.DBInstanceClass = aws.String(dbInstanceClass)
-	}
-	var options []*rds.OrderableDBInstanceOption
-	err = handler.Client.DescribeOrderableDBInstanceOptionsPagesWithContext(ctx, input, func(page *rds.DescribeOrderableDBInstanceOptionsOutput, lastPage bool) bool {
-		options = append(options, page.OrderableDBInstanceOptions...)
-		return true
-	})
+	options, err := handler.fetchAwsOrderableOptions(awsEngineName, dbInstanceClass)
 	if err != nil {
-		return nil, fmt.Errorf("DescribeOrderableDBInstanceOptions failed: %w", err)
+		return nil, err
 	}
 	if dbInstanceClass != "" && len(options) == 0 {
 		return nil, fmt.Errorf("DBSpec '%s' not found for engine '%s'", dbInstanceClass, requestedEngine)
