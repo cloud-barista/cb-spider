@@ -256,12 +256,18 @@ jobs:
           persist-credentials: false
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+      # docker/build-push-action passes the Actions runtime token that the gha cache needs
+      # (a plain "docker buildx build" step does not get it, so its gha cache was not used).
+      # Read-only use of the CD cache (amd64 apt layers); no cache export, as in the CD
+      # (the builder stage is rebuilt for every commit, so its cache is not reused; PR #2032).
       - name: Build image
-        run: |
-          docker buildx build --file Dockerfile --tag cb-spider-ci \
-            --cache-from=type=gha,scope=ci \
-            --cache-to=type=gha,scope=ci,mode=max \
-            --load .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          tags: cb-spider-ci
+          load: true
+          cache-from: type=gha
       - name: Start container and check REST API
         run: |
           password=$(openssl rand -hex 16)

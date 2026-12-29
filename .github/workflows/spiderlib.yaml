@@ -71,10 +71,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # Same cache key as the "Build source code" job of the main CI, whose cache holds the build
+      # results of the static server. The default key (go.sum only) is shared with the other
+      # SpiderLib jobs, whose cache does not hold them.
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            cli/go.sum
 
       - name: Build server (static)
         run: CGO_ENABLED=0 go build -tags cb-spider -o /tmp/cb-spider ./api-runtime
