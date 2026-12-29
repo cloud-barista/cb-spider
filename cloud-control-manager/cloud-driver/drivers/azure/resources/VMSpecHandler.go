@@ -27,281 +27,97 @@ type AzureVmSpecHandler struct {
 	ResourceSKUsClient *armcompute.ResourceSKUsClient
 }
 
-// getGpuCount returns the number of GPUs and the total GPU memory(GB) available to the VM.
-// For a partial(fractional) GPU size, ea is the exact share of one physical GPU (ex: 1.0/6).
-func getGpuCount(vmSize string) (ea float64, memory int) {
-	// NC series
-	// https://learn.microsoft.com/ko-kr/azure/virtual-machines/sizes/gpu-accelerated/nc-family
-	if strings.HasPrefix(vmSize, "nc") {
-		if strings.Contains(vmSize, "h100") {
-			if strings.Contains(vmSize, "nc40") || strings.Contains(vmSize, "ncc40") {
-				return 1, 94
-			} else if strings.Contains(vmSize, "nc80") {
-				return 2, 188
-			}
-		} else if strings.Contains(vmSize, "t4") {
-			if strings.Contains(vmSize, "nc4") {
-				return 1, 16
-			} else if strings.Contains(vmSize, "nc8") {
-				return 1, 16
-			} else if strings.Contains(vmSize, "nc16") {
-				return 1, 16
-			} else if strings.Contains(vmSize, "nc64") {
-				return 4, 64
-			}
-		} else if strings.Contains(vmSize, "a100") {
-			if strings.Contains(vmSize, "nc24") {
-				return 1, 80
-			} else if strings.Contains(vmSize, "nc48") {
-				return 2, 160
-			} else if strings.Contains(vmSize, "nc96") {
-				return 4, 320
-			}
-		} else {
-			re := regexp.MustCompile(`v(\d+)`)
-			matches := re.FindStringSubmatch(vmSize)
-			if len(matches) > 1 {
-				version, _ := strconv.Atoi(matches[1])
-				if version == 2 || version == 3 {
-					if strings.Contains(vmSize, "nc24") {
-						return 4, 64
-					} else if strings.Contains(vmSize, "nc12") {
-						return 2, 32
-					} else if strings.Contains(vmSize, "nc6") {
-						return 1, 16
-					}
-				}
-			} else {
-				if strings.Contains(vmSize, "nc24") {
-					return 4, 48
-				} else if strings.Contains(vmSize, "nc12") {
-					return 2, 24
-				} else if strings.Contains(vmSize, "nc6") {
-					return 1, 12
-				}
-			}
-		}
-	}
-
-	// ND series
-	// https://learn.microsoft.com/ko-kr/azure/virtual-machines/sizes/gpu-accelerated/nd-family
-	if strings.HasPrefix(vmSize, "nd") {
-		if strings.Contains(vmSize, "h100") {
-			if strings.Contains(vmSize, "nd96") {
-				return 8, 640
-			}
-		} else if strings.Contains(vmSize, "h200") {
-			if strings.Contains(vmSize, "nd96") {
-				return 8, 1128
-			}
-		} else if strings.Contains(vmSize, "mi300x") {
-			if strings.Contains(vmSize, "nd96") {
-				return 8, 1535
-			}
-		} else if strings.Contains(vmSize, "a100") {
-			if strings.Contains(vmSize, "asr") {
-				if strings.Contains(vmSize, "nd96") {
-					return 8, 320
-				}
-			} else if strings.Contains(vmSize, "amsr") {
-				if strings.Contains(vmSize, "nd96") {
-					return 8, 80
-				}
-			}
-		} else {
-			re := regexp.MustCompile(`v(\d+)`)
-			matches := re.FindStringSubmatch(vmSize)
-			if len(matches) > 1 {
-				version, _ := strconv.Atoi(matches[1])
-				if version == 2 {
-					if strings.Contains(vmSize, "nd40") {
-						// https://learn.microsoft.com/ko-kr/azure/virtual-machines/sizes/gpu-accelerated/ndv2-series?tabs=sizeaccelerators#sizes-in-series
-						return 8, 256
-					}
-				} else if version == 3 {
-					if strings.Contains(vmSize, "nd40") {
-						return 8, 256 // V100 GPU x8
-					}
-				}
-			} else {
-				if strings.Contains(vmSize, "nd24") {
-					return 4, 96
-				} else if strings.Contains(vmSize, "nd12") {
-					return 2, 48
-				} else if strings.Contains(vmSize, "nd6") {
-					return 1, 24
-				}
-			}
-		}
-	}
-
-	// NG series
-	// https://learn.microsoft.com/ko-kr/azure/virtual-machines/sizes/gpu-accelerated/ng-family
-	if strings.HasPrefix(vmSize, "ng") {
-		if strings.Contains(vmSize, "v620") {
-			if strings.Contains(vmSize, "ng8") {
-				return 0.25, 8
-			} else if strings.Contains(vmSize, "ng16") {
-				return 0.5, 16
-			} else if strings.Contains(vmSize, "ng32") {
-				return 1, 32
-			}
-		}
-	}
-
-	// NV series
-	// https://learn.microsoft.com/ko-kr/azure/virtual-machines/sizes/gpu-accelerated/nv-family
-	if strings.HasPrefix(vmSize, "nv") {
-		// A10 GPU series
-		if strings.Contains(vmSize, "a10") {
-			// https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/nvadsa10v5-series
-			if strings.Contains(vmSize, "nv6") {
-				return 1.0 / 6, 4 // 1/6 of A10(24GB)
-			} else if strings.Contains(vmSize, "nv12") {
-				return 1.0 / 3, 8 // 1/3 of A10(24GB)
-			} else if strings.Contains(vmSize, "nv18") {
-				return 0.5, 12
-			} else if strings.Contains(vmSize, "nv36") {
-				return 1, 24
-			} else if strings.Contains(vmSize, "nv72") {
-				return 2, 48
-			}
-			return -1, -1
-		}
-
-		// V710 GPU series
-		if strings.Contains(vmSize, "v710") {
-			if strings.Contains(vmSize, "nv4") {
-				return 1.0 / 6, 4
-			} else if strings.Contains(vmSize, "nv8") {
-				return 1.0 / 3, 8
-			} else if strings.Contains(vmSize, "nv12") {
-				return 0.5, 12
-			} else if strings.Contains(vmSize, "nv24") {
-				return 1, 24
-			} else if strings.Contains(vmSize, "nv28") {
-				return 1, 24
-			}
-			return -1, -1
-		}
-
-		// V2 series
-		if strings.Contains(vmSize, "v2") {
-			if strings.Contains(vmSize, "nv6") {
-				return 1, 8 // Tesla M60 GPU
-			} else if strings.Contains(vmSize, "nv12") {
-				return 2, 16 // Tesla M60 GPU x2
-			} else if strings.Contains(vmSize, "nv24") {
-				return 4, 32 // Tesla M60 GPU x4
-			}
-			return -1, -1
-		}
-
-		// V3 series
-		if strings.Contains(vmSize, "v3") {
-			if strings.Contains(vmSize, "nv12") {
-				return 1, 8
-			} else if strings.Contains(vmSize, "nv24") {
-				return 2, 16
-			} else if strings.Contains(vmSize, "nv48") {
-				return 4, 32
-			}
-			return -1, -1
-		}
-
-		// V4 series
-		if strings.Contains(vmSize, "v4") {
-			// checak if "as" is in the vmSize
-			if strings.Contains(vmSize, "as") {
-				if strings.Contains(vmSize, "nv8") {
-					return 0.25, 4
-				} else if strings.Contains(vmSize, "nv16") {
-					return 0.5, 8
-				} else if strings.Contains(vmSize, "nv32") {
-					return 1, 16
-				}
-			} else {
-				if strings.Contains(vmSize, "nv4") {
-					return 0.125, 2
-				} else if strings.Contains(vmSize, "nv8") {
-					return 0.25, 4
-				} else if strings.Contains(vmSize, "nv16") {
-					return 0.5, 8
-				} else if strings.Contains(vmSize, "nv32") {
-					return 1, 16
-				}
-			}
-			return -1, -1
-		}
-
-		// NV series no version
-		if strings.Contains(vmSize, "nd24") {
-			return 4, 96
-		} else if strings.Contains(vmSize, "nd12") {
-			return 2, 48
-		} else if strings.Contains(vmSize, "nd6") {
-			return 1, 24
-		}
-	}
-
-	return -1, -1
+// azureGpuSize is the GPU of one Azure VM size: count of physical GPUs
+// (fractional for a partial GPU, ex: 1.0/6) and total GPU memory(GiB) available to the VM.
+type azureGpuSize struct {
+	count    float64
+	totalMem int
 }
 
-func getGpuModel(vmSize string) string {
-	if strings.Contains(vmSize, "h100") {
-		return "NVIDIA H100"
-	} else if strings.Contains(vmSize, "h200") {
-		return "NVIDIA H200"
-	} else if strings.Contains(vmSize, "a100") {
-		return "NVIDIA A100"
-	} else if strings.Contains(vmSize, "t4") {
-		return "NVIDIA Tesla T4"
-	} else if strings.Contains(vmSize, "a10") {
-		return "NVIDIA A10"
-	} else if strings.Contains(vmSize, "mi300x") {
-		return "AMD Instinct MI300X"
-	} else if strings.Contains(vmSize, "v620") {
-		return "AMD Radeon PRO V620"
-	} else if strings.Contains(vmSize, "v710") {
-		return "AMD Radeon PRO V710"
-	}
+// azureGpuSeries maps the sizes of one GPU series, matched by the whole size name
+// (lower case, without "standard_" and "_promo"), to its GPU.
+// The first group of pattern is the size number (ex: "6" of "nc6s_v3").
+// A size number missing from sizes is a size the Azure document does not describe:
+// its GPU count and memory are unknown(-1), never guessed.
+type azureGpuSeries struct {
+	pattern *regexp.Regexp
+	mfr     string
+	model   string
+	sizes   map[int]azureGpuSize
+}
 
-	// NC series
-	if strings.Contains(vmSize, "nc") {
-		if strings.Contains(vmSize, "v2") {
-			return "NVIDIA Tesla P100"
-		} else if strings.Contains(vmSize, "v3") {
-			return "NVIDIA Tesla V100"
-		} else {
-			return "NVIDIA Tesla K80"
-		}
-	}
+// azureGpuSeriesList is from the Azure GPU size documents.
+// https://learn.microsoft.com/azure/virtual-machines/sizes/overview#gpu-accelerated
+var azureGpuSeriesList = []azureGpuSeries{
+	// NC family: https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/nc-family
+	{regexp.MustCompile(`^nc(\d+)r?$`), "NVIDIA", "Tesla K80",
+		map[int]azureGpuSize{6: {1, 12}, 12: {2, 24}, 24: {4, 48}}},
+	{regexp.MustCompile(`^nc(\d+)r?s_v2$`), "NVIDIA", "Tesla P100",
+		map[int]azureGpuSize{6: {1, 16}, 12: {2, 32}, 24: {4, 64}}},
+	{regexp.MustCompile(`^nc(\d+)r?s_v3$`), "NVIDIA", "Tesla V100",
+		map[int]azureGpuSize{6: {1, 16}, 12: {2, 32}, 24: {4, 64}}},
+	{regexp.MustCompile(`^nc(\d+)as_t4_v3$`), "NVIDIA", "Tesla T4",
+		map[int]azureGpuSize{4: {1, 16}, 8: {1, 16}, 16: {1, 16}, 64: {4, 64}}},
+	{regexp.MustCompile(`^nc(\d+)ads_a100_v4$`), "NVIDIA", "A100",
+		map[int]azureGpuSize{24: {1, 80}, 48: {2, 160}, 96: {4, 320}}},
+	// NCads A10 v4 is not described by the Azure documents
+	{regexp.MustCompile(`^nc(\d+)ads_a10_v4$`), "NVIDIA", "A10", nil},
+	{regexp.MustCompile(`^ncc?(\d+)adi?s_h100_v5$`), "NVIDIA", "H100",
+		map[int]azureGpuSize{40: {1, 94}, 80: {2, 188}}},
+	// https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/nc-rtxpro6000-bse-v6-series
+	// NC336ds/NC336lds are not described by the document
+	{regexp.MustCompile(`^nc(\d+)l?ds_xl_rtxpro6000bse_v6$`), "NVIDIA", "RTX PRO 6000 Blackwell Server Edition",
+		map[int]azureGpuSize{24: {0.25, 24}, 36: {0.25, 24}, 72: {0.5, 48}, 144: {1, 96}, 288: {2, 192}}},
 
-	// ND series
-	if strings.Contains(vmSize, "nd") {
-		if strings.Contains(vmSize, "asr") {
-			return "NVIDIA A100"
-		} else if strings.Contains(vmSize, "v2") {
-			return "NVIDIA Tesla V100 NVLINK"
-		} else if strings.Contains(vmSize, "v3") {
-			return "NVIDIA Tesla V100"
-		} else {
-			return "NVIDIA Tesla P40"
-		}
-	}
+	// ND family: https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/nd-family
+	{regexp.MustCompile(`^nd(\d+)r?s$`), "NVIDIA", "Tesla P40",
+		map[int]azureGpuSize{6: {1, 24}, 12: {2, 48}, 24: {4, 96}}},
+	{regexp.MustCompile(`^nd(\d+)r?s_v2$`), "NVIDIA", "Tesla V100 NVLINK",
+		map[int]azureGpuSize{40: {8, 256}}},
+	{regexp.MustCompile(`^nd(\d+)r?s_v3$`), "NVIDIA", "Tesla V100",
+		map[int]azureGpuSize{40: {8, 256}}},
+	{regexp.MustCompile(`^nd(\d+)asr_v4$`), "NVIDIA", "A100",
+		map[int]azureGpuSize{96: {8, 320}}},
+	{regexp.MustCompile(`^nd(\d+)amsr_a100_v4$`), "NVIDIA", "A100",
+		map[int]azureGpuSize{96: {8, 640}}},
+	{regexp.MustCompile(`^nd(\d+)isr_h100_v5$`), "NVIDIA", "H100",
+		map[int]azureGpuSize{96: {8, 640}}},
+	{regexp.MustCompile(`^nd(\d+)isr_h200_v5$`), "NVIDIA", "H200",
+		map[int]azureGpuSize{96: {8, 1128}}},
+	{regexp.MustCompile(`^nd(\d+)isr?_mi300x_v5$`), "AMD", "Instinct MI300X",
+		map[int]azureGpuSize{96: {8, 1535}}},
+	{regexp.MustCompile(`^nd(\d+)isr_ndr_gb200_v6$`), "NVIDIA", "GB200",
+		map[int]azureGpuSize{128: {4, 768}}},
+	{regexp.MustCompile(`^nd(\d+)isr(g5)?_gb300_v6$`), "NVIDIA", "GB300",
+		map[int]azureGpuSize{128: {4, 1152}}},
 
-	// NV series
-	if strings.Contains(vmSize, "nv") {
-		if strings.Contains(vmSize, "v4") {
-			return "AMD Radeon Instinct MI25"
-		} else if strings.Contains(vmSize, "v2") || strings.Contains(vmSize, "v3") {
-			return "NVIDIA Tesla M60"
-		} else {
-			return "NVIDIA Tesla M60"
-		}
-	}
+	// NG family: https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/ng-family
+	{regexp.MustCompile(`^ng(\d+)adm?s_v620_v1$`), "AMD", "Radeon PRO V620",
+		map[int]azureGpuSize{8: {0.25, 8}, 16: {0.5, 16}, 32: {1, 32}}},
 
-	return "NA"
+	// NV family: https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/nv-family
+	{regexp.MustCompile(`^nv(\d+)(s_v2)?$`), "NVIDIA", "Tesla M60",
+		map[int]azureGpuSize{6: {1, 8}, 12: {2, 16}, 24: {4, 32}}},
+	{regexp.MustCompile(`^nv(\d+)s_v3$`), "NVIDIA", "Tesla M60",
+		map[int]azureGpuSize{12: {1, 8}, 24: {2, 16}, 48: {4, 32}}},
+	{regexp.MustCompile(`^nv(\d+)as_v4$`), "AMD", "Radeon Instinct MI25",
+		map[int]azureGpuSize{4: {0.125, 2}, 8: {0.25, 4}, 16: {0.5, 8}, 32: {1, 16}}},
+	// https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/nvadsa10v5-series
+	// NV4/NV10/NV20/NV30/NV40 are not described by the document
+	{regexp.MustCompile(`^nv(\d+)adm?s_a10_v5$`), "NVIDIA", "A10",
+		map[int]azureGpuSize{6: {1.0 / 6, 4}, 12: {1.0 / 3, 8}, 18: {0.5, 12}, 36: {1, 24}, 72: {2, 48}}},
+	// https://learn.microsoft.com/azure/virtual-machines/sizes/gpu-accelerated/nvadsv710-v5-series
+	{regexp.MustCompile(`^nv(\d+)adm?s_v710_v5$`), "AMD", "Radeon PRO V710",
+		map[int]azureGpuSize{4: {1.0 / 6, 4}, 8: {1.0 / 3, 8}, 12: {0.5, 12}, 24: {1, 24}, 28: {1, 24}}},
+}
+
+// normalizeAzureSizeName returns the size name used to match azureGpuSeriesList.
+// ex) "Standard_NC6_Promo" => "nc6"
+func normalizeAzureSizeName(vmSizeName string) string {
+	name := strings.ToLower(vmSizeName)
+	name = strings.TrimPrefix(name, "standard_")
+	name = strings.TrimPrefix(name, "basic_")
+	return strings.TrimSuffix(name, "_promo")
 }
 
 // gpuSpec is the GPU information of an Azure VM size derived from the size name.
@@ -375,6 +191,11 @@ func gpuSpecToAcceleratorInfo(vmSizeName string, spec *gpuSpec, skuGpuCount stri
 	}
 
 	switch {
+	case spec.count <= 0:
+		// size not described by the Azure documents: only the device count of ResourceSKU is known
+		if skuCount, err := strconv.Atoi(skuGpuCount); err == nil && skuCount > 0 {
+			accInfo.Count = skuGpuCount
+		}
 	case spec.count > 0 && spec.count < 1:
 		// partial GPU: one virtual GPU device with a share of a physical GPU
 		accInfo.Count = "1"
@@ -395,175 +216,40 @@ func gpuSpecToAcceleratorInfo(vmSizeName string, spec *gpuSpec, skuGpuCount stri
 	return accInfo
 }
 
+// parseGpuSpec returns the GPU of an Azure VM size from its name, or nil if it is not a GPU size.
+// A GPU size not described by the Azure documents has count and memory -1.
 func parseGpuSpec(vmSizeName string) *gpuSpec {
-	vmSizeLower := strings.ToLower(vmSizeName)
-	vmSizeLower = strings.ReplaceAll(vmSizeLower, "standard_", "")
+	name := normalizeAzureSizeName(vmSizeName)
 
-	// check if the vmSize is in a GPU series
 	isGpuSeries := false
 	for _, prefix := range []string{"nc", "nd", "ng", "nv"} {
-		if strings.HasPrefix(vmSizeLower, prefix) {
+		if strings.HasPrefix(name, prefix) {
 			isGpuSeries = true
 			break
 		}
 	}
-
 	if !isGpuSeries {
-		cblogger.Infof("VM %s is not in a GPU series", vmSizeLower)
 		return nil
 	}
 
-	count, mem := getGpuCount(vmSizeLower)
-
-	// invalid gpu info
-	if count == -1 || mem == -1 {
-		cblogger.Warningf("Could not determine GPU info for %s (count: %f, mem: %d)",
-			vmSizeLower, count, mem)
-
-		// set default values
-		vmSizeBase := vmSizeLower
-
-		vmSizeBase = strings.Replace(vmSizeBase, "s_v", "_v", 1)  // "s_v" -> "_v"
-		vmSizeBase = strings.Replace(vmSizeBase, "sv", "v", 1)    // "sv" -> "v"
-		vmSizeBase = strings.Replace(vmSizeBase, "as_v", "_v", 1) // "as_v" -> "_v"
-		vmSizeBase = strings.Replace(vmSizeBase, "asv", "v", 1)   // "asv" -> "v"
-
-		cblogger.Infof("Transformed VM name for matching: %s -> %s", vmSizeLower, vmSizeBase)
-
-		// NV series
-		if strings.HasPrefix(vmSizeLower, "nv") {
-			// NVv2 series
-			if strings.Contains(vmSizeBase, "v2") {
-				if strings.Contains(vmSizeBase, "nv6") {
-					count = 1
-					mem = 8
-				} else if strings.Contains(vmSizeBase, "nv12") {
-					count = 2
-					mem = 16
-				} else if strings.Contains(vmSizeBase, "nv24") {
-					count = 4
-					mem = 32
-				}
-			}
-
-			// NVv3 series
-			if strings.Contains(vmSizeBase, "v3") {
-				if strings.Contains(vmSizeBase, "nv12") {
-					count = 1
-					mem = 8
-				} else if strings.Contains(vmSizeBase, "nv24") {
-					count = 2
-					mem = 16
-				} else if strings.Contains(vmSizeBase, "nv48") {
-					count = 4
-					mem = 32
-				}
-			}
-
-			// NVv4 series
-			if strings.Contains(vmSizeBase, "v4") {
-				if strings.Contains(vmSizeBase, "nv8") {
-					count = 0.25
-					mem = 4
-				} else if strings.Contains(vmSizeBase, "nv16") {
-					count = 0.5
-					mem = 8
-				} else if strings.Contains(vmSizeBase, "nv32") {
-					count = 1
-					mem = 16
-				} else if strings.Contains(vmSizeBase, "nv4") {
-					count = 0.125
-					mem = 2
-				}
-			}
+	for _, series := range azureGpuSeriesList {
+		matches := series.pattern.FindStringSubmatch(name)
+		if matches == nil {
+			continue
 		}
-
-		// ND series
-		if strings.HasPrefix(vmSizeLower, "nd") {
-			if strings.Contains(vmSizeBase, "nd40") {
-				count = 8
-				mem = 256
-			} else if strings.Contains(vmSizeBase, "nd96") {
-				count = 8
-				mem = 320
-			}
+		spec := &gpuSpec{count: -1, totalMem: -1, mfr: series.mfr, model: series.model}
+		sizeNum, _ := strconv.Atoi(matches[1])
+		if size, ok := series.sizes[sizeNum]; ok {
+			spec.count = size.count
+			spec.totalMem = size.totalMem
+		} else {
+			cblogger.Infof("GPU count and memory of %s are not known by the Azure documents", vmSizeName)
 		}
-
-		// case where GPU info is still not determined
-		if count == -1 || mem == -1 {
-			// set vm size from vmSizeLower
-			reSize := regexp.MustCompile(`(\d+)`)
-			sizeMatches := reSize.FindStringSubmatch(vmSizeLower)
-			if len(sizeMatches) > 0 {
-				sizeNum, err := strconv.Atoi(sizeMatches[1])
-				if err == nil {
-					if strings.HasPrefix(vmSizeLower, "nv") {
-						// NV series
-						if sizeNum <= 6 {
-							count = 1
-							mem = 8
-						} else if sizeNum <= 12 {
-							count = 2
-							mem = 16
-						} else if sizeNum <= 24 {
-							count = 4
-							mem = 32
-						} else {
-							count = 8
-							mem = 64
-						}
-					} else if strings.HasPrefix(vmSizeLower, "nd") {
-						// ND series
-						if sizeNum <= 24 {
-							count = 4
-							mem = 96
-						} else if sizeNum <= 40 {
-							count = 8
-							mem = 256
-						} else {
-							count = 8
-							mem = 320
-						}
-					}
-				}
-			}
-
-			// Fallback logic for GPU info
-			if count == -1 || mem == -1 {
-				if strings.HasPrefix(vmSizeLower, "nv") {
-					count = 1
-					mem = 8
-				} else if strings.HasPrefix(vmSizeLower, "nd") {
-					count = 4
-					mem = 96
-				} else if strings.HasPrefix(vmSizeLower, "nc") {
-					count = 1
-					mem = 12
-				}
-			}
-
-			if count == -1 || mem == -1 {
-				cblogger.Errorf("Failed to determine GPU info for %s even with fallback logic", vmSizeLower)
-			} else {
-				cblogger.Infof("Applied estimated GPU values for %s: count=%f, mem=%d",
-					vmSizeLower, count, mem)
-			}
-		}
+		return spec
 	}
 
-	modelFullName := getGpuModel(vmSizeLower)
-
-	var mfr = "NA"
-	var model = "NA"
-	if strings.HasPrefix(modelFullName, "NVIDIA") {
-		mfr = "NVIDIA"
-		model, _ = strings.CutPrefix(modelFullName, "NVIDIA ")
-	} else if strings.HasPrefix(modelFullName, "AMD") {
-		mfr = "AMD"
-		model, _ = strings.CutPrefix(modelFullName, "AMD ")
-	}
-
-	return &gpuSpec{count: count, totalMem: mem, mfr: mfr, model: model}
+	cblogger.Infof("GPU of %s is not known by the Azure documents", vmSizeName)
+	return &gpuSpec{count: -1, totalMem: -1, mfr: "NA", model: "NA"}
 }
 
 func formatGpuCountValue(value float64) string {

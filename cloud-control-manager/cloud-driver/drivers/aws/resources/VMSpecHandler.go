@@ -3,6 +3,8 @@ package resources
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -108,7 +110,39 @@ func ExtractGpuInfo(gpuDeviceInfo typesv2.GpuDeviceInfo) irs.GpuInfo {
 		}
 	}
 
+	// Partial GPU (ex: g6f.large, 1/8 of an L4): the CSP gives Count 0, the partition size and
+	// the memory of one partition. Report the share of the physical GPU as Count, the memory of
+	// the physical GPU as MemSizeGiB and the memory of the partitions as TotalMemSizeGiB.
+	if partition, logical, ok := awsGpuPartition(gpuDeviceInfo); ok {
+		gpuInfo.Count = strconv.FormatFloat(partition*float64(logical), 'f', -1, 64)
+		if gpuDeviceInfo.MemoryInfo != nil && gpuDeviceInfo.MemoryInfo.SizeInMiB != nil {
+			partMiB := float64(*gpuDeviceInfo.MemoryInfo.SizeInMiB)
+			gpuInfo.MemSizeGiB = irs.ConvertMiBToGiBInt64(int64(math.Round(partMiB / partition)))
+			gpuInfo.TotalMemSizeGiB = irs.ConvertMiBToGiBInt64(int64(partMiB) * int64(logical))
+		}
+	}
+
 	return gpuInfo
+}
+
+// awsGpuPartition returns the partition size and the number of partitions of a partial GPU device.
+func awsGpuPartition(dev typesv2.GpuDeviceInfo) (partition float64, logical int32, ok bool) {
+	if dev.GpuPartitionSize == nil || *dev.GpuPartitionSize <= 0 || *dev.GpuPartitionSize >= 1 {
+		return 0, 0, false
+	}
+	logical = 1
+	if dev.LogicalGpuCount != nil && *dev.LogicalGpuCount > 0 {
+		logical = *dev.LogicalGpuCount
+	}
+	return *dev.GpuPartitionSize, logical, true
+}
+
+// isAwsNeuronDevice reports whether a device listed in GpuInfo is an AWS AI chip (Trainium,
+// Inferentia), which the CSP lists as a GPU for some types (ex: trn3, made by Annapurna Labs).
+func isAwsNeuronDevice(mfr, name *string) bool {
+	m := strings.ToLower(aws.StringValue(mfr))
+	n := strings.ToLower(aws.StringValue(name))
+	return m == "annapurna" || m == "aws" || strings.Contains(n, "trainium") || strings.Contains(n, "inferentia")
 }
 
 // ExtractVMSpecInfo converts an EC2 instance type into a VMSpecInfo.
@@ -144,6 +178,9 @@ func ExtractVMSpecInfo(Region string, instanceTypeInfo typesv2.InstanceTypeInfo)
 	// GPU instances carry additional GPU info
 	if instanceTypeInfo.GpuInfo != nil {
 		for _, curGpu := range instanceTypeInfo.GpuInfo.Gpus {
+			if isAwsNeuronDevice(curGpu.Manufacturer, curGpu.Name) {
+				continue // an AI chip, reported only in Accelerator as NPU
+			}
 			cblogger.Debugf("[%s] Gpu Retrieve Specification Information", aws.StringValue(curGpu.Name))
 			gpuInfo := ExtractGpuInfo(curGpu)
 			gpuInfoList = append(gpuInfoList, gpuInfo)
@@ -170,11 +207,19 @@ func ExtractVMSpecInfo(Region string, instanceTypeInfo typesv2.InstanceTypeInfo)
 }
 
 // ExtractAcceleratorInfo builds the AI accelerator list from the CSP API fields:
-//   - GpuInfo                  => GPU (NVIDIA, AMD, ...)
+//   - GpuInfo                  => GPU (NVIDIA, AMD, ...); a partial GPU is one device per partition with its Fraction,
+//     and an AWS AI chip listed in GpuInfo (ex: Trainium3 of trn3) is NPU
 //   - NeuronInfo               => NPU (AWS Inferentia, Trainium)
 //   - InferenceAcceleratorInfo => NPU (Qualcomm AI100, ...); skipped when already reported in NeuronInfo
 func ExtractAcceleratorInfo(instanceTypeInfo typesv2.InstanceTypeInfo) []irs.AcceleratorInfo {
 	accList := []irs.AcceleratorInfo{}
+
+	neuronNames := map[string]bool{}
+	if instanceTypeInfo.NeuronInfo != nil {
+		for _, dev := range instanceTypeInfo.NeuronInfo.NeuronDevices {
+			neuronNames[aws.StringValue(dev.Name)] = true
+		}
+	}
 
 	if instanceTypeInfo.GpuInfo != nil {
 		for _, gpu := range instanceTypeInfo.GpuInfo.Gpus {
@@ -182,18 +227,31 @@ func ExtractAcceleratorInfo(instanceTypeInfo typesv2.InstanceTypeInfo) []irs.Acc
 			if gpu.MemoryInfo != nil {
 				memMiB = gpu.MemoryInfo.SizeInMiB
 			}
+			if isAwsNeuronDevice(gpu.Manufacturer, gpu.Name) {
+				if neuronNames[aws.StringValue(gpu.Name)] {
+					continue // reported from NeuronInfo below
+				}
+				neuronNames[aws.StringValue(gpu.Name)] = true
+				accList = append(accList, newAcceleratorInfo(irs.AcceleratorNPU, aws.String("AWS"), gpu.Name, gpu.Count, memMiB))
+				continue
+			}
+			if partition, logical, ok := awsGpuPartition(gpu); ok {
+				// partial GPU: the VM sees LogicalGpuCount devices, each a share of a physical GPU
+				accInfo := newAcceleratorInfo(irs.AcceleratorGPU, gpu.Manufacturer, gpu.Name, &logical, memMiB)
+				accInfo.Fraction = fmt.Sprintf("1/%d", int(math.Round(1/partition)))
+				accList = append(accList, accInfo)
+				continue
+			}
 			accList = append(accList, newAcceleratorInfo(irs.AcceleratorGPU, gpu.Manufacturer, gpu.Name, gpu.Count, memMiB))
 		}
 	}
 
-	neuronNames := map[string]bool{}
 	if instanceTypeInfo.NeuronInfo != nil {
 		for _, dev := range instanceTypeInfo.NeuronInfo.NeuronDevices {
 			var memMiB *int32
 			if dev.MemoryInfo != nil {
 				memMiB = dev.MemoryInfo.SizeInMiB
 			}
-			neuronNames[aws.StringValue(dev.Name)] = true
 			accList = append(accList, newAcceleratorInfo(irs.AcceleratorNPU, aws.String("AWS"), dev.Name, dev.Count, memMiB))
 		}
 	}

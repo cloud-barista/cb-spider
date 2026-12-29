@@ -214,6 +214,9 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) mappingVMSpecInfo(ImageId string, vmSp
 	return vmSpecInfo
 }
 
+// ncpGpuModelRegex gets the GPU model from a GPU server spec description: "<Mfr> <Model> GPU <n>EA, ..."
+var ncpGpuModelRegex = regexp.MustCompile(`^(?:NVIDIA|Tesla)\s+(\S+(?:\s+\S+)*?)\s+GPU\s+\d+EA`)
+
 func parseGpuInfo(gpuCount int32, description string) (gpuInfo irs.GpuInfo) {
 	gpuInfo = irs.GpuInfo{
 		Count:      strconv.Itoa(int(gpuCount)),
@@ -238,6 +241,9 @@ func parseGpuInfo(gpuCount int32, description string) (gpuInfo irs.GpuInfo) {
 		gpuInfo.Model = "A100P"
 	} else if strings.Contains(description, "T4") {
 		gpuInfo.Model = "TESLA T4"
+	} else if modelMatch := ncpGpuModelRegex.FindStringSubmatch(description); len(modelMatch) > 1 {
+		// ex) "NVIDIA L4 GPU 1EA, GPUMemory 24GB, ..." => "L4"
+		gpuInfo.Model = modelMatch[1]
 	}
 
 	// GPU Memory
