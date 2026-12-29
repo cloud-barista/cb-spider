@@ -416,9 +416,16 @@ definitions:
         example: ""
         type: string
       MemSizeGB:
-        description: Memory size per device available to the VM in GB, "-1" when not
-          applicable
-        example: "12"
+        description: |-
+          Memory size per device available to the VM in decimal GB (10^9 bytes), converted by the Spider server from MemSizeGiB.
+          "-1": the CSP does not provide the value, "0": the CSP provides the field but no value.
+        example: "43"
+        type: string
+      MemSizeGiB:
+        description: |-
+          Memory size per device available to the VM in GiB (2^30 bytes), set by the driver from the CSP value.
+          "-1" and "0" mean the same as in MemSizeGB.
+        example: "40"
         type: string
       Mfr:
         description: Manufacturer of the accelerator, NA when not applicable
@@ -429,9 +436,16 @@ definitions:
         example: Tesla K80
         type: string
       TotalMemSizeGB:
-        description: Total memory size of all devices available to the VM in GB, "-1"
-          when not applicable
-        example: "24"
+        description: |-
+          Total memory size of all devices available to the VM in decimal GB (10^9 bytes),
+          converted by the Spider server from TotalMemSizeGiB. "-1" and "0" mean the same as in MemSizeGB.
+        example: "344"
+        type: string
+      TotalMemSizeGiB:
+        description: |-
+          Total memory size of all devices available to the VM in GiB (2^30 bytes), set by the driver.
+          "-1" and "0" mean the same as in MemSizeGB.
+        example: "320"
         type: string
       Type:
         allOf:
@@ -1034,8 +1048,16 @@ definitions:
         example: "2"
         type: string
       MemSizeGB:
-        description: Memory size of the GPU in GB, "-1" when not applicable
-        example: "12"
+        description: |-
+          Memory size per GPU in decimal GB (10^9 bytes), converted by the Spider server from MemSizeGiB.
+          "-1": the CSP does not provide the value, "0": the CSP provides the field but no value.
+        example: "43"
+        type: string
+      MemSizeGiB:
+        description: |-
+          Memory size per GPU in GiB (2^30 bytes), set by the driver from the CSP value (e.g. A100 40GB => "40").
+          "-1" and "0" mean the same as in MemSizeGB. Not set in the VMSpecInfo of PriceInfo.
+        example: "40"
         type: string
       Mfr:
         description: Manufacturer of the GPU, NA when not applicable
@@ -1046,8 +1068,16 @@ definitions:
         example: Tesla K80
         type: string
       TotalMemSizeGB:
-        description: Total Memory size of the GPU in GB, "-1" when not applicable
-        example: "24"
+        description: |-
+          Total memory size of all GPUs in decimal GB (10^9 bytes), converted by the Spider server from TotalMemSizeGiB.
+          "-1" and "0" mean the same as in MemSizeGB.
+        example: "344"
+        type: string
+      TotalMemSizeGiB:
+        description: |-
+          Total memory size of all GPUs in GiB (2^30 bytes), set by the driver. "-1" and "0" mean the same as in MemSizeGB.
+          Not set in the VMSpecInfo of PriceInfo.
+        example: "320"
         type: string
     required:
     - Count

@@ -40,11 +40,22 @@ type VCpuInfo struct {
 
 // GpuInfo represents the GPU details of a VM specification.
 type GpuInfo struct {
-	Count          string `json:"Count" validate:"required" example:"2"`                      // Number of GPUs, "-1" when not applicable
-	Mfr            string `json:"Mfr,omitempty" validate:"omitempty" example:"NVIDIA"`        // Manufacturer of the GPU, NA when not applicable
-	Model          string `json:"Model,omitempty" validate:"omitempty" example:"Tesla K80"`   // Model of the GPU, NA when not applicable
-	MemSizeGB      string `json:"MemSizeGB,omitempty" validate:"omitempty" example:"12"`      // Memory size of the GPU in GB, "-1" when not applicable
-	TotalMemSizeGB string `json:"TotalMemSizeGB,omitempty" validate:"omitempty" example:"24"` // Total Memory size of the GPU in GB, "-1" when not applicable
+	Count string `json:"Count" validate:"required" example:"2"`                    // Number of GPUs, "-1" when not applicable
+	Mfr   string `json:"Mfr,omitempty" validate:"omitempty" example:"NVIDIA"`      // Manufacturer of the GPU, NA when not applicable
+	Model string `json:"Model,omitempty" validate:"omitempty" example:"Tesla K80"` // Model of the GPU, NA when not applicable
+
+	// Memory size per GPU in decimal GB (10^9 bytes), converted by the Spider server from MemSizeGiB.
+	// "-1": the CSP does not provide the value, "0": the CSP provides the field but no value.
+	MemSizeGB string `json:"MemSizeGB,omitempty" validate:"omitempty" example:"43"`
+	// Total memory size of all GPUs in decimal GB (10^9 bytes), converted by the Spider server from TotalMemSizeGiB.
+	// "-1" and "0" mean the same as in MemSizeGB.
+	TotalMemSizeGB string `json:"TotalMemSizeGB,omitempty" validate:"omitempty" example:"344"`
+	// Memory size per GPU in GiB (2^30 bytes), set by the driver from the CSP value (e.g. A100 40GB => "40").
+	// "-1" and "0" mean the same as in MemSizeGB. Not set in the VMSpecInfo of PriceInfo.
+	MemSizeGiB string `json:"MemSizeGiB,omitempty" validate:"omitempty" example:"40"`
+	// Total memory size of all GPUs in GiB (2^30 bytes), set by the driver. "-1" and "0" mean the same as in MemSizeGB.
+	// Not set in the VMSpecInfo of PriceInfo.
+	TotalMemSizeGiB string `json:"TotalMemSizeGiB,omitempty" validate:"omitempty" example:"320"`
 }
 
 // AcceleratorType is the kind of AI accelerator attached to a VM specification.
@@ -59,13 +70,24 @@ const (
 // AcceleratorInfo represents the AI accelerator(GPU/TPU/NPU) details of a VM specification.
 // Unlike GpuInfo, Count and memory sizes describe the devices as seen by the VM.
 type AcceleratorInfo struct {
-	Type           AcceleratorType `json:"Type" validate:"required" example:"GPU"`                     // GPU, TPU, NPU
-	Mfr            string          `json:"Mfr,omitempty" validate:"omitempty" example:"NVIDIA"`        // Manufacturer of the accelerator, NA when not applicable
-	Model          string          `json:"Model,omitempty" validate:"omitempty" example:"Tesla K80"`   // Model of the accelerator, NA when not applicable
-	Count          string          `json:"Count" validate:"required" example:"2"`                      // Number of accelerator devices attached to the VM, "-1" when not applicable
-	Fraction       string          `json:"Fraction,omitempty" validate:"omitempty" example:""`         // Share of one physical accelerator per device for partial(fractional) GPUs, empty for whole devices
-	MemSizeGB      string          `json:"MemSizeGB,omitempty" validate:"omitempty" example:"12"`      // Memory size per device available to the VM in GB, "-1" when not applicable
-	TotalMemSizeGB string          `json:"TotalMemSizeGB,omitempty" validate:"omitempty" example:"24"` // Total memory size of all devices available to the VM in GB, "-1" when not applicable
+	Type     AcceleratorType `json:"Type" validate:"required" example:"GPU"`                   // GPU, TPU, NPU
+	Mfr      string          `json:"Mfr,omitempty" validate:"omitempty" example:"NVIDIA"`      // Manufacturer of the accelerator, NA when not applicable
+	Model    string          `json:"Model,omitempty" validate:"omitempty" example:"Tesla K80"` // Model of the accelerator, NA when not applicable
+	Count    string          `json:"Count" validate:"required" example:"2"`                    // Number of accelerator devices attached to the VM, "-1" when not applicable
+	Fraction string          `json:"Fraction,omitempty" validate:"omitempty" example:""`       // Share of one physical accelerator per device for partial(fractional) GPUs, empty for whole devices
+
+	// Memory size per device available to the VM in decimal GB (10^9 bytes), converted by the Spider server from MemSizeGiB.
+	// "-1": the CSP does not provide the value, "0": the CSP provides the field but no value.
+	MemSizeGB string `json:"MemSizeGB,omitempty" validate:"omitempty" example:"43"`
+	// Total memory size of all devices available to the VM in decimal GB (10^9 bytes),
+	// converted by the Spider server from TotalMemSizeGiB. "-1" and "0" mean the same as in MemSizeGB.
+	TotalMemSizeGB string `json:"TotalMemSizeGB,omitempty" validate:"omitempty" example:"344"`
+	// Memory size per device available to the VM in GiB (2^30 bytes), set by the driver from the CSP value.
+	// "-1" and "0" mean the same as in MemSizeGB.
+	MemSizeGiB string `json:"MemSizeGiB,omitempty" validate:"omitempty" example:"40"`
+	// Total memory size of all devices available to the VM in GiB (2^30 bytes), set by the driver.
+	// "-1" and "0" mean the same as in MemSizeGB.
+	TotalMemSizeGiB string `json:"TotalMemSizeGiB,omitempty" validate:"omitempty" example:"320"`
 }
 
 type VMSpecHandler interface {

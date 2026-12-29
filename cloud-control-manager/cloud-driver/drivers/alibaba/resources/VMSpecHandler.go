@@ -29,11 +29,11 @@ func ExtractVMSpecInfo(Region string, instanceTypeInfo ecs.InstanceType) irs.VMS
 
 	// default values
 	gpuInfo := irs.GpuInfo{
-		Count:          "-1",
-		Model:          "NA",
-		Mfr:            "NA",
-		MemSizeGB:      "-1",
-		TotalMemSizeGB: "-1",
+		Count:           "-1",
+		Model:           "NA",
+		Mfr:             "NA",
+		MemSizeGiB:      "-1",
+		TotalMemSizeGiB: "-1",
 	}
 
 	if instanceTypeInfo.GPUAmount != 0 {
@@ -47,10 +47,9 @@ func ExtractVMSpecInfo(Region string, instanceTypeInfo ecs.InstanceType) irs.VMS
 			}
 		}
 
-		if instanceTypeInfo.GPUMemorySize != 0 {
-			gpuInfo.MemSizeGB = strconv.Itoa(int(instanceTypeInfo.GPUMemorySize))
-			gpuInfo.TotalMemSizeGB = strconv.Itoa(int(instanceTypeInfo.GPUMemorySize) * instanceTypeInfo.GPUAmount)
-		}
+		// GPUMemorySize is the GPU memory per GPU in GiB; the CSP gives 0 when it has no value
+		gpuInfo.MemSizeGiB = strconv.FormatFloat(instanceTypeInfo.GPUMemorySize, 'f', -1, 64)
+		gpuInfo.TotalMemSizeGiB = strconv.FormatFloat(instanceTypeInfo.GPUMemorySize*float64(instanceTypeInfo.GPUAmount), 'f', -1, 64)
 
 		gpuInfoList = append(gpuInfoList, gpuInfo)
 	}

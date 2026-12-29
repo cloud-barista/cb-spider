@@ -107,6 +107,12 @@ const bytesPerGiB = 1024 * 1024 * 1024
 // ConvertDiskSizeGiBToGB converts a disk size in GiB (string) to decimal GB (int string), rounded.
 // "-1" and "0" are kept; an empty or invalid value is returned as "-1".
 func ConvertDiskSizeGiBToGB(gib string) string {
+	return ConvertSizeGiBToGB(gib)
+}
+
+// ConvertSizeGiBToGB converts a size in GiB (string) to decimal GB (int string), rounded.
+// "-1" and "0" are kept; an empty or invalid value is returned as "-1".
+func ConvertSizeGiBToGB(gib string) string {
 	gibValue, err := strconv.ParseFloat(gib, 64)
 	if err != nil || gibValue < 0 {
 		return "-1"
@@ -134,6 +140,32 @@ func FillVMSpecDiskSizeGB(info *VMSpecInfo) {
 		info.DiskSizeGiB = "-1"
 	}
 	info.DiskSizeGB = ConvertDiskSizeGiBToGB(info.DiskSizeGiB)
+}
+
+// GPU memory sizes: drivers report them in GiB (2^30 bytes), the unit of the GPU vendor sizes
+// (A100 40GB = 40 GiB) and of the CSP values (AWS MiB, Alibaba GiB, IBM GiB), and the Spider server
+// derives the decimal GB (10^9 bytes) values from them. "-1" and "0" mean the same as for disk sizes.
+
+// FillVMSpecGpuMemSizeGB sets MemSizeGB and TotalMemSizeGB of the Gpu and Accelerator lists from their GiB values;
+// an empty GiB value is set to "-1".
+func FillVMSpecGpuMemSizeGB(info *VMSpecInfo) {
+	if info == nil {
+		return
+	}
+	fill := func(gib, gb *string) {
+		if *gib == "" {
+			*gib = "-1"
+		}
+		*gb = ConvertSizeGiBToGB(*gib)
+	}
+	for i := range info.Gpu {
+		fill(&info.Gpu[i].MemSizeGiB, &info.Gpu[i].MemSizeGB)
+		fill(&info.Gpu[i].TotalMemSizeGiB, &info.Gpu[i].TotalMemSizeGB)
+	}
+	for i := range info.Accelerator {
+		fill(&info.Accelerator[i].MemSizeGiB, &info.Accelerator[i].MemSizeGB)
+		fill(&info.Accelerator[i].TotalMemSizeGiB, &info.Accelerator[i].TotalMemSizeGB)
+	}
 }
 
 // ConvertByteToGiBCeil converts bytes to GiB (int string), rounded up so that a minimum size is not undercut.

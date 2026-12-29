@@ -319,11 +319,11 @@ func extractVmSpec(instanceTypeInfo *cvm.InstanceTypeQuotaItem) irs.VMSpecInfo {
 
 		// defaults
 		gpuInfo := irs.GpuInfo{
-			Count:          "-1",
-			Model:          "NA",
-			Mfr:            "NA",
-			MemSizeGB:      "-1",
-			TotalMemSizeGB: "-1",
+			Count:           "-1",
+			Model:           "NA",
+			Mfr:             "NA",
+			MemSizeGiB:      "-1",
+			TotalMemSizeGiB: "-1",
 		}
 		gpuInfo.Count = strconv.FormatInt(gpuCount, 10)
 

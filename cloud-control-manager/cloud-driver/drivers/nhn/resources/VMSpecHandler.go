@@ -211,11 +211,11 @@ func parseGpuInfo(vmSizeName string) *irs.GpuInfo {
 	model := getGpuModel(vmSizeLower)
 
 	return &irs.GpuInfo{
-		Mfr:            "NVIDIA",
-		Model:          model,
-		MemSizeGB:      fmt.Sprintf("%d", mem),
-		Count:          fmt.Sprintf("%d", count),
-		TotalMemSizeGB: fmt.Sprintf("%d", totalMem),
+		Mfr:             "NVIDIA",
+		Model:           model,
+		MemSizeGiB:      fmt.Sprintf("%d", mem),
+		Count:           fmt.Sprintf("%d", count),
+		TotalMemSizeGiB: fmt.Sprintf("%d", totalMem),
 	}
 }
 

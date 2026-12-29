@@ -170,7 +170,7 @@ func (handler *OracleVMSpecHandler) vmSpecInfo(shape core.Shape) irs.VMSpecInfo 
 	}
 	gpus := make([]irs.GpuInfo, 0)
 	if shape.Gpus != nil && *shape.Gpus > 0 {
-		gpus = append(gpus, irs.GpuInfo{Count: strconv.Itoa(*shape.Gpus), Mfr: "NA", Model: stringValue(shape.GpuDescription), MemSizeGB: "-1", TotalMemSizeGB: "-1"})
+		gpus = append(gpus, irs.GpuInfo{Count: strconv.Itoa(*shape.Gpus), Mfr: "NA", Model: stringValue(shape.GpuDescription), MemSizeGiB: "-1", TotalMemSizeGiB: "-1"})
 	}
 	// LocalDisksTotalSizeInGBs is in GiB (OCI GB = 2^30 bytes); "0" when the field has no value
 	diskSize := "0"

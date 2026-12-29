@@ -216,10 +216,10 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) mappingVMSpecInfo(ImageId string, vmSp
 
 func parseGpuInfo(gpuCount int32, description string) (gpuInfo irs.GpuInfo) {
 	gpuInfo = irs.GpuInfo{
-		Count:     strconv.Itoa(int(gpuCount)),
-		Mfr:       "NA",
-		Model:     "NA",
-		MemSizeGB: "-1",
+		Count:      strconv.Itoa(int(gpuCount)),
+		Mfr:        "NA",
+		Model:      "NA",
+		MemSizeGiB: "-1",
 	}
 
 	if !strings.Contains(description, "GPU") {
@@ -243,13 +243,13 @@ func parseGpuInfo(gpuCount int32, description string) (gpuInfo irs.GpuInfo) {
 	// GPU Memory
 	memMatch := regexp.MustCompile(`GPUMemory\s+(\d+)GB`).FindStringSubmatch(description)
 	if len(memMatch) > 1 {
-		gpuInfo.TotalMemSizeGB = memMatch[1]
+		gpuInfo.TotalMemSizeGiB = memMatch[1]
 		memSize, err := strconv.Atoi(memMatch[1])
 		if err != nil {
 			cblogger.Errorf("Failed to convert GPU Memory size to integer : %v", err)
 			return irs.GpuInfo{}
 		}
-		gpuInfo.MemSizeGB = fmt.Sprintf("%d", int64(memSize)/int64(gpuCount))
+		gpuInfo.MemSizeGiB = fmt.Sprintf("%d", int64(memSize)/int64(gpuCount))
 	}
 
 	return

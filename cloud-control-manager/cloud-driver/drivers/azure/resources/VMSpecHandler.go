@@ -328,13 +328,17 @@ func gpuSpecToGpuInfo(spec *gpuSpec) *irs.GpuInfo {
 	} else {
 		memPerGpu = fmt.Sprintf("%d", int64(math.Round(float64(spec.totalMem)/spec.count)))
 	}
+	totalMem := "-1"
+	if spec.totalMem > 0 {
+		totalMem = fmt.Sprintf("%d", spec.totalMem)
+	}
 
 	gpuInfo := &irs.GpuInfo{
-		Mfr:            spec.mfr,
-		Model:          spec.model,
-		MemSizeGB:      memPerGpu,
-		Count:          formatGpuCountValue(spec.count),
-		TotalMemSizeGB: fmt.Sprintf("%d", spec.totalMem),
+		Mfr:             spec.mfr,
+		Model:           spec.model,
+		MemSizeGiB:      memPerGpu,
+		Count:           formatGpuCountValue(spec.count),
+		TotalMemSizeGiB: totalMem,
 	}
 
 	return gpuInfo
@@ -343,7 +347,7 @@ func gpuSpecToGpuInfo(spec *gpuSpec) *irs.GpuInfo {
 // gpuSpecToAcceleratorInfo returns the GPU accelerator information as seen by the VM.
 // A partial GPU size is reported as one GPU device with the partition memory and its Fraction.
 //
-//	ex) Standard_NV6ads_A10_v5 => Count: "1", Fraction: "1/6", MemSizeGB: "4", TotalMemSizeGB: "4"
+//	ex) Standard_NV6ads_A10_v5 => Count: "1", Fraction: "1/6", MemSizeGiB: "4", TotalMemSizeGiB: "4"
 //
 // skuGpuCount is the "GPUs" capability of the ResourceSKU API ("" if not available).
 // It is used as the device count of whole GPU sizes.
@@ -355,19 +359,19 @@ func gpuSpecToAcceleratorInfo(vmSizeName string, spec *gpuSpec, skuGpuCount stri
 		}
 		// GPU size that is not known by the name rules
 		return &irs.AcceleratorInfo{Type: irs.AcceleratorGPU, Mfr: "NA", Model: "NA",
-			Count: skuGpuCount, MemSizeGB: "-1", TotalMemSizeGB: "-1"}
+			Count: skuGpuCount, MemSizeGiB: "-1", TotalMemSizeGiB: "-1"}
 	}
 
 	accInfo := &irs.AcceleratorInfo{
-		Type:           irs.AcceleratorGPU,
-		Mfr:            spec.mfr,
-		Model:          spec.model,
-		Count:          "-1",
-		MemSizeGB:      "-1",
-		TotalMemSizeGB: "-1",
+		Type:            irs.AcceleratorGPU,
+		Mfr:             spec.mfr,
+		Model:           spec.model,
+		Count:           "-1",
+		MemSizeGiB:      "-1",
+		TotalMemSizeGiB: "-1",
 	}
 	if spec.totalMem > 0 {
-		accInfo.TotalMemSizeGB = fmt.Sprintf("%d", spec.totalMem)
+		accInfo.TotalMemSizeGiB = fmt.Sprintf("%d", spec.totalMem)
 	}
 
 	switch {
@@ -375,7 +379,7 @@ func gpuSpecToAcceleratorInfo(vmSizeName string, spec *gpuSpec, skuGpuCount stri
 		// partial GPU: one virtual GPU device with a share of a physical GPU
 		accInfo.Count = "1"
 		accInfo.Fraction = fmt.Sprintf("1/%d", int(math.Round(1/spec.count)))
-		accInfo.MemSizeGB = accInfo.TotalMemSizeGB
+		accInfo.MemSizeGiB = accInfo.TotalMemSizeGiB
 	case spec.count >= 1:
 		count := int(math.Round(spec.count))
 		if skuCount, err := strconv.Atoi(skuGpuCount); err == nil && skuCount > 0 && skuCount != count {
@@ -384,7 +388,7 @@ func gpuSpecToAcceleratorInfo(vmSizeName string, spec *gpuSpec, skuGpuCount stri
 		}
 		accInfo.Count = strconv.Itoa(count)
 		if spec.totalMem > 0 {
-			accInfo.MemSizeGB = fmt.Sprintf("%d", int64(math.Round(float64(spec.totalMem)/float64(count))))
+			accInfo.MemSizeGiB = fmt.Sprintf("%d", int64(math.Round(float64(spec.totalMem)/float64(count))))
 		}
 	}
 
