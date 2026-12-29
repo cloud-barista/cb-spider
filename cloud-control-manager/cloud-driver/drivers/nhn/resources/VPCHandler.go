@@ -1024,7 +1024,7 @@ func (vpcHandler *NhnCloudVPCHandler) setInternetGateway(vpcId string) (string, 
 
 		iGW, createErr := vpcHandler.createInternetGateway("GW_for_Default_RT", extNetId)
 		if createErr != nil {
-			newErr := fmt.Errorf("Failed to Create the Internet Gateway : [%v]", createErr)
+			newErr := fmt.Errorf("failed to create the Internet Gateway : [%v]", createErr)
 			cblogger.Error(newErr.Error())
 			if iGW != nil { // created, but it did not reach a stable state
 				return "", vpcHandler.rollbackCreatedInternetGateway(iGW.ID, newErr)

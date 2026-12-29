@@ -173,7 +173,7 @@ func TestCreateVPCRollsBackOnFailure(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name           string
-		api            fakeNhnVPCAPI
+		api            *fakeNhnVPCAPI
 		subnets        []irs.SubnetInfo
 		wantErr        string // part of the original error
 		wantRollback   bool   // a rollback failure is reported
@@ -185,7 +185,7 @@ func TestCreateVPCRollsBackOnFailure(t *testing.T) {
 	}{
 		{
 			name:          "attach fails",
-			api:           fakeNhnVPCAPI{attachStatus: http.StatusInternalServerError, subnetCreateOK: 2, vpcDeleteStatus: http.StatusNoContent},
+			api:           &fakeNhnVPCAPI{attachStatus: http.StatusInternalServerError, subnetCreateOK: 2, vpcDeleteStatus: http.StatusNoContent},
 			subnets:       twoSubnets,
 			wantErr:       "Failed to Attache the Internet Gateway",
 			wantIGWDelete: 1,
@@ -193,7 +193,7 @@ func TestCreateVPCRollsBackOnFailure(t *testing.T) {
 		},
 		{
 			name:          "attach fails but takes effect",
-			api:           fakeNhnVPCAPI{attachStatus: http.StatusInternalServerError, attachTakesEffect: true, subnetCreateOK: 2, vpcDeleteStatus: http.StatusNoContent},
+			api:           &fakeNhnVPCAPI{attachStatus: http.StatusInternalServerError, attachTakesEffect: true, subnetCreateOK: 2, vpcDeleteStatus: http.StatusNoContent},
 			subnets:       twoSubnets,
 			wantErr:       "Failed to Attache the Internet Gateway",
 			wantDetach:    1,
@@ -202,7 +202,7 @@ func TestCreateVPCRollsBackOnFailure(t *testing.T) {
 		},
 		{
 			name:          "subnet create fails",
-			api:           fakeNhnVPCAPI{attachStatus: http.StatusOK, subnetCreateOK: 1, vpcDeleteStatus: http.StatusNoContent},
+			api:           &fakeNhnVPCAPI{attachStatus: http.StatusOK, subnetCreateOK: 1, vpcDeleteStatus: http.StatusNoContent},
 			subnets:       twoSubnets,
 			wantErr:       "Failed to Createt New Subnet",
 			wantDetach:    1,
@@ -212,7 +212,7 @@ func TestCreateVPCRollsBackOnFailure(t *testing.T) {
 		},
 		{
 			name:           "VPC delete fails",
-			api:            fakeNhnVPCAPI{attachStatus: http.StatusInternalServerError, subnetCreateOK: 2, vpcDeleteStatus: http.StatusConflict},
+			api:            &fakeNhnVPCAPI{attachStatus: http.StatusInternalServerError, subnetCreateOK: 2, vpcDeleteStatus: http.StatusConflict},
 			subnets:        twoSubnets,
 			wantErr:        "Failed to Attache the Internet Gateway",
 			wantRollback:   true,
@@ -223,7 +223,7 @@ func TestCreateVPCRollsBackOnFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := tc.api
-			handler := newFakeNhnVPCHandler(t, &api)
+			handler := newFakeNhnVPCHandler(t, api)
 
 			_, err := handler.CreateVPC(irs.VPCReqInfo{IId: irs.IID{NameId: "vpc1"}, IPv4_CIDR: "10.0.0.0/16", SubnetInfoList: tc.subnets})
 			if err == nil {
