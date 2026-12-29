@@ -168,6 +168,14 @@ func FillVMSpecGpuMemSizeGB(info *VMSpecInfo) {
 	}
 }
 
+// FillVMSpecSizeGB sets the decimal GB values of a VMSpecInfo (DiskSizeGB and the GPU memory sizes) from its GiB values.
+// The Spider server calls it for the VMSpec APIs. PriceInfo drivers call it after building the VMSpecInfo of a product,
+// before applying their filters, since the server does not parse the PriceInfo result.
+func FillVMSpecSizeGB(info *VMSpecInfo) {
+	FillVMSpecDiskSizeGB(info)
+	FillVMSpecGpuMemSizeGB(info)
+}
+
 // ConvertByteToGiBCeil converts bytes to GiB (int string), rounded up so that a minimum size is not undercut.
 func ConvertByteToGiBCeil(byteValue int64) string {
 	if byteValue <= 0 {

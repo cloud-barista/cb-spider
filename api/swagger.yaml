@@ -1056,7 +1056,7 @@ definitions:
       MemSizeGiB:
         description: |-
           Memory size per GPU in GiB (2^30 bytes), set by the driver from the CSP value (e.g. A100 40GB => "40").
-          "-1" and "0" mean the same as in MemSizeGB. Not set in the VMSpecInfo of PriceInfo.
+          "-1" and "0" mean the same as in MemSizeGB.
         example: "40"
         type: string
       Mfr:
@@ -1074,9 +1074,8 @@ definitions:
         example: "344"
         type: string
       TotalMemSizeGiB:
-        description: |-
-          Total memory size of all GPUs in GiB (2^30 bytes), set by the driver. "-1" and "0" mean the same as in MemSizeGB.
-          Not set in the VMSpecInfo of PriceInfo.
+        description: Total memory size of all GPUs in GiB (2^30 bytes), set by
+          the driver. "-1" and "0" mean the same as in MemSizeGB.
         example: "320"
         type: string
     required:
@@ -2501,7 +2500,7 @@ definitions:
       DiskSizeGiB:
         description: |-
           Total size of the local disks bundled with the spec in GiB (2^30 bytes), set by the driver from the CSP value.
-          "-1" and "0" mean the same as in DiskSizeGB. Not set in the VMSpecInfo of PriceInfo.
+          "-1" and "0" mean the same as in DiskSizeGB.
         example: "75"
         type: string
       Gpu:

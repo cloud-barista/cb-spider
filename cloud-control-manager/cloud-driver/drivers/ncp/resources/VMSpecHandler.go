@@ -205,13 +205,35 @@ func (vmSpecHandler *NcpVpcVMSpecHandler) mappingVMSpecInfo(ImageId string, vmSp
 		KeyValueList: irs.StructToKeyValueList(vmSpec),
 	}
 
-	// If the GPU count is not nil, add the GPU information to the VMSpecInfo
+	// If the GPU count is not nil, add the GPU information to the VMSpecInfo.
+	// Bare metal GPU specs have no GpuCount, only the description (ex: "NVIDIA H200 GPU 8EA, ..."): take the count from it.
+	description := ""
+	if vmSpec.ServerSpecDescription != nil {
+		description = *vmSpec.ServerSpecDescription
+	}
 	if vmSpec.GpuCount != nil {
-		gpuInfo := parseGpuInfo(*vmSpec.GpuCount, *vmSpec.ServerSpecDescription)
-		vmSpecInfo.Gpu = []irs.GpuInfo{gpuInfo}
+		vmSpecInfo.Gpu = []irs.GpuInfo{parseGpuInfo(*vmSpec.GpuCount, description)}
+	} else if count, ok := ncpGpuCountFromDescription(description); ok {
+		vmSpecInfo.Gpu = []irs.GpuInfo{parseGpuInfo(count, description)}
 	}
 
 	return vmSpecInfo
+}
+
+// ncpGpuCountRegex gets the GPU count from a GPU server spec description: "... GPU <n>EA, ..."
+var ncpGpuCountRegex = regexp.MustCompile(`\bGPU\s+(\d+)EA\b`)
+
+// ncpGpuCountFromDescription returns the GPU count in a spec description, ok is false if there is none.
+func ncpGpuCountFromDescription(description string) (int32, bool) {
+	m := ncpGpuCountRegex.FindStringSubmatch(description)
+	if m == nil {
+		return 0, false
+	}
+	count, err := strconv.Atoi(m[1])
+	if err != nil || count <= 0 {
+		return 0, false
+	}
+	return int32(count), true
 }
 
 // ncpGpuModelRegex gets the GPU model from a GPU server spec description: "<Mfr> <Model> GPU <n>EA, ..."

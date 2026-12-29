@@ -56,3 +56,18 @@ func TestDiskUnitHelpers(t *testing.T) {
 		}
 	}
 }
+
+func TestFillVMSpecSizeGB(t *testing.T) {
+	info := &VMSpecInfo{DiskSizeGiB: "75", Gpu: []GpuInfo{{Count: "8", MemSizeGiB: "40", TotalMemSizeGiB: "320"}, {Count: "1"}}}
+	FillVMSpecSizeGB(info)
+	if info.DiskSizeGB != "81" {
+		t.Errorf("DiskSizeGB: got %s, want 81", info.DiskSizeGB)
+	}
+	if g := info.Gpu[0]; g.MemSizeGB != "43" || g.TotalMemSizeGB != "344" {
+		t.Errorf("Gpu[0]: got %s/%s, want 43/344", g.MemSizeGB, g.TotalMemSizeGB)
+	}
+	if g := info.Gpu[1]; g.MemSizeGiB != "-1" || g.MemSizeGB != "-1" || g.TotalMemSizeGiB != "-1" || g.TotalMemSizeGB != "-1" {
+		t.Errorf("Gpu[1] with no GiB values: got %+v, want all -1", g)
+	}
+	FillVMSpecSizeGB(nil) // no panic
+}

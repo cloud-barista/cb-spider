@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -18,8 +20,9 @@ import (
 )
 
 type AwsPriceInfoHandler struct {
-	Region idrv.RegionInfo
-	Client *pricing.Pricing
+	Region         idrv.RegionInfo
+	Client         *pricing.Pricing
+	CredentialInfo idrv.CredentialInfo // for the EC2 DescribeInstanceTypes call of the VMSpecInfo
 }
 
 func (priceInfoHandler *AwsPriceInfoHandler) ListProductFamily(regionName string) ([]string, error) {
@@ -256,8 +259,19 @@ func (priceInfoHandler *AwsPriceInfoHandler) GetPriceInfo(productFamily string, 
 		return "", err
 	}
 
+	// Use the same VM spec values as the VMSpec API (EC2 DescribeInstanceTypes) where possible.
+	var ec2Specs map[string]irs.VMSpecInfo
+	if !simpleVMSpecInfo && len(priceMap) > 0 {
+		ec2Specs = priceInfoHandler.getEC2VMSpecMap(currentRegion)
+	}
+
 	priceList := []irs.Price{}
 	for _, value := range priceMap {
+		if value.ProductInfo.VMSpecInfo != nil {
+			if spec, ok := ec2Specs[value.ProductInfo.VMSpecInfo.Name]; ok {
+				applyEC2VMSpec(value.ProductInfo.VMSpecInfo, spec)
+			}
+		}
 		priceList = append(priceList, value)
 	}
 
@@ -458,8 +472,6 @@ func setVMspecInfo(productInfo *resources.ProductInfo, jsonValueString string, s
 		return errors.New("missing required field: vcpu")
 	}
 
-	memoryInt := extractNumericValue(jsonData["memory"])
-
 	regionCode := jsonData["regionCode"]
 	if regionCode == "" {
 		return errors.New("missing required field: regionCode")
@@ -467,32 +479,121 @@ func setVMspecInfo(productInfo *resources.ProductInfo, jsonValueString string, s
 
 	var gpuInfo []irs.GpuInfo
 	if gpuCount, ok := jsonData["gpu"]; ok && gpuCount != "0" {
-		gpuCountFloat, err := strconv.ParseFloat(gpuCount, 64)
+		gpu, err := awsPriceGpuInfo(gpuCount, jsonData["gpuMemory"])
 		if err != nil {
-			return fmt.Errorf("failed to parse gpu: %w", err)
+			return err
 		}
-		gpuMemoryFloat := extractNumericValue(jsonData["gpuMemory"])
-		gpuInfo = []irs.GpuInfo{
-			{
-				Count:          gpuCount,
-				Mfr:            "NA",
-				Model:          "NA",
-				MemSizeGB:      fmt.Sprintf("%d", int(gpuMemoryFloat)),
-				TotalMemSizeGB: fmt.Sprintf("%.1f", gpuCountFloat*gpuMemoryFloat),
-			},
-		}
+		gpuInfo = []irs.GpuInfo{gpu}
 	}
 
 	productInfo.VMSpecInfo = &irs.VMSpecInfo{
-		Region:     regionCode,
-		Name:       instanceType,
-		VCpu:       irs.VCpuInfo{Count: vcpu, ClockGHz: "-1"},
-		MemSizeMiB: irs.ConvertGiBToMiBInt64(int64(memoryInt)),
-		DiskSizeGB: "-1",
-		Gpu:        gpuInfo,
+		Region:      regionCode,
+		Name:        instanceType,
+		VCpu:        irs.VCpuInfo{Count: vcpu, ClockGHz: "-1"},
+		MemSizeMiB:  awsPriceMemSizeMiB(jsonData["memory"]),
+		DiskSizeGiB: awsPriceStorageSizeGiB(jsonData["storage"]),
+		Gpu:         gpuInfo,
 	}
+	irs.FillVMSpecSizeGB(productInfo.VMSpecInfo)
 
 	return nil
+}
+
+// awsPriceMemSizeMiB converts the Pricing "memory" attribute (ex: "0.5 GiB", "2048.0 GiB") to MiB, "-1" if not a number.
+func awsPriceMemSizeMiB(memory string) string {
+	gib := extractNumericValue(memory)
+	if gib < 0 {
+		return "-1"
+	}
+	return strconv.FormatInt(int64(math.Round(gib*1024)), 10)
+}
+
+// awsPriceGpuInfo returns the GPU info from the Pricing "gpu" and "gpuMemory" attributes.
+// "gpu" is the GPU count, fractional for a partial GPU (ex: "0.125").
+// "gpuMemory" is the total GPU memory of the instance (ex: p4d.24xlarge "320 GB HBM2" = 8 x A100 40GB),
+// in vendor sizes, which are GiB (A100 40GB = 40 GiB).
+func awsPriceGpuInfo(gpuCount string, gpuMemory string) (irs.GpuInfo, error) {
+	count, err := strconv.ParseFloat(gpuCount, 64)
+	if err != nil {
+		return irs.GpuInfo{}, fmt.Errorf("failed to parse gpu: %w", err)
+	}
+	gpuInfo := irs.GpuInfo{
+		Count:           gpuCount,
+		Mfr:             "NA",
+		Model:           "NA",
+		MemSizeGiB:      "-1",
+		TotalMemSizeGiB: "-1",
+	}
+	if total := extractNumericValue(gpuMemory); total >= 0 {
+		gpuInfo.TotalMemSizeGiB = strconv.FormatInt(int64(math.Round(total)), 10)
+		if count > 0 {
+			gpuInfo.MemSizeGiB = strconv.FormatInt(int64(math.Round(total/count)), 10)
+		}
+	}
+	return gpuInfo, nil
+}
+
+// awsPriceStorageRegex matches the Pricing "storage" attribute: "[<count> x ]<size>[ GB|TB] ...".
+var awsPriceStorageRegex = regexp.MustCompile(`^(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(GB|TB)?\b`)
+
+// awsPriceStorageSizeGiB converts the Pricing "storage" attribute, the instance store volumes in decimal GB,
+// to the total size in GiB, as the VMSpec does with InstanceStorageInfo.TotalSizeInGB.
+// ex) "EBS only" => "0", "125 GB NVMe SSD" => "116", "8 x 940 NVMe SSD" => "7001", unknown => "-1"
+func awsPriceStorageSizeGiB(storage string) string {
+	storage = strings.TrimSpace(storage)
+	if storage == "" {
+		return "-1"
+	}
+	if strings.HasPrefix(strings.ToLower(storage), "ebs only") {
+		return "0"
+	}
+	m := awsPriceStorageRegex.FindStringSubmatch(storage)
+	if m == nil {
+		return "-1"
+	}
+	count := 1.0
+	if m[1] != "" {
+		count, _ = strconv.ParseFloat(m[1], 64)
+	}
+	size, _ := strconv.ParseFloat(m[2], 64)
+	if m[3] == "TB" {
+		size *= 1000
+	}
+	return irs.ConvertDecimalGBToGiBInt64(int64(math.Round(count * size)))
+}
+
+// getEC2VMSpecMap returns the VMSpecInfo of every instance type of the region by instance type name,
+// built from EC2 DescribeInstanceTypes in the same way as the VMSpec API.
+// On an error it returns nil, and the values from the Pricing attributes are kept.
+func (priceInfoHandler *AwsPriceInfoHandler) getEC2VMSpecMap(region string) map[string]irs.VMSpecInfo {
+	vmSpecHandler := AwsVmSpecHandler{Region: idrv.RegionInfo{Region: region}, CredentialInfo: priceInfoHandler.CredentialInfo}
+	instanceTypes, err := vmSpecHandler.describeInstanceTypes(nil)
+	if err != nil {
+		cblogger.Warnf("Failed to get the instance types of %s from EC2, the VM spec values of the Pricing attributes are used: %v", region, err)
+		return nil
+	}
+	specs := make(map[string]irs.VMSpecInfo, len(instanceTypes))
+	for _, instanceType := range instanceTypes {
+		specs[string(instanceType.InstanceType)] = ExtractVMSpecInfo(region, instanceType)
+	}
+	return specs
+}
+
+// applyEC2VMSpec sets the vCPU, memory, local disk and GPU values of a PriceInfo VMSpecInfo
+// from the VMSpecInfo of EC2 DescribeInstanceTypes, so that they are the same as the VMSpec API.
+// The Gpu list of the Pricing attributes is kept when EC2 reports no GPU, such as AWS AI chips
+// (Trainium/Inferentia), which the VMSpec API reports only in Accelerator.
+func applyEC2VMSpec(info *irs.VMSpecInfo, spec irs.VMSpecInfo) {
+	if info == nil {
+		return
+	}
+	info.VCpu = spec.VCpu
+	info.MemSizeMiB = spec.MemSizeMiB
+	info.DiskSizeGiB = spec.DiskSizeGiB
+	if len(spec.Gpu) > 0 {
+		info.Gpu = append([]irs.GpuInfo(nil), spec.Gpu...)
+	}
+	irs.FillVMSpecSizeGB(info)
 }
 
 func extractNumericValue(input string) float64 {

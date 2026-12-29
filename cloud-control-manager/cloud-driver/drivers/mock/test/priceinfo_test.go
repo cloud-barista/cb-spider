@@ -167,7 +167,7 @@ func TestGetPriceInfoResult(t *testing.T) {
 	if spec == nil {
 		t.Fatal("VMSpecInfo is nil in detailed mode")
 	}
-	expectedSpec := irs.VMSpecInfo{Region: "mercury", Name: "mock.enhnace1", VCpu: irs.VCpuInfo{Count: "8", ClockGHz: "2.4"}, MemSizeMiB: "16384", DiskSizeGB: "40"}
+	expectedSpec := irs.VMSpecInfo{Region: "mercury", Name: "mock.enhnace1", VCpu: irs.VCpuInfo{Count: "8", ClockGHz: "2.4"}, MemSizeMiB: "16384", DiskSizeGB: "40", DiskSizeGiB: "37"}
 	if !reflect.DeepEqual(*spec, expectedSpec) {
 		t.Errorf("VMSpecInfo = %+v, expected %+v", *spec, expectedSpec)
 	}

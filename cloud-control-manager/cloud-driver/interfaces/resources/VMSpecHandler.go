@@ -22,7 +22,7 @@ type VMSpecInfo struct {
 	// "-1": the CSP does not provide the value, "0": the CSP provides the field but no value (e.g. no local disk).
 	DiskSizeGB string `json:"DiskSizeGB" validate:"required" example:"81"`
 	// Total size of the local disks bundled with the spec in GiB (2^30 bytes), set by the driver from the CSP value.
-	// "-1" and "0" mean the same as in DiskSizeGB. Not set in the VMSpecInfo of PriceInfo.
+	// "-1" and "0" mean the same as in DiskSizeGB.
 	DiskSizeGiB string `json:"DiskSizeGiB,omitempty" validate:"omitempty" example:"75"`
 
 	Gpu []GpuInfo `json:"Gpu,omitempty" validate:"omitempty"` // GPU details if available
@@ -51,10 +51,9 @@ type GpuInfo struct {
 	// "-1" and "0" mean the same as in MemSizeGB.
 	TotalMemSizeGB string `json:"TotalMemSizeGB,omitempty" validate:"omitempty" example:"344"`
 	// Memory size per GPU in GiB (2^30 bytes), set by the driver from the CSP value (e.g. A100 40GB => "40").
-	// "-1" and "0" mean the same as in MemSizeGB. Not set in the VMSpecInfo of PriceInfo.
+	// "-1" and "0" mean the same as in MemSizeGB.
 	MemSizeGiB string `json:"MemSizeGiB,omitempty" validate:"omitempty" example:"40"`
 	// Total memory size of all GPUs in GiB (2^30 bytes), set by the driver. "-1" and "0" mean the same as in MemSizeGB.
-	// Not set in the VMSpecInfo of PriceInfo.
 	TotalMemSizeGiB string `json:"TotalMemSizeGiB,omitempty" validate:"omitempty" example:"320"`
 }
 
