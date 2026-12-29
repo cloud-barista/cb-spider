@@ -100,7 +100,7 @@ func (vpcHandler *NhnCloudVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.
 		newErr := fmt.Errorf("Failed to Wait to Get VPC Info. [%v]", err.Error())
 		cblogger.Error(newErr.Error())
 		LoggingError(callLogInfo, newErr)
-		return irs.VPCInfo{}, newErr
+		return irs.VPCInfo{}, vpcHandler.rollbackCreatedVPC(vpcResult.ID, newErr)
 	}
 	cblogger.Infof("==> # Status of VPC [%s] : [%s]", newVpcIID.NameId, curStatus)
 
@@ -110,7 +110,8 @@ func (vpcHandler *NhnCloudVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.
 	if getErr != nil {
 		newErr := fmt.Errorf("Failed to Create Internet Gateway for the VPC : [%v]", getErr)
 		cblogger.Error(newErr.Error())
-		return irs.VPCInfo{}, newErr
+		LoggingError(callLogInfo, newErr)
+		return irs.VPCInfo{}, vpcHandler.rollbackCreatedVPC(vpcResult.ID, newErr)
 	}
 	cblogger.Infof("# New Internet Gateway ID : [%s]", internetGW)
 
@@ -118,7 +119,7 @@ func (vpcHandler *NhnCloudVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.
 	if err != nil {
 		cblogger.Errorf("Failed to Find any VPC Info with the SystemId. : [%s], %v", vpcResult.ID, err)
 		LoggingError(callLogInfo, err)
-		return irs.VPCInfo{}, err
+		return irs.VPCInfo{}, vpcHandler.rollbackCreatedVPC(vpcResult.ID, err)
 	} else {
 		vpcInfo.IId.NameId = vpcReqInfo.IId.NameId // Caution!! For IID2 NameID validation check for VPC
 	}
@@ -131,7 +132,7 @@ func (vpcHandler *NhnCloudVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.
 		if err != nil {
 			cblogger.Errorf("Failed to Create NHN Cloud Sunbnet : [%v]", err)
 			LoggingError(callLogInfo, err)
-			return irs.VPCInfo{}, err
+			return irs.VPCInfo{}, vpcHandler.rollbackCreatedVPC(vpcResult.ID, err)
 		}
 		subnetList = append(subnetList, newSubnet)
 	}
@@ -139,6 +140,67 @@ func (vpcHandler *NhnCloudVPCHandler) CreateVPC(vpcReqInfo irs.VPCReqInfo) (irs.
 	vpcInfo.SubnetInfoList = subnetList
 	return vpcInfo, err
 }
+
+// rollbackCreatedVPC deletes what CreateVPC made before failing: the Internet Gateway attached
+// to the default routing table, the subnets and the VPC. It returns the original error, with the
+// rollback failures added when a delete fails too.
+func (vpcHandler *NhnCloudVPCHandler) rollbackCreatedVPC(vpcId string, cause error) error {
+	cblogger.Infof("rollback CreateVPC: deleting the VPC %s and its resources", vpcId)
+
+	var rollbackErrs []string
+	vpc, err := vpcHandler.getRawVPC(irs.IID{SystemId: vpcId})
+	if err != nil {
+		if nhnIsNotFound(err) {
+			cblogger.Infof("rollback CreateVPC: the VPC %s is already gone", vpcId)
+			return cause
+		}
+		// Without the VPC info, the Internet Gateway and the subnets are unknown: still try to delete the VPC.
+		cblogger.Errorf("rollback CreateVPC: failed to get the VPC %s: %v", vpcId, err)
+		rollbackErrs = append(rollbackErrs, fmt.Sprintf("could not get the VPC %s: %v", vpcId, err))
+	} else {
+		gatewayAttached := false
+		for _, routingTable := range vpc.RoutingTables {
+			if routingTable.DefaultTable && routingTable.GatewayID != "" {
+				gatewayAttached = true
+				break
+			}
+		}
+		if gatewayAttached {
+			if _, err := vpcHandler.removeInternetGateway(vpcId); err != nil {
+				cblogger.Errorf("rollback CreateVPC: failed to remove the Internet Gateway of the VPC %s: %v", vpcId, err)
+				rollbackErrs = append(rollbackErrs, fmt.Sprintf("could not remove the Internet Gateway of the VPC %s: %v", vpcId, err))
+			}
+		}
+
+		removed := map[string]bool{} // NHN may list a subnet more than once
+		for _, subnet := range vpc.Subnets {
+			if removed[subnet.ID] {
+				continue
+			}
+			removed[subnet.ID] = true
+			if _, err := vpcHandler.RemoveSubnet(irs.IID{SystemId: vpcId}, irs.IID{SystemId: subnet.ID}); err != nil {
+				cblogger.Errorf("rollback CreateVPC: failed to delete the subnet %s: %v", subnet.ID, err)
+				rollbackErrs = append(rollbackErrs, fmt.Sprintf("could not delete the subnet %s: %v", subnet.ID, err))
+				continue
+			}
+			time.Sleep(vpcRollbackSubnetDeleteInterval)
+		}
+	}
+
+	if err := vpcs.Delete(vpcHandler.NetworkClient, vpcId).ExtractErr(); err != nil && !nhnIsNotFound(err) {
+		cblogger.Errorf("rollback CreateVPC: failed to delete the VPC %s: %v", vpcId, err)
+		rollbackErrs = append(rollbackErrs, fmt.Sprintf("could not delete the VPC %s: %v", vpcId, err))
+	}
+
+	if len(rollbackErrs) > 0 {
+		return fmt.Errorf("%w (rollback failed: %s)", cause, strings.Join(rollbackErrs, "; "))
+	}
+	cblogger.Infof("rollback CreateVPC: deleted the VPC %s", vpcId)
+	return cause
+}
+
+// vpcRollbackSubnetDeleteInterval is the pause after each subnet delete of a rollback, as in DeleteVPC.
+var vpcRollbackSubnetDeleteInterval = 2 * time.Second
 
 func (vpcHandler *NhnCloudVPCHandler) GetVPC(vpcIID irs.IID) (irs.VPCInfo, error) {
 	cblogger.Info("NHN Cloud Driver: called GetVPC()!")
@@ -962,8 +1024,11 @@ func (vpcHandler *NhnCloudVPCHandler) setInternetGateway(vpcId string) (string, 
 
 		iGW, createErr := vpcHandler.createInternetGateway("GW_for_Default_RT", extNetId)
 		if createErr != nil {
-			newErr := fmt.Errorf("Failed to Check if the VPC has Internet Gateway : [%v]", createErr)
+			newErr := fmt.Errorf("failed to create the Internet Gateway : [%v]", createErr)
 			cblogger.Error(newErr.Error())
+			if iGW != nil { // created, but it did not reach a stable state
+				return "", vpcHandler.rollbackCreatedInternetGateway(iGW.ID, newErr)
+			}
 			return "", newErr
 		}
 
@@ -971,11 +1036,34 @@ func (vpcHandler *NhnCloudVPCHandler) setInternetGateway(vpcId string) (string, 
 		if attachErr != nil {
 			newErr := fmt.Errorf("Failed to Attache the Internet Gateway to the Routing Table : [%v]", attachErr)
 			cblogger.Error(newErr.Error())
-			return "", newErr
+			return "", vpcHandler.rollbackCreatedInternetGateway(iGW.ID, newErr)
 		}
 		newIGW = iGW.ID
 	}
 	return newIGW, nil
+}
+
+// rollbackCreatedInternetGateway deletes the Internet Gateway that setInternetGateway made before
+// failing. A gateway found attached (the attach took effect despite the error) is left to the VPC
+// rollback, which detaches and deletes it. It returns the original error, with the rollback
+// failure added when the delete fails.
+func (vpcHandler *NhnCloudVPCHandler) rollbackCreatedInternetGateway(gatewayId string, cause error) error {
+	result := vpcHandler.deleteGatewayWithValidation(DeleteGatewayRequest{
+		GatewayID:         gatewayId,
+		WaitForCompletion: true,
+		Timeout:           nhnDeleteWaitTimeout,
+		CheckInterval:     nhnWaitInterval,
+	})
+	switch {
+	case result.Success:
+		cblogger.Infof("rollback setInternetGateway: deleted the Internet Gateway %s", gatewayId)
+		return cause
+	case result.WasAttached:
+		cblogger.Infof("rollback setInternetGateway: the Internet Gateway %s is attached, left to the VPC rollback", gatewayId)
+		return cause
+	}
+	cblogger.Errorf("rollback setInternetGateway: failed to delete the Internet Gateway %s: %v", gatewayId, result.Error)
+	return fmt.Errorf("%w (rollback failed: could not delete the Internet Gateway %s: %v)", cause, gatewayId, result.Error)
 }
 
 // createInternetGateway creates a new Internet Gateway and waits for it to be ready
