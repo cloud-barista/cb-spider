@@ -49,11 +49,11 @@ func PrepareVMSpec(mockName string) {
 	prepareVMSpecInfoList = []*irs.VMSpecInfo{
 		{
 			Region: "common-region", Name: "mock-vmspec-01", VCpu: irs.VCpuInfo{Count: "4", ClockGHz: "2.7"}, MemSizeMiB: "32768",
-			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: []irs.GpuInfo{{Count: "2", Mfr: "NVIDIA", Model: "V100", MemSizeGB: "512", TotalMemSizeGB: "1024"}}, Accelerator: []irs.AcceleratorInfo{{Type: irs.AcceleratorGPU, Mfr: "NVIDIA", Model: "V100", Count: "2", Fraction: "", MemSizeGB: "512", TotalMemSizeGB: "1024"}}, KeyValueList: nil,
+			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: []irs.GpuInfo{{Count: "2", Mfr: "NVIDIA", Model: "V100", MemSizeGiB: "512", TotalMemSizeGiB: "1024"}}, Accelerator: []irs.AcceleratorInfo{{Type: irs.AcceleratorGPU, Mfr: "NVIDIA", Model: "V100", Count: "2", Fraction: "", MemSizeGiB: "512", TotalMemSizeGiB: "1024"}}, KeyValueList: nil,
 		},
 		{
 			Region: "common-region", Name: "mock-vmspec-02", VCpu: irs.VCpuInfo{Count: "4", ClockGHz: "3.2"}, MemSizeMiB: "32768",
-			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: []irs.GpuInfo{{Count: "1", Mfr: "NVIDIA", Model: "V100", MemSizeGB: "512", TotalMemSizeGB: "512"}}, Accelerator: []irs.AcceleratorInfo{{Type: irs.AcceleratorGPU, Mfr: "NVIDIA", Model: "V100", Count: "1", Fraction: "", MemSizeGB: "512", TotalMemSizeGB: "512"}}, KeyValueList: nil,
+			DiskSizeGB: "", DiskSizeGiB: "-1", Gpu: []irs.GpuInfo{{Count: "1", Mfr: "NVIDIA", Model: "V100", MemSizeGiB: "512", TotalMemSizeGiB: "512"}}, Accelerator: []irs.AcceleratorInfo{{Type: irs.AcceleratorGPU, Mfr: "NVIDIA", Model: "V100", Count: "1", Fraction: "", MemSizeGiB: "512", TotalMemSizeGiB: "512"}}, KeyValueList: nil,
 		},
 		{
 			Region: "common-region", Name: "mock-vmspec-03", VCpu: irs.VCpuInfo{Count: "8", ClockGHz: "2.7"}, MemSizeMiB: "62464",

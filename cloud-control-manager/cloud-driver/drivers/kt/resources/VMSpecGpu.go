@@ -33,19 +33,19 @@ import (
 
 // ktGpuModel describes a GPU model that may appear in KT flavor names.
 type ktGpuModel struct {
-	token     string // lower-case token in the flavor name, e.g. "a100"
-	model     string // model name reported in GpuInfo/AcceleratorInfo
-	memSizeGB string // memory per device when the model has a single memory size, else "-1"
+	token      string // lower-case token in the flavor name, e.g. "a100"
+	model      string // model name reported in GpuInfo/AcceleratorInfo
+	memSizeGiB string // memory per device when the model has a single memory size, else "-1"
 }
 
 // ktGpuModels is ordered so that a longer token is matched before its prefix ("v100s" before "v100").
 // A100 (40GB or 80GB) and V100 (16GB or 32GB) come in two memory sizes, so their memory is known
 // only when the name states it (e.g. "a100-80g").
 var ktGpuModels = []ktGpuModel{
-	{token: "a100", model: "A100", memSizeGB: "-1"},
-	{token: "v100s", model: "V100S", memSizeGB: "32"},
-	{token: "v100", model: "V100", memSizeGB: "-1"},
-	{token: "t4", model: "T4", memSizeGB: "16"},
+	{token: "a100", model: "A100", memSizeGiB: "-1"},
+	{token: "v100s", model: "V100S", memSizeGiB: "32"},
+	{token: "v100", model: "V100", memSizeGiB: "-1"},
+	{token: "t4", model: "T4", memSizeGiB: "16"},
 }
 
 var (
@@ -70,11 +70,11 @@ func ktGpuInfoFromFlavorName(flavorName string) (gpu irs.GpuInfo, ok bool) {
 			continue
 		}
 
-		gpu = irs.GpuInfo{Mfr: "NVIDIA", Model: m.model, Count: "-1", MemSizeGB: m.memSizeGB, TotalMemSizeGB: "-1"}
+		gpu = irs.GpuInfo{Mfr: "NVIDIA", Model: m.model, Count: "-1", MemSizeGiB: m.memSizeGiB, TotalMemSizeGiB: "-1"}
 
 		// memory per device stated in the name, e.g. "a100-80g"
 		if mem := ktGpuMemRegex.FindStringSubmatch(rest); mem != nil {
-			gpu.MemSizeGB = mem[1]
+			gpu.MemSizeGiB = mem[1]
 			rest = rest[len(mem[0]):]
 		}
 
@@ -85,12 +85,12 @@ func ktGpuInfoFromFlavorName(flavorName string) (gpu irs.GpuInfo, ok bool) {
 			gpu.Count = cnt[1]
 		}
 
-		gpu.TotalMemSizeGB = ktTotalMemSizeGB(gpu.Count, gpu.MemSizeGB)
+		gpu.TotalMemSizeGiB = ktTotalMemSizeGiB(gpu.Count, gpu.MemSizeGiB)
 		return gpu, true
 	}
 
 	if ktGenericGpuRegex.MatchString(name) {
-		return irs.GpuInfo{Mfr: "NA", Model: "NA", Count: "-1", MemSizeGB: "-1", TotalMemSizeGB: "-1"}, true
+		return irs.GpuInfo{Mfr: "NA", Model: "NA", Count: "-1", MemSizeGiB: "-1", TotalMemSizeGiB: "-1"}, true
 	}
 	return irs.GpuInfo{}, false
 }
@@ -113,10 +113,10 @@ func ktTokenSuffix(name, token string) (string, bool) {
 	return "", false
 }
 
-// ktTotalMemSizeGB returns count x memory per device, or "-1" when either is unknown.
-func ktTotalMemSizeGB(count, memSizeGB string) string {
+// ktTotalMemSizeGiB returns count x memory per device, or "-1" when either is unknown.
+func ktTotalMemSizeGiB(count, memSizeGiB string) string {
 	c, err1 := strconv.Atoi(count)
-	m, err2 := strconv.Atoi(memSizeGB)
+	m, err2 := strconv.Atoi(memSizeGiB)
 	if err1 != nil || err2 != nil || c < 1 || m < 1 {
 		return "-1"
 	}
@@ -126,11 +126,11 @@ func ktTotalMemSizeGB(count, memSizeGB string) string {
 // ktAcceleratorFromGpu converts the inferred GPU info to the AI accelerator form.
 func ktAcceleratorFromGpu(gpu irs.GpuInfo) irs.AcceleratorInfo {
 	return irs.AcceleratorInfo{
-		Type:           irs.AcceleratorGPU,
-		Mfr:            gpu.Mfr,
-		Model:          gpu.Model,
-		Count:          gpu.Count,
-		MemSizeGB:      gpu.MemSizeGB,
-		TotalMemSizeGB: gpu.TotalMemSizeGB,
+		Type:            irs.AcceleratorGPU,
+		Mfr:             gpu.Mfr,
+		Model:           gpu.Model,
+		Count:           gpu.Count,
+		MemSizeGiB:      gpu.MemSizeGiB,
+		TotalMemSizeGiB: gpu.TotalMemSizeGiB,
 	}
 }

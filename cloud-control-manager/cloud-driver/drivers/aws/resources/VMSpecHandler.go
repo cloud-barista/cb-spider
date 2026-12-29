@@ -97,21 +97,15 @@ func ExtractGpuInfo(gpuDeviceInfo typesv2.GpuDeviceInfo) irs.GpuInfo {
 		gpuInfo.Model = "NA" // Set string values to "NA" if nil
 	}
 
-	// Check GPU MemoryInfo and transform MiB to GB
+	// GPU memory: the CSP gives MiB per GPU; report GiB (the server derives the decimal GB values)
+	gpuInfo.MemSizeGiB = "-1"
+	gpuInfo.TotalMemSizeGiB = "-1"
 	if gpuDeviceInfo.MemoryInfo != nil && gpuDeviceInfo.MemoryInfo.SizeInMiB != nil {
-		// Convert MiB to GB
-		gpuInfo.MemSizeGB = irs.ConvertMiBToGBInt64(int64(*gpuDeviceInfo.MemoryInfo.SizeInMiB))
-
-		// Calculate TotalMemSizeGB
+		gpuInfo.MemSizeGiB = irs.ConvertMiBToGiBInt64(int64(*gpuDeviceInfo.MemoryInfo.SizeInMiB))
 		if gpuDeviceInfo.Count != nil {
 			totalMiB := int64(*gpuDeviceInfo.MemoryInfo.SizeInMiB) * int64(*gpuDeviceInfo.Count)
-			gpuInfo.TotalMemSizeGB = irs.ConvertMiBToGBInt64(totalMiB)
-		} else {
-			gpuInfo.TotalMemSizeGB = "-1"
+			gpuInfo.TotalMemSizeGiB = irs.ConvertMiBToGiBInt64(totalMiB)
 		}
-	} else {
-		gpuInfo.MemSizeGB = "-1" // Set number values to "-1" if nil
-		gpuInfo.TotalMemSizeGB = "-1"
 	}
 
 	return gpuInfo
@@ -222,12 +216,12 @@ func ExtractAcceleratorInfo(instanceTypeInfo typesv2.InstanceTypeInfo) []irs.Acc
 
 func newAcceleratorInfo(accType irs.AcceleratorType, mfr, model *string, count, memMiB *int32) irs.AcceleratorInfo {
 	accInfo := irs.AcceleratorInfo{
-		Type:           accType,
-		Mfr:            "NA",
-		Model:          "NA",
-		Count:          "-1",
-		MemSizeGB:      "-1",
-		TotalMemSizeGB: "-1",
+		Type:            accType,
+		Mfr:             "NA",
+		Model:           "NA",
+		Count:           "-1",
+		MemSizeGiB:      "-1",
+		TotalMemSizeGiB: "-1",
 	}
 	if mfr != nil {
 		accInfo.Mfr = *mfr
@@ -239,9 +233,9 @@ func newAcceleratorInfo(accType irs.AcceleratorType, mfr, model *string, count, 
 		accInfo.Count = strconv.FormatInt(int64(*count), 10)
 	}
 	if memMiB != nil {
-		accInfo.MemSizeGB = irs.ConvertMiBToGBInt64(int64(*memMiB))
+		accInfo.MemSizeGiB = irs.ConvertMiBToGiBInt64(int64(*memMiB))
 		if count != nil {
-			accInfo.TotalMemSizeGB = irs.ConvertMiBToGBInt64(int64(*memMiB) * int64(*count))
+			accInfo.TotalMemSizeGiB = irs.ConvertMiBToGiBInt64(int64(*memMiB) * int64(*count))
 		}
 	}
 	return accInfo

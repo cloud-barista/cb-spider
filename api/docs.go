@@ -16054,9 +16054,14 @@ const docTemplate = `{
                     "example": ""
                 },
                 "MemSizeGB": {
-                    "description": "Memory size per device available to the VM in GB, \"-1\" when not applicable",
+                    "description": "Memory size per device available to the VM in decimal GB (10^9 bytes), converted by the Spider server from MemSizeGiB.\n\"-1\": the CSP does not provide the value, \"0\": the CSP provides the field but no value.",
                     "type": "string",
-                    "example": "12"
+                    "example": "43"
+                },
+                "MemSizeGiB": {
+                    "description": "Memory size per device available to the VM in GiB (2^30 bytes), set by the driver from the CSP value.\n\"-1\" and \"0\" mean the same as in MemSizeGB.",
+                    "type": "string",
+                    "example": "40"
                 },
                 "Mfr": {
                     "description": "Manufacturer of the accelerator, NA when not applicable",
@@ -16069,9 +16074,14 @@ const docTemplate = `{
                     "example": "Tesla K80"
                 },
                 "TotalMemSizeGB": {
-                    "description": "Total memory size of all devices available to the VM in GB, \"-1\" when not applicable",
+                    "description": "Total memory size of all devices available to the VM in decimal GB (10^9 bytes),\nconverted by the Spider server from TotalMemSizeGiB. \"-1\" and \"0\" mean the same as in MemSizeGB.",
                     "type": "string",
-                    "example": "24"
+                    "example": "344"
+                },
+                "TotalMemSizeGiB": {
+                    "description": "Total memory size of all devices available to the VM in GiB (2^30 bytes), set by the driver.\n\"-1\" and \"0\" mean the same as in MemSizeGB.",
+                    "type": "string",
+                    "example": "320"
                 },
                 "Type": {
                     "description": "GPU, TPU, NPU",
@@ -16899,9 +16909,14 @@ const docTemplate = `{
                     "example": "2"
                 },
                 "MemSizeGB": {
-                    "description": "Memory size of the GPU in GB, \"-1\" when not applicable",
+                    "description": "Memory size per GPU in decimal GB (10^9 bytes), converted by the Spider server from MemSizeGiB.\n\"-1\": the CSP does not provide the value, \"0\": the CSP provides the field but no value.",
                     "type": "string",
-                    "example": "12"
+                    "example": "43"
+                },
+                "MemSizeGiB": {
+                    "description": "Memory size per GPU in GiB (2^30 bytes), set by the driver from the CSP value (e.g. A100 40GB =\u003e \"40\").\n\"-1\" and \"0\" mean the same as in MemSizeGB. Not set in the VMSpecInfo of PriceInfo.",
+                    "type": "string",
+                    "example": "40"
                 },
                 "Mfr": {
                     "description": "Manufacturer of the GPU, NA when not applicable",
@@ -16914,9 +16929,14 @@ const docTemplate = `{
                     "example": "Tesla K80"
                 },
                 "TotalMemSizeGB": {
-                    "description": "Total Memory size of the GPU in GB, \"-1\" when not applicable",
+                    "description": "Total memory size of all GPUs in decimal GB (10^9 bytes), converted by the Spider server from TotalMemSizeGiB.\n\"-1\" and \"0\" mean the same as in MemSizeGB.",
                     "type": "string",
-                    "example": "24"
+                    "example": "344"
+                },
+                "TotalMemSizeGiB": {
+                    "description": "Total memory size of all GPUs in GiB (2^30 bytes), set by the driver. \"-1\" and \"0\" mean the same as in MemSizeGB.\nNot set in the VMSpecInfo of PriceInfo.",
+                    "type": "string",
+                    "example": "320"
                 }
             }
         },

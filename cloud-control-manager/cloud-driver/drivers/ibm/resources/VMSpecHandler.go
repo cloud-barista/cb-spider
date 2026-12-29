@@ -257,6 +257,12 @@ func setVmSpecInfo(profile vpcv1.InstanceProfile, region string) (irs.VMSpecInfo
 
 	// Local instance storage disks of the profile; the name-only path keeps "-1"
 	vmSpecInfo.DiskSizeGiB = ibmInstanceStorageSizeGiB(profile.Disks)
+	// GPU memory per GPU of the profile (gpu_memory, GiB); the name-only path keeps "-1"
+	if len(vmSpecInfo.Gpu) > 0 && profile.GpuMemory != nil {
+		gpu := &vmSpecInfo.Gpu[0]
+		gpu.MemSizeGiB = ibmGpuMemoryGiB(profile.GpuMemory)
+		gpu.TotalMemSizeGiB = ibmTotalGpuMemoryGiB(gpu.Count, gpu.MemSizeGiB)
+	}
 	vmSpecInfo.KeyValueList = irs.StructToKeyValueList(profile)
 
 	return vmSpecInfo, nil
@@ -292,11 +298,11 @@ func setVmSpecInfoWithVMSpecName(Name string, region string) (irs.VMSpecInfo, er
 		gpuMfr, gpuCount, gpuModel := getGpuInfo(Name)
 		vmSpecInfo.Gpu = []irs.GpuInfo{
 			{
-				Mfr:            gpuMfr,
-				Count:          gpuCount,
-				Model:          gpuModel,
-				MemSizeGB:      "-1", // Memory size in SpecName is main memory size, not GPU memory size
-				TotalMemSizeGB: "-1",
+				Mfr:             gpuMfr,
+				Count:           gpuCount,
+				Model:           gpuModel,
+				MemSizeGiB:      "-1", // Memory size in SpecName is main memory size, not GPU memory size
+				TotalMemSizeGiB: "-1",
 			},
 		}
 	}
@@ -334,6 +340,41 @@ func getRawSpec(specName string, vpcService *vpcv1.VpcV1, ctx context.Context) (
 // ibmInstanceStorageSizeGiB returns the total instance storage size of a profile in GiB.
 // Each disk entry is quantity x size; size is decimal GB (bx2d-2x8: 75 = 75000000512 bytes, measured in a VM),
 // so the total is converted to GiB. A fixed value is used, else the default. Returns "0" when there is no disk.
+// ibmGpuMemoryGiB returns the GPU memory per GPU in GiB from a profile gpu_memory field:
+// its fixed value, else its default, else "0" (the field has no value).
+func ibmGpuMemoryGiB(value vpcv1.InstanceProfileGpuMemoryIntf) string {
+	pick := func(fixed, def *int64) string {
+		if fixed != nil {
+			return strconv.FormatInt(*fixed, 10)
+		}
+		if def != nil {
+			return strconv.FormatInt(*def, 10)
+		}
+		return "0"
+	}
+	switch v := value.(type) {
+	case *vpcv1.InstanceProfileGpuMemory:
+		return pick(v.Value, v.Default)
+	case *vpcv1.InstanceProfileGpuMemoryFixed:
+		return pick(v.Value, nil)
+	case *vpcv1.InstanceProfileGpuMemoryEnum:
+		return pick(nil, v.Default)
+	case *vpcv1.InstanceProfileGpuMemoryRange:
+		return pick(nil, v.Default)
+	}
+	return "0"
+}
+
+// ibmTotalGpuMemoryGiB returns count x memory per GPU in GiB, or "-1" when either is unknown.
+func ibmTotalGpuMemoryGiB(count, memGiB string) string {
+	c, err1 := strconv.ParseInt(count, 10, 64)
+	m, err2 := strconv.ParseInt(memGiB, 10, 64)
+	if err1 != nil || err2 != nil || c < 0 || m < 0 {
+		return "-1"
+	}
+	return strconv.FormatInt(c*m, 10)
+}
+
 func ibmInstanceStorageSizeGiB(disks []vpcv1.InstanceProfileDisk) string {
 	var totalGB int64
 	for _, disk := range disks {

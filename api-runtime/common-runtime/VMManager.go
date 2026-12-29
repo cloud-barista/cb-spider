@@ -971,6 +971,7 @@ func StartVM(connectionName string, rsType string, reqInfo cres.VMReqInfo, IDTra
 			if err == nil {
 				specInfo, err := specHandler.GetVMSpec(reqInfoForDriver.VMSpecName)
 				if err == nil {
+					cres.FillVMSpecGpuMemSizeGB(&specInfo)
 					// Format CPU/Memory info
 					hasCPU := specInfo.VCpu.Count != "" && specInfo.VCpu.Count != "-1"
 					hasMemory := specInfo.MemSizeMiB != "" && specInfo.MemSizeMiB != "-1"

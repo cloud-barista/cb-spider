@@ -55,6 +55,7 @@ func (s *VMSpecClient) List(ctx context.Context) ([]*VMSpecInfo, error) {
 		list, err := h.ListVMSpec()
 		for _, info := range list {
 			cres.FillVMSpecDiskSizeGB(info)
+			cres.FillVMSpecGpuMemSizeGB(info)
 		}
 		return list, err
 	})
@@ -66,6 +67,7 @@ func (s *VMSpecClient) Get(ctx context.Context, name string) (VMSpecInfo, error)
 		info, err := h.GetVMSpec(name)
 		if err == nil {
 			cres.FillVMSpecDiskSizeGB(&info)
+			cres.FillVMSpecGpuMemSizeGB(&info)
 		}
 		return info, err
 	})

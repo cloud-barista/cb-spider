@@ -249,16 +249,16 @@ func acceleratorsToGPUInfoList(accerators []*compute.MachineTypeAccelerators) []
 		if len(accrType) >= 3 {
 			// Assign the first element to Mfr
 			gpuInfo.Mfr = strings.ToUpper(accrType[0])
-			gpuInfo.MemSizeGB = "-1"
-			gpuInfo.TotalMemSizeGB = "-1"
+			gpuInfo.MemSizeGiB = "-1"
+			gpuInfo.TotalMemSizeGiB = "-1"
 			// Check the last element
 			lastElement := accrType[len(accrType)-1]
 			if strings.HasSuffix(lastElement, "gb") {
 				// Strip "gb" and keep the number
 				numStr := strings.TrimSuffix(lastElement, "gb")
 				if num, err := strconv.Atoi(numStr); err == nil {
-					gpuInfo.MemSizeGB = strconv.Itoa(num)
-					gpuInfo.TotalMemSizeGB = strconv.Itoa(num * int(accelerator.GuestAcceleratorCount))
+					gpuInfo.MemSizeGiB = strconv.Itoa(num)
+					gpuInfo.TotalMemSizeGiB = strconv.Itoa(num * int(accelerator.GuestAcceleratorCount))
 				}
 				// Assign everything between the first and last element to Model
 				if len(accrType) > 2 {
@@ -266,7 +266,7 @@ func acceleratorsToGPUInfoList(accerators []*compute.MachineTypeAccelerators) []
 				}
 			} else {
 				// The last element does not end with "gb"
-				gpuInfo.MemSizeGB = "-1" // Memory size unknown
+				gpuInfo.MemSizeGiB = "-1" // Memory size unknown
 				if len(accrType) > 1 {
 					// Assign everything after the first element to Model
 					gpuInfo.Model = strings.ToUpper(strings.Join(accrType[1:], " "))
@@ -275,8 +275,8 @@ func acceleratorsToGPUInfoList(accerators []*compute.MachineTypeAccelerators) []
 		} else if len(accrType) == 2 { // ex) "nvidia-l4"
 			gpuInfo.Mfr = strings.ToUpper(accrType[0])   // Manufacturer
 			gpuInfo.Model = strings.ToUpper(accrType[1]) //  Model
-			gpuInfo.MemSizeGB = "-1"
-			gpuInfo.TotalMemSizeGB = "-1"
+			gpuInfo.MemSizeGiB = "-1"
+			gpuInfo.TotalMemSizeGiB = "-1"
 		}
 
 		gpuCount := accelerator.GuestAcceleratorCount
@@ -332,12 +332,12 @@ func acceleratorsToAcceleratorInfoList(accelerators []*compute.MachineTypeAccele
 		if isGPUAcceleratorType(accelerator.GuestAcceleratorType) {
 			for _, gpu := range acceleratorsToGPUInfoList([]*compute.MachineTypeAccelerators{accelerator}) {
 				accInfoList = append(accInfoList, irs.AcceleratorInfo{
-					Type:           irs.AcceleratorGPU,
-					Mfr:            gpu.Mfr,
-					Model:          gpu.Model,
-					Count:          gpu.Count,
-					MemSizeGB:      gpu.MemSizeGB,
-					TotalMemSizeGB: gpu.TotalMemSizeGB,
+					Type:            irs.AcceleratorGPU,
+					Mfr:             gpu.Mfr,
+					Model:           gpu.Model,
+					Count:           gpu.Count,
+					MemSizeGiB:      gpu.MemSizeGiB,
+					TotalMemSizeGiB: gpu.TotalMemSizeGiB,
 				})
 			}
 			continue
@@ -349,12 +349,12 @@ func acceleratorsToAcceleratorInfoList(accelerators []*compute.MachineTypeAccele
 		}
 		// The TPU memory size is not provided by the Compute Engine API.
 		accInfoList = append(accInfoList, irs.AcceleratorInfo{
-			Type:           irs.AcceleratorTPU,
-			Mfr:            "GOOGLE",
-			Model:          strings.ToUpper(accelerator.GuestAcceleratorType),
-			Count:          strconv.FormatInt(count, 10),
-			MemSizeGB:      "-1",
-			TotalMemSizeGB: "-1",
+			Type:            irs.AcceleratorTPU,
+			Mfr:             "GOOGLE",
+			Model:           strings.ToUpper(accelerator.GuestAcceleratorType),
+			Count:           strconv.FormatInt(count, 10),
+			MemSizeGiB:      "-1",
+			TotalMemSizeGiB: "-1",
 		})
 	}
 	return accInfoList
