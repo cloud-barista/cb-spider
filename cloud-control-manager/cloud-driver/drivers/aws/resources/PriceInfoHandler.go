@@ -150,6 +150,11 @@ func (priceInfoHandler *AwsPriceInfoHandler) GetPriceInfo(productFamily string, 
 
 	cblogger.Info("filters", filters)
 
+	// The size filters (DiskSizeGB, Gpu.MemSizeGB) are applied to the result VMSpecInfo,
+	// so the VMSpecInfo is built for them even in the simple mode.
+	sizeFilter := newAwsPriceSizeFilter(filterList)
+	buildVMSpecInfo := !simpleVMSpecInfo || sizeFilter.isSet()
+
 	input := &pricing.GetProductsInput{
 		ServiceCode: aws.String("AmazonEC2"),
 		Filters:     filters,
@@ -168,7 +173,7 @@ func (priceInfoHandler *AwsPriceInfoHandler) GetPriceInfo(productFamily string, 
 				if productFamilyVal != "Compute Instance" && productFamilyVal != "Compute Instance (bare metal)" {
 					continue
 				}
-				productInfo, err := ExtractProductInfo(awsPrice, productFamilyVal, simpleVMSpecInfo)
+				productInfo, err := ExtractProductInfo(awsPrice, productFamilyVal, !buildVMSpecInfo)
 				if err != nil {
 					cblogger.Error(err)
 					continue
@@ -261,16 +266,24 @@ func (priceInfoHandler *AwsPriceInfoHandler) GetPriceInfo(productFamily string, 
 
 	// Use the same VM spec values as the VMSpec API (EC2 DescribeInstanceTypes) where possible.
 	var ec2Specs map[string]irs.VMSpecInfo
-	if !simpleVMSpecInfo && len(priceMap) > 0 {
+	if buildVMSpecInfo && len(priceMap) > 0 {
 		ec2Specs = priceInfoHandler.getEC2VMSpecMap(currentRegion)
 	}
 
 	priceList := []irs.Price{}
 	for _, value := range priceMap {
-		if value.ProductInfo.VMSpecInfo != nil {
-			if spec, ok := ec2Specs[value.ProductInfo.VMSpecInfo.Name]; ok {
-				applyEC2VMSpec(value.ProductInfo.VMSpecInfo, spec)
+		info := value.ProductInfo.VMSpecInfo
+		if info != nil {
+			if spec, ok := ec2Specs[info.Name]; ok {
+				applyEC2VMSpec(info, spec)
 			}
+		}
+		if !sizeFilter.matched(info) {
+			continue
+		}
+		if simpleVMSpecInfo && info != nil {
+			value.ProductInfo.VMSpecName = info.Name
+			value.ProductInfo.VMSpecInfo = nil
 		}
 		priceList = append(priceList, value)
 	}
@@ -319,13 +332,6 @@ func setProductsInputRequestFilter(filterList []irs.KeyValue) ([]*pricing.Filter
 					Value: aws.String(filterValue),
 				})
 			}
-			if filter.Key == "DiskSizeGB" {
-				requestFilters = append(requestFilters, &pricing.Filter{
-					Type:  aws.String("TERM_MATCH"),
-					Field: aws.String("storage"),
-					Value: aws.String(filter.Value),
-				})
-			}
 			if filter.Key == "Gpu.Count" {
 				requestFilters = append(requestFilters, &pricing.Filter{
 					Type:  aws.String("TERM_MATCH"),
@@ -333,11 +339,13 @@ func setProductsInputRequestFilter(filterList []irs.KeyValue) ([]*pricing.Filter
 					Value: aws.String(filter.Value),
 				})
 			}
-			if filter.Key == "Gpu.MemSizeGB" {
+			// Numeric DiskSizeGB and Gpu.MemSizeGB values are applied to the result VMSpecInfo (see awsPriceSizeFilter).
+			// A non-numeric DiskSizeGB value is a Pricing "storage" text (ex: "900 GB NVMe SSD"), as before.
+			if filter.Key == "DiskSizeGB" && !isNumericFilterValue(filter.Value) {
 				requestFilters = append(requestFilters, &pricing.Filter{
 					Type:  aws.String("TERM_MATCH"),
-					Field: aws.String("gpuMemory"),
-					Value: aws.String(filter.Value + " GB"),
+					Field: aws.String("storage"),
+					Value: aws.String(filter.Value),
 				})
 			}
 			if filter.Key == "OSDistribution" {
@@ -560,6 +568,84 @@ func awsPriceStorageSizeGiB(storage string) string {
 		size *= 1000
 	}
 	return irs.ConvertDecimalGBToGiBInt64(int64(math.Round(count * size)))
+}
+
+// awsPriceSizeFilter holds the filters on VM spec sizes that are applied to the result VMSpecInfo,
+// not sent to the Pricing API: the Pricing attributes have other units and formats
+// ("gpuMemory" is the total GPU memory of the instance in vendor sizes, "storage" is a text such as "900 GB NVMe SSD"),
+// while the filters use the values of the response, which are the same as the VMSpec API.
+type awsPriceSizeFilter struct {
+	diskSizeGB   *float64 // DiskSizeGB: local disk size in decimal GB ("0" for EBS only)
+	gpuMemSizeGB *float64 // Gpu.MemSizeGB: memory size of one GPU in decimal GB
+}
+
+// newAwsPriceSizeFilter returns the size filters of the filter list.
+// A non-numeric DiskSizeGB value is sent to the Pricing API as a "storage" filter instead,
+// and a non-numeric Gpu.MemSizeGB value is ignored.
+func newAwsPriceSizeFilter(filterList []irs.KeyValue) awsPriceSizeFilter {
+	var sizeFilter awsPriceSizeFilter
+	for _, filter := range filterList {
+		var target **float64
+		switch filter.Key {
+		case "DiskSizeGB":
+			target = &sizeFilter.diskSizeGB
+		case "Gpu.MemSizeGB":
+			target = &sizeFilter.gpuMemSizeGB
+		default:
+			continue
+		}
+		value, err := strconv.ParseFloat(strings.TrimSpace(filter.Value), 64)
+		if err != nil {
+			if filter.Key == "Gpu.MemSizeGB" {
+				cblogger.Warnf("Ignoring the Gpu.MemSizeGB filter with a non-numeric value: %q", filter.Value)
+			}
+			continue
+		}
+		*target = &value
+	}
+	return sizeFilter
+}
+
+func (sizeFilter awsPriceSizeFilter) isSet() bool {
+	return sizeFilter.diskSizeGB != nil || sizeFilter.gpuMemSizeGB != nil
+}
+
+// matched reports whether the VMSpecInfo passes all size filters.
+func (sizeFilter awsPriceSizeFilter) matched(info *irs.VMSpecInfo) bool {
+	if !sizeFilter.isSet() {
+		return true
+	}
+	if info == nil {
+		return false
+	}
+	if sizeFilter.diskSizeGB != nil && !awsPriceSizeEqual(info.DiskSizeGB, *sizeFilter.diskSizeGB) {
+		return false
+	}
+	if sizeFilter.gpuMemSizeGB != nil {
+		found := false
+		for _, gpu := range info.Gpu {
+			if awsPriceSizeEqual(gpu.MemSizeGB, *sizeFilter.gpuMemSizeGB) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func isNumericFilterValue(value string) bool {
+	_, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	return err == nil
+}
+
+// awsPriceSizeEqual reports whether a size value of the VMSpecInfo equals the filter value.
+// "-1" (not provided) never matches.
+func awsPriceSizeEqual(size string, filterValue float64) bool {
+	value, err := strconv.ParseFloat(size, 64)
+	return err == nil && value >= 0 && value == filterValue
 }
 
 // getEC2VMSpecMap returns the VMSpecInfo of every instance type of the region by instance type name,
