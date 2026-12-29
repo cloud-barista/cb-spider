@@ -145,7 +145,8 @@ func (imageHandler *AwsImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 func ExtractImageDescribeInfo(image *ec2.Image) irs.ImageInfo {
 
 	imageInfo := irs.ImageInfo{
-		IId: irs.IID{*image.ImageId, *image.ImageId},
+		IId:  irs.IID{NameId: *image.ImageId, SystemId: *image.ImageId},
+		Name: *image.ImageId, // the image ID, like the other drivers
 	}
 
 	osPlatform := extractOsPlatform(image)

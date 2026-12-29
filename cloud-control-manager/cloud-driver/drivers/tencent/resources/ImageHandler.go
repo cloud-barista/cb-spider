@@ -132,7 +132,8 @@ func (imageHandler *TencentImageHandler) ListImage() ([]*irs.ImageInfo, error) {
 func ExtractImageDescribeInfo(image *cvm.Image) irs.ImageInfo {
 	imageInfo := irs.ImageInfo{
 		//IId: irs.IID{*image.Name, *image.ImageId},
-		IId: irs.IID{NameId: *image.ImageId, SystemId: *image.ImageId},
+		IId:  irs.IID{NameId: *image.ImageId, SystemId: *image.ImageId},
+		Name: *image.ImageId, // the image ID, like the other drivers
 	}
 
 	osPlatform := extractOsPlatform(image)
