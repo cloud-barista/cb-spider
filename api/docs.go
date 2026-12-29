@@ -16914,7 +16914,7 @@ const docTemplate = `{
                     "example": "43"
                 },
                 "MemSizeGiB": {
-                    "description": "Memory size per GPU in GiB (2^30 bytes), set by the driver from the CSP value (e.g. A100 40GB =\u003e \"40\").\n\"-1\" and \"0\" mean the same as in MemSizeGB. Not set in the VMSpecInfo of PriceInfo.",
+                    "description": "Memory size per GPU in GiB (2^30 bytes), set by the driver from the CSP value (e.g. A100 40GB =\u003e \"40\").\n\"-1\" and \"0\" mean the same as in MemSizeGB.",
                     "type": "string",
                     "example": "40"
                 },
@@ -16934,7 +16934,7 @@ const docTemplate = `{
                     "example": "344"
                 },
                 "TotalMemSizeGiB": {
-                    "description": "Total memory size of all GPUs in GiB (2^30 bytes), set by the driver. \"-1\" and \"0\" mean the same as in MemSizeGB.\nNot set in the VMSpecInfo of PriceInfo.",
+                    "description": "Total memory size of all GPUs in GiB (2^30 bytes), set by the driver. \"-1\" and \"0\" mean the same as in MemSizeGB.",
                     "type": "string",
                     "example": "320"
                 }
@@ -18901,7 +18901,7 @@ const docTemplate = `{
                     "example": "81"
                 },
                 "DiskSizeGiB": {
-                    "description": "Total size of the local disks bundled with the spec in GiB (2^30 bytes), set by the driver from the CSP value.\n\"-1\" and \"0\" mean the same as in DiskSizeGB. Not set in the VMSpecInfo of PriceInfo.",
+                    "description": "Total size of the local disks bundled with the spec in GiB (2^30 bytes), set by the driver from the CSP value.\n\"-1\" and \"0\" mean the same as in DiskSizeGB.",
                     "type": "string",
                     "example": "75"
                 },

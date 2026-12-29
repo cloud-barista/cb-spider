@@ -264,23 +264,24 @@ func mappingProductInfo(regionName string, i interface{}, simpleVMSpecInfo bool)
 			productInfo.VMSpecName = strPtrNilCheck(vm.InstanceType)
 		} else {
 			vmSpecInfo := irs.VMSpecInfo{
-				Name:       strPtrNilCheck(vm.InstanceType),
-				VCpu:       irs.VCpuInfo{Count: intPtrNilCheck(vm.Cpu), ClockGHz: extractClockValue(*vm.Frequency)},
-				MemSizeMiB: irs.ConvertGiBToMiBInt64(*vm.Memory),
-				DiskSizeGB: "-1",
+				Name:        strPtrNilCheck(vm.InstanceType),
+				VCpu:        irs.VCpuInfo{Count: intPtrNilCheck(vm.Cpu), ClockGHz: extractClockValue(*vm.Frequency)},
+				MemSizeMiB:  irs.ConvertGiBToMiBInt64(*vm.Memory),
+				DiskSizeGiB: "-1", // same as the VMSpec
 			}
 
 			if int(*vm.Gpu) > 0 {
 				vmSpecInfo.Gpu = []irs.GpuInfo{
 					{
-						Count:          strconv.Itoa(int(*vm.Gpu)),
-						MemSizeGB:      "-1",
-						TotalMemSizeGB: "-1",
-						Mfr:            "NA",
-						Model:          "NA",
+						Count:           strconv.Itoa(int(*vm.Gpu)),
+						MemSizeGiB:      "-1",
+						TotalMemSizeGiB: "-1",
+						Mfr:             "NA",
+						Model:           "NA",
 					},
 				}
 			}
+			irs.FillVMSpecSizeGB(&vmSpecInfo)
 
 			productInfo.VMSpecInfo = &vmSpecInfo
 		}

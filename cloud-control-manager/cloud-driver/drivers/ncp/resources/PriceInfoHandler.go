@@ -106,6 +106,7 @@ type ProductPrice struct {
 	DiskType              Code   `json:"diskType"`
 	DiskDetailType        Code   `json:"diskDetailType"`
 	GenerationCode        string `json:"generationCode"`
+	ServerProductCode     string `json:"serverProductCode,omitempty"` // VM spec name (ServerSpecCode) of a Server (VPC) product
 
 	PriceList []Price `json:"priceList"`
 
@@ -134,6 +135,9 @@ const (
 	BaseURL             string = "https://billingapi.apigw.ntruss.com/billing/v1"
 	ProductListURL      string = "/product/getProductList"
 	ProductPriceListURL string = "/product/getProductPriceList"
+
+	ncpServerItemKindCode    = "SVR"  // Server (Classic)
+	ncpVpcServerItemKindCode = "VSVR" // Server (VPC)
 )
 
 func (priceInfoHandler *NcpVpcPriceInfoHandler) ListProductFamily(regionName string) ([]string, error) {
@@ -160,22 +164,6 @@ func (priceInfoHandler *NcpVpcPriceInfoHandler) ListProductFamily(regionName str
 	}
 
 	return productCodeNameList, nil
-}
-
-func extractGPUMemoryFromProductName(productName string) (int64, error) {
-	re := regexp.MustCompile(`GPUMemory\s+(\d+)GB`)
-	matches := re.FindStringSubmatch(productName)
-
-	if len(matches) > 1 {
-		memSizeStr := matches[1]
-		memSize, err := strconv.ParseInt(memSizeStr, 10, 64)
-		if err != nil {
-			return -1, err
-		}
-		return memSize, nil
-	}
-
-	return -1, fmt.Errorf("GPUMemory information not found in product name")
 }
 
 // getCodeNameAbbreviation returns abbreviation for productType codeName
@@ -339,7 +327,14 @@ func (priceInfoHandler *NcpVpcPriceInfoHandler) GetPriceInfo(productFamily strin
 		return "", newErr
 	}
 
-	productPriceList, err := priceInfoHandler.getProductPriceListWithProductCode(regionName, ProductPriceListURL, productCode, filterList)
+	// The "Server" product item kind (SVR) lists the Classic server products (G1/G2 XEN, old product codes).
+	// This VPC driver needs the Server (VPC) products (VSVR: G1/G2/G3, product codes = ServerProductCode of the VM specs),
+	// which the product item kind list does not include.
+	priceProductCode := productCode
+	if productCode == ncpServerItemKindCode {
+		priceProductCode = ncpVpcServerItemKindCode
+	}
+	productPriceList, err := priceInfoHandler.getProductPriceListWithProductCode(regionName, ProductPriceListURL, priceProductCode, filterList)
 	if err != nil {
 		newErr := fmt.Errorf("Failed to Get ProductPrice List : [%v]", err)
 		cblogger.Error(newErr.Error())
@@ -349,7 +344,7 @@ func (priceInfoHandler *NcpVpcPriceInfoHandler) GetPriceInfo(productFamily strin
 	var priceList []irs.Price
 
 	switch productCode {
-	case "SVR":
+	case ncpServerItemKindCode:
 		var vmSpecMap map[string]string
 		if !simpleVMSpecInfo {
 			var err error
@@ -388,42 +383,26 @@ func (priceInfoHandler *NcpVpcPriceInfoHandler) GetPriceInfo(productFamily strin
 				continue
 			}
 
-			// Filter out G1 generation products that are not GPU
-			if strings.ToLower(productPrice.GenerationCode) == "g1" && productPrice.ProductType.CodeName != "GPU" {
+			// Filter out the old Classic G1 products that are not GPU.
+			// The G1 Server (VPC) products that are not GPU are the current bare metal servers (b16-g1-4s1900, etc.), so they are kept.
+			if productPrice.ProductItemKind.Code != ncpVpcServerItemKindCode &&
+				strings.ToLower(productPrice.GenerationCode) == "g1" && productPrice.ProductType.CodeName != "GPU" {
 				continue
 			}
 
 			vCPUs := strconv.Itoa(productPrice.CpuCount)
 			vMemGb := strconv.FormatInt(productPrice.MemorySize/(1024*1024), 10)
-			storageGB := strconv.FormatInt(productPrice.BaseBlockStorageSize/(1024*1024*1024), 10)
-
 			var gpuInfoList []irs.GpuInfo
 			if productPrice.GpuCount > 0 {
-				totalGpuMemGB := "-1"
-				singleGpuMemGB := "-1"
-
-				gpuMemSize, err := extractGPUMemoryFromProductName(productPrice.ProductName)
-				if err == nil && gpuMemSize > 0 {
-					totalGpuMemGB = strconv.FormatInt(gpuMemSize, 10)
-
-					if productPrice.GpuCount > 0 {
-						singleGpuMemPerGPU := gpuMemSize / int64(productPrice.GpuCount)
-						singleGpuMemGB = strconv.FormatInt(singleGpuMemPerGPU, 10)
-					}
-				}
-
-				aGPU := irs.GpuInfo{
-					Count:          strconv.Itoa(productPrice.GpuCount),
-					MemSizeGB:      singleGpuMemGB,
-					TotalMemSizeGB: totalGpuMemGB,
-					Mfr:            "NA",
-					Model:          "NA",
-				}
-				gpuInfoList = append(gpuInfoList, aGPU)
+				// same as the VMSpec: the model and "GPUMemory NNGB" (GiB) from the product name
+				gpuInfoList = append(gpuInfoList, parseGpuInfo(int32(productPrice.GpuCount), productPrice.ProductName))
 			}
 
 			specName := generateVMSpecName(productPrice)
-			if !simpleVMSpecInfo {
+			if productPrice.ServerProductCode != "" {
+				// the VM spec name given by the Server (VPC) product
+				specName = productPrice.ServerProductCode
+			} else if !simpleVMSpecInfo {
 				if serverSpecCode, exists := vmSpecMap[productPrice.ProductCode]; exists {
 					specName = serverSpecCode
 				} else {
@@ -444,9 +423,11 @@ func (priceInfoHandler *NcpVpcPriceInfoHandler) GetPriceInfo(productFamily strin
 					Name:       specName,
 					VCpu:       irs.VCpuInfo{Count: vCPUs, ClockGHz: "-1"},
 					MemSizeMiB: vMemGb,
-					DiskSizeGB: storageGB,
-					Gpu:        gpuInfoList,
+					// no local disk field: BaseBlockStorageSize is the root block storage, not a local disk (same as the VMSpec)
+					DiskSizeGiB: "-1",
+					Gpu:         gpuInfoList,
 				}
+				irs.FillVMSpecSizeGB(productInfo.VMSpecInfo)
 			}
 
 			priceList = append(priceList, irs.Price{

@@ -304,11 +304,11 @@ func (priceInfoHandler *AzurePriceInfoHandler) GetPriceInfo(productFamily string
 			productInfo = irs.ProductInfo{
 				ProductId: value[0].SkuID,
 				VMSpecInfo: &irs.VMSpecInfo{
-					Region:     "",
-					Name:       value[0].ArmSkuName,
-					VCpu:       irs.VCpuInfo{Count: "-1", ClockGHz: "-1"},
-					MemSizeMiB: "-1",
-					DiskSizeGB: "-1",
+					Region:      "",
+					Name:        value[0].ArmSkuName,
+					VCpu:        irs.VCpuInfo{Count: "-1", ClockGHz: "-1"},
+					MemSizeMiB:  "-1",
+					DiskSizeGiB: "-1",
 				},
 				Description:    value[0].ProductName,
 				CSPProductInfo: value[0],
@@ -342,8 +342,11 @@ func (priceInfoHandler *AzurePriceInfoHandler) GetPriceInfo(productFamily string
 							value := *capability.Value
 
 							switch name {
-							case "OSVhdSizeMB":
-								productInfo.VMSpecInfo.DiskSizeGB, _ = irs.ConvertMiBToGB(value)
+							case "MaxResourceVolumeMB":
+								// temporary (resource) disk, the same value as ResourceDiskSizeInMB used by the VMSpec
+								if sizeMiB, err := strconv.ParseInt(value, 10, 64); err == nil {
+									productInfo.VMSpecInfo.DiskSizeGiB = irs.ConvertMiBToGiBInt64(sizeMiB)
+								}
 							case "vCPUs":
 								productInfo.VMSpecInfo.VCpu.Count = value
 								productInfo.VMSpecInfo.VCpu.ClockGHz = "-1"
@@ -353,11 +356,11 @@ func (priceInfoHandler *AzurePriceInfoHandler) GetPriceInfo(productFamily string
 								if gpuInfo == nil {
 									productInfo.VMSpecInfo.Gpu = []irs.GpuInfo{
 										{
-											Count:          value,
-											MemSizeGB:      "-1",
-											TotalMemSizeGB: "-1",
-											Mfr:            "NA",
-											Model:          "NA",
+											Count:           value,
+											MemSizeGiB:      "-1",
+											TotalMemSizeGiB: "-1",
+											Mfr:             "NA",
+											Model:           "NA",
 										},
 									}
 								}
@@ -372,6 +375,9 @@ func (priceInfoHandler *AzurePriceInfoHandler) GetPriceInfo(productFamily string
 				}
 			}
 		}
+
+		// set the GB values from the GiB values before the filters
+		irs.FillVMSpecSizeGB(productInfo.VMSpecInfo)
 
 		var onDemand irs.OnDemand
 		isOnDemandFilterExist, fields := isFieldToFilterExist(irs.OnDemand{}, filterList)

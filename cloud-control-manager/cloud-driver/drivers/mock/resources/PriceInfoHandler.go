@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	cblog "github.com/cloud-barista/cb-log"
@@ -278,11 +279,12 @@ func toMockPriceItem(data []byte, simpleVMSpecInfo bool) (mockPriceItem, string,
 			productInfo.VMSpecName = info.InstanceType
 		} else {
 			productInfo.VMSpecInfo = &irs.VMSpecInfo{
-				Region:     info.RegionName,
-				Name:       info.InstanceType,
-				VCpu:       irs.VCpuInfo{Count: info.Vcpu, ClockGHz: info.Clock},
-				MemSizeMiB: info.Memory,
-				DiskSizeGB: info.Storage,
+				Region:      info.RegionName,
+				Name:        info.InstanceType,
+				VCpu:        irs.VCpuInfo{Count: info.Vcpu, ClockGHz: info.Clock},
+				MemSizeMiB:  info.Memory,
+				DiskSizeGB:  info.Storage,
+				DiskSizeGiB: mockStorageSizeGiB(info.Storage),
 			}
 		}
 		productInfo.CSPProductInfo = info
@@ -363,4 +365,13 @@ func addJSONAttrs(attrs map[string]string, v interface{}) {
 			attrs[strings.ToLower(key)] = s
 		}
 	}
+}
+
+// mockStorageSizeGiB converts the mock Storage (decimal GB) to GiB; "-1", "0" and invalid values are kept as "-1"/"0".
+func mockStorageSizeGiB(storageGB string) string {
+	gb, err := strconv.ParseInt(storageGB, 10, 64)
+	if err != nil || gb < 0 {
+		return "-1"
+	}
+	return irs.ConvertDecimalGBToGiBInt64(gb)
 }

@@ -641,10 +641,11 @@ func mappingToProductInfoForComputePrice(region string, machineType *compute.Mac
 				Count:    fmt.Sprintf("%d", machineType.GuestCpus),
 				ClockGHz: "-1",
 			},
-			MemSizeMiB: fmt.Sprintf("%d", machineType.MemoryMb),
-			DiskSizeGB: "-1",
-			Gpu:        gpuInfoList,
+			MemSizeMiB:  fmt.Sprintf("%d", machineType.MemoryMb),
+			DiskSizeGiB: "-1", // the API gives only the bundled Local SSD count, not the size (same as the VMSpec)
+			Gpu:         gpuInfoList,
 		}
+		irs.FillVMSpecSizeGB(productInfo.VMSpecInfo)
 	}
 
 	productInfo.Description = machineType.Description

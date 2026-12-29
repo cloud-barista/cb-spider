@@ -428,6 +428,11 @@ type VPCProfile struct {
 	GPUCount     int    `json:"gpu_count,omitempty"`
 	Architecture string `json:"architecture,omitempty"`
 	Generation   string `json:"generation"`
+
+	// sizes from the VMSpec, not part of the CSP product info
+	DiskSizeGiB        string `json:"-"`
+	GPUMemSizeGiB      string `json:"-"`
+	GPUTotalMemSizeGiB string `json:"-"`
 }
 
 type ServicePlan struct {
@@ -520,10 +525,18 @@ func (priceInfoHandler *IbmPriceInfoHandler) GetProfilesForRegion(regionName str
 
 		gpuModel := ""
 		gpuCount := 0
+		gpuMemSizeGiB := "-1"
+		gpuTotalMemSizeGiB := "-1"
 		if len(spec.Gpu) > 0 {
 			for _, gpu := range spec.Gpu {
 				if gpu.Model != "NA" {
 					gpuModel = gpu.Model
+					if gpu.MemSizeGiB != "" {
+						gpuMemSizeGiB = gpu.MemSizeGiB
+					}
+					if gpu.TotalMemSizeGiB != "" {
+						gpuTotalMemSizeGiB = gpu.TotalMemSizeGiB
+					}
 					if gpu.Count != "-1" {
 						count, err := strconv.Atoi(gpu.Count)
 						if err == nil {
@@ -592,6 +605,10 @@ func (priceInfoHandler *IbmPriceInfoHandler) GetProfilesForRegion(regionName str
 			GPUCount:     gpuCount,
 			Architecture: architecture,
 			Generation:   generation,
+
+			DiskSizeGiB:        spec.DiskSizeGiB,
+			GPUMemSizeGiB:      gpuMemSizeGiB,
+			GPUTotalMemSizeGiB: gpuTotalMemSizeGiB,
 		})
 	}
 
@@ -1215,27 +1232,28 @@ func (priceInfoHandler *IbmPriceInfoHandler) CreateGen2ProfilePrice(profile VPCP
 		productInfo.VMSpecName = profile.Name
 	} else {
 		vmSpecInfo := irs.VMSpecInfo{
-			Region:     regionName,
-			Name:       profile.Name,
-			VCpu:       irs.VCpuInfo{Count: strconv.Itoa(profile.VCPU), ClockGHz: "-1"},
-			MemSizeMiB: strconv.Itoa(profile.Memory * 1024),
-			DiskSizeGB: "-1",
+			Region:      regionName,
+			Name:        profile.Name,
+			VCpu:        irs.VCpuInfo{Count: strconv.Itoa(profile.VCPU), ClockGHz: "-1"},
+			MemSizeMiB:  strconv.Itoa(profile.Memory * 1024),
+			DiskSizeGiB: profile.DiskSizeGiB, // instance storage disks, from the VMSpec
 		}
 
 		if profile.GPUCount > 0 && profile.GPUModel != "" {
 			gpuMfr := "NVIDIA"
 			vmSpecInfo.Gpu = []irs.GpuInfo{
 				{
-					Count:          strconv.Itoa(profile.GPUCount),
-					Mfr:            gpuMfr,
-					Model:          profile.GPUModel,
-					MemSizeGB:      "-1",
-					TotalMemSizeGB: "-1",
+					Count:           strconv.Itoa(profile.GPUCount),
+					Mfr:             gpuMfr,
+					Model:           profile.GPUModel,
+					MemSizeGiB:      profile.GPUMemSizeGiB,
+					TotalMemSizeGiB: profile.GPUTotalMemSizeGiB,
 				},
 			}
 		} else {
 			vmSpecInfo.Gpu = []irs.GpuInfo{}
 		}
+		irs.FillVMSpecSizeGB(&vmSpecInfo)
 
 		vmSpecInfo.KeyValueList = []irs.KeyValue{
 			{Key: "Family", Value: profile.Family},
@@ -1441,27 +1459,28 @@ func (priceInfoHandler *IbmPriceInfoHandler) GetGen3ProfilePrice(childrenURL str
 		productInfo.VMSpecName = profile.Name
 	} else {
 		vmSpecInfo := irs.VMSpecInfo{
-			Region:     regionName,
-			Name:       profile.Name,
-			VCpu:       irs.VCpuInfo{Count: strconv.Itoa(profile.VCPU), ClockGHz: "-1"},
-			MemSizeMiB: strconv.Itoa(profile.Memory * 1024),
-			DiskSizeGB: "-1",
+			Region:      regionName,
+			Name:        profile.Name,
+			VCpu:        irs.VCpuInfo{Count: strconv.Itoa(profile.VCPU), ClockGHz: "-1"},
+			MemSizeMiB:  strconv.Itoa(profile.Memory * 1024),
+			DiskSizeGiB: profile.DiskSizeGiB, // instance storage disks, from the VMSpec
 		}
 
 		if profile.GPUCount > 0 && profile.GPUModel != "" {
 			gpuMfr := "NVIDIA"
 			vmSpecInfo.Gpu = []irs.GpuInfo{
 				{
-					Count:          strconv.Itoa(profile.GPUCount),
-					Mfr:            gpuMfr,
-					Model:          profile.GPUModel,
-					MemSizeGB:      "-1",
-					TotalMemSizeGB: "-1",
+					Count:           strconv.Itoa(profile.GPUCount),
+					Mfr:             gpuMfr,
+					Model:           profile.GPUModel,
+					MemSizeGiB:      profile.GPUMemSizeGiB,
+					TotalMemSizeGiB: profile.GPUTotalMemSizeGiB,
 				},
 			}
 		} else {
 			vmSpecInfo.Gpu = []irs.GpuInfo{}
 		}
+		irs.FillVMSpecSizeGB(&vmSpecInfo)
 
 		vmSpecInfo.KeyValueList = []irs.KeyValue{
 			{Key: "Family", Value: profile.Family},

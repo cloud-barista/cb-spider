@@ -294,16 +294,14 @@ func (priceInfoHandler *AlibabaPriceInfoHandler) GetPriceInfo(productFamily stri
 		} else {
 			var gpuInfo []irs.GpuInfo
 			if instanceTypeInfo.GPUAmount > 0 && instanceTypeInfo.GPUSpec != "" {
-				gpuMemorySize := int(instanceTypeInfo.GPUMemorySize)
-				totalMemory := instanceTypeInfo.GPUAmount * gpuMemorySize
-
+				// GPUMemorySize is the GPU memory per GPU in GiB; the CSP gives 0 when it has no value (same as the VMSpec)
 				gpuInfo = []irs.GpuInfo{
 					{
-						Count:          strconv.Itoa(instanceTypeInfo.GPUAmount),
-						Mfr:            "NA",
-						Model:          instanceTypeInfo.GPUSpec,
-						MemSizeGB:      strconv.Itoa(gpuMemorySize),
-						TotalMemSizeGB: strconv.Itoa(totalMemory),
+						Count:           strconv.Itoa(instanceTypeInfo.GPUAmount),
+						Mfr:             "NA",
+						Model:           instanceTypeInfo.GPUSpec,
+						MemSizeGiB:      strconv.FormatFloat(instanceTypeInfo.GPUMemorySize, 'f', -1, 64),
+						TotalMemSizeGiB: strconv.FormatFloat(instanceTypeInfo.GPUMemorySize*float64(instanceTypeInfo.GPUAmount), 'f', -1, 64),
 					},
 				}
 			}
@@ -313,9 +311,11 @@ func (priceInfoHandler *AlibabaPriceInfoHandler) GetPriceInfo(productFamily stri
 				Name:       instanceType,
 				VCpu:       irs.VCpuInfo{Count: strconv.Itoa(instanceTypeInfo.CpuCoreCount), ClockGHz: "-1"},
 				MemSizeMiB: strconv.FormatFloat(instanceTypeInfo.MemorySize*1024, 'f', 0, 64),
-				DiskSizeGB: "-1",
-				Gpu:        gpuInfo,
+				// local disks: LocalStorageCapacity (GiB per disk) x LocalStorageAmount (same as the VMSpec)
+				DiskSizeGiB: alibabaLocalStorageSizeGiB(instanceTypeInfo.LocalStorageCapacity, instanceTypeInfo.LocalStorageAmount),
+				Gpu:         gpuInfo,
 			}
+			irs.FillVMSpecSizeGB(productInfo.VMSpecInfo)
 		}
 
 		return productInfo, nil
