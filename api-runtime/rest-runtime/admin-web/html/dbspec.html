@@ -286,7 +286,7 @@
         <th class="column-specname">DBSpec Name</th>
         <th>VCPU</th>
         <th class="column-meminfo">Memory (MiB)</th>
-        <th class="column-storageinfo">StorageSize (GB)</th>
+        <th class="column-storageinfo">StorageSize (GiB)</th>
         <th class="th-column-Misc">Misc <button id="miscToggleBtn" onclick="toggleAllMisc()">[Expand]</button></th>
     </tr>
     {{range $index, $spec := .DBSpecs}}
@@ -299,8 +299,8 @@
         </td>
         <td class="column-meminfo">{{$spec.MemSizeMiB}} MiB</td>
         <td class="column-storageinfo">
-            {{if or (gt $spec.StorageSizeRangeGB.Min 0) (gt $spec.StorageSizeRangeGB.Max 0)}}
-                {{$spec.StorageSizeRangeGB.Min}} ~ {{$spec.StorageSizeRangeGB.Max}}
+            {{if or (gt $spec.StorageSizeRangeGiB.Min 0) (gt $spec.StorageSizeRangeGiB.Max 0)}}
+                {{$spec.StorageSizeRangeGiB.Min}} ~ {{$spec.StorageSizeRangeGiB.Max}}
             {{else}}
                 -
             {{end}}

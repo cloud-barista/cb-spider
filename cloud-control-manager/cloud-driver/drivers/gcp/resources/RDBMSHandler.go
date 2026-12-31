@@ -57,17 +57,15 @@ func (handler *GCPRDBMSHandler) GetMetaInfo(dbEngine string) (irs.RDBMSMetaInfo,
 		LoggingError(hiscallInfo, err)
 		return irs.RDBMSMetaInfo{}, fmt.Errorf("fetch Cloud SQL instance options failed: %w", err)
 	}
-	// Max is derived from Tiers.List()'s DiskQuota (bytes), already divided down to GiB
-	// by fetchCloudSQLInstanceOptions; convert to decimal GB. Min is a hardcoded constant
-	// with no confirmed native unit, so it is left unconverted (see MarkStatic below).
-	storageSizeRange.Max = irs.GiBToGB(storageSizeRange.Max)
+	// storageSizeRange is in GiB: Max is Tiers.List()'s DiskQuota (bytes) divided down to GiB by
+	// fetchCloudSQLInstanceOptions; Min is a fixed constant (see MarkStatic below).
 
 	metaInfo, err := irs.BuildRDBMSMetaInfo(requestedEngine, supportedEngines, instanceSpecOptions, storageTypeOptions, storageSizeRange, true, true, true, true, true, "1-7", false, false, true, true, true)
 	if err != nil {
 		return irs.RDBMSMetaInfo{}, err
 	}
-	metaInfo.MarkStatic("StorageSizeRangeGB", "Minimum storage size is a fixed constant; only the maximum is derived from the live Cloud SQL Tiers API.")
-	metaInfo.MarkStatic("StorageSizeRangeGB.Min", "GCP Cloud SQL Admin API does not expose a minimum disk size; fixed at 10GB (unit not independently confirmed, left unconverted).")
+	metaInfo.MarkStatic("StorageSizeRangeGiB", "Minimum storage size is a fixed constant; only the maximum is derived from the live Cloud SQL Tiers API.")
+	metaInfo.MarkStatic("StorageSizeRangeGiB.Min", "GCP Cloud SQL Admin API does not expose a minimum disk size; fixed at the documented 10 GB minimum, taken as GiB like the other Cloud SQL disk sizes.")
 
 	hiscallInfo.ElapsedTime = call.Elapsed(start)
 	calllogger.Info(call.String(hiscallInfo))
@@ -172,7 +170,7 @@ func (handler *GCPRDBMSHandler) fetchCloudSQLInstanceOptions() (map[string][]str
 	}
 
 	const bytesPerGiB = int64(1024 * 1024 * 1024)
-	maxStorageGB := int64(0)
+	maxStorageGiB := int64(0)
 	tierSet := map[string]bool{}
 	for _, tier := range resp.Items {
 		if tier == nil || tier.DiskQuota <= 0 {
@@ -184,12 +182,12 @@ func (handler *GCPRDBMSHandler) fetchCloudSQLInstanceOptions() (map[string][]str
 		if tier.Tier != "" {
 			tierSet[tier.Tier] = true
 		}
-		storageGB := tier.DiskQuota / bytesPerGiB
-		if storageGB > maxStorageGB {
-			maxStorageGB = storageGB
+		storageGiB := tier.DiskQuota / bytesPerGiB
+		if storageGiB > maxStorageGiB {
+			maxStorageGiB = storageGiB
 		}
 	}
-	if maxStorageGB == 0 {
+	if maxStorageGiB == 0 {
 		return nil, irs.StorageSizeRange{}, fmt.Errorf("Cloud SQL Tiers.List returned no disk quota for region %s", handler.Region.Region)
 	}
 
@@ -204,7 +202,7 @@ func (handler *GCPRDBMSHandler) fetchCloudSQLInstanceOptions() (map[string][]str
 		"postgresql": append([]string(nil), tierList...),
 	}
 
-	return instanceSpecOptions, irs.StorageSizeRange{Min: 10, Max: maxStorageGB}, nil
+	return instanceSpecOptions, irs.StorageSizeRange{Min: 10, Max: maxStorageGiB}, nil
 }
 
 func cloudSQLTierSupportsRegion(tier *sqladmin.Tier, region string) bool {
@@ -332,13 +330,13 @@ func (handler *GCPRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 	if rdbmsReqInfo.MasterUserPassword == "" {
 		return irs.RDBMSInfo{}, errors.New("MasterUserPassword is required")
 	}
-	if rdbmsReqInfo.StorageSize == "" {
-		return irs.RDBMSInfo{}, errors.New("StorageSize is required")
+	if rdbmsReqInfo.StorageSizeGiB == "" {
+		return irs.RDBMSInfo{}, errors.New("StorageSizeGiB is required")
 	}
 
-	storageSizeGB, err := strconv.ParseInt(rdbmsReqInfo.StorageSize, 10, 64)
+	storageSizeGB, err := strconv.ParseInt(rdbmsReqInfo.StorageSizeGiB, 10, 64)
 	if err != nil {
-		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSize: %s", rdbmsReqInfo.StorageSize)
+		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSizeGiB: %s", rdbmsReqInfo.StorageSizeGiB)
 	}
 
 	// Validate StorageType against machine series.
@@ -741,7 +739,7 @@ func (handler *GCPRDBMSHandler) convertToRDBMSInfo(instance *sqladmin.DatabaseIn
 		rdbmsInfo.DBSpec = instance.Settings.Tier
 
 		// Storage
-		rdbmsInfo.StorageSize = strconv.FormatInt(instance.Settings.DataDiskSizeGb, 10)
+		rdbmsInfo.StorageSizeGiB = strconv.FormatInt(instance.Settings.DataDiskSizeGb, 10)
 		rdbmsInfo.StorageType = instance.Settings.DataDiskType
 
 		// High Availability

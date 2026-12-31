@@ -136,12 +136,7 @@ func (handler *AwsRDBMSHandler) GetMetaInfo(dbEngine string) (irs.RDBMSMetaInfo,
 		LoggingError(hiscallInfo, err)
 		return irs.RDBMSMetaInfo{}, fmt.Errorf("DescribeOrderableDBInstanceOptions failed: %w", err)
 	}
-	// AWS RDS documents MinStorageSize/MaxStorageSize in GiB (gibibytes); convert to decimal GB
-	// for RDBMSMetaInfo.StorageSizeRangeGB, which is defined in GB.
-	storageSizeRange = irs.StorageSizeRange{
-		Min: irs.GiBToGB(storageSizeRange.Min),
-		Max: irs.GiBToGB(storageSizeRange.Max),
-	}
+	// AWS RDS documents MinStorageSize/MaxStorageSize in GiB: used as is for StorageSizeRangeGiB.
 
 	metaInfo, err := irs.BuildRDBMSMetaInfo(requestedEngine, supportedEngines, instanceSpecOptions, storageTypeOptions, storageSizeRange, true, true, true, true, true, "0-35", true, true, true, true, true)
 	if err != nil {
@@ -322,13 +317,13 @@ func (handler *AwsRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 	if rdbmsReqInfo.MasterUserPassword == "" {
 		return irs.RDBMSInfo{}, errors.New("MasterUserPassword is required")
 	}
-	if rdbmsReqInfo.StorageSize == "" {
-		return irs.RDBMSInfo{}, errors.New("StorageSize is required")
+	if rdbmsReqInfo.StorageSizeGiB == "" {
+		return irs.RDBMSInfo{}, errors.New("StorageSizeGiB is required")
 	}
 
-	storageSize, err := strconv.ParseInt(rdbmsReqInfo.StorageSize, 10, 64)
+	storageSize, err := strconv.ParseInt(rdbmsReqInfo.StorageSizeGiB, 10, 64)
 	if err != nil {
-		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSize: %s", rdbmsReqInfo.StorageSize)
+		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSizeGiB: %s", rdbmsReqInfo.StorageSizeGiB)
 	}
 
 	// Ensure VPC has EnableDnsHostnames=true (required for RDS endpoint resolution)
@@ -744,7 +739,7 @@ func (handler *AwsRDBMSHandler) convertDBInstanceToRDBMSInfo(dbInstance *rds.DBI
 	// Storage
 	rdbmsInfo.StorageType = aws.StringValue(dbInstance.StorageType)
 	if dbInstance.AllocatedStorage != nil {
-		rdbmsInfo.StorageSize = strconv.FormatInt(aws.Int64Value(dbInstance.AllocatedStorage), 10)
+		rdbmsInfo.StorageSizeGiB = strconv.FormatInt(aws.Int64Value(dbInstance.AllocatedStorage), 10)
 	}
 	if dbInstance.Iops != nil {
 		rdbmsInfo.Iops = strconv.FormatInt(aws.Int64Value(dbInstance.Iops), 10)

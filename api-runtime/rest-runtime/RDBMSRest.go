@@ -39,9 +39,10 @@ type RDBMSInfoResponse struct {
 	DBSpec         string `json:"DBSpec" example:"db.t3.medium"`
 	DBInstanceType string `json:"DBInstanceType,omitempty" example:"Primary"`
 
-	StorageType string `json:"StorageType,omitempty" example:"gp2"`
-	StorageSize string `json:"StorageSize" example:"100"`
-	Iops        string `json:"Iops,omitempty" example:"3000"`
+	StorageType    string `json:"StorageType,omitempty" example:"gp2"`
+	StorageSizeGiB string `json:"StorageSizeGiB" example:"100"` // Storage size in GiB (2^30 bytes)
+	StorageSize    string `json:"StorageSize" example:"100"`    // Legacy alias of StorageSizeGiB (same GiB value), kept for backward compatibility
+	Iops           string `json:"Iops,omitempty" example:"3000"`
 
 	SubnetIIDs        []cres.IID `json:"SubnetIIDs,omitempty"`
 	SecurityGroupIIDs []cres.IID `json:"SecurityGroupIIDs,omitempty"`
@@ -79,6 +80,7 @@ func toRDBMSInfoResponse(info *cres.RDBMSInfo) *RDBMSInfoResponse {
 		DBSpec:                     info.DBSpec,
 		DBInstanceType:             info.DBInstanceType,
 		StorageType:                info.StorageType,
+		StorageSizeGiB:             info.StorageSizeGiB,
 		StorageSize:                info.StorageSize,
 		Iops:                       info.Iops,
 		SubnetIIDs:                 info.SubnetIIDs,
@@ -205,7 +207,10 @@ type RDBMSCreateRequest struct {
 		DBEngine        string `json:"DBEngine" validate:"required" example:"mysql"`
 		DBEngineVersion string `json:"DBEngineVersion" validate:"required" example:"8.0"`
 		DBSpec          string `json:"DBSpec" validate:"required" example:"db.t3.medium"`
-		StorageSize     string `json:"StorageSize" validate:"required" example:"100"` // in GB
+		// StorageSizeGiB: storage size in GiB (2^30 bytes). StorageSize: legacy alias of StorageSizeGiB
+		// (same GiB value), kept for backward compatibility. Set either one; if both are set, they must be equal.
+		StorageSizeGiB string `json:"StorageSizeGiB,omitempty" validate:"omitempty" example:"100"`
+		StorageSize    string `json:"StorageSize,omitempty" validate:"omitempty" example:"100"` // Legacy alias of StorageSizeGiB (same GiB value), kept for backward compatibility
 
 		// StorageType: storage volume type. Use GetMetaInfo() to discover available options per CSP.
 		// OpenStack: configurable at creation time, but Trove API does not return this field in responses (always "NA").
@@ -299,6 +304,7 @@ func CreateRDBMS(c echo.Context) error {
 		DBEngineVersion: req.ReqInfo.DBEngineVersion,
 		DBSpec:          req.ReqInfo.DBSpec,
 		StorageType:     req.ReqInfo.StorageType,
+		StorageSizeGiB:  req.ReqInfo.StorageSizeGiB,
 		StorageSize:     req.ReqInfo.StorageSize,
 		Iops:            req.ReqInfo.Iops,
 

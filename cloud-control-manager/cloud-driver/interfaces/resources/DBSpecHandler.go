@@ -25,10 +25,12 @@ type DBSpecInfo struct {
 	VCpu       VCpuInfo `json:"VCpu"`                      // CPU details. Count is "-1" when the CSP does not expose it and no objective cross-service basis exists to derive it
 	MemSizeMiB string   `json:"MemSizeMiB" example:"4096"` // Memory size in MiB. "-1" when the CSP's native unit cannot be objectively confirmed (see DataSourceNotes)
 
-	// StorageSizeRangeGB is the valid StorageSize range (GB) the caller may request for
-	// THIS spec when creating a database instance — NOT a disk built into the spec.
-	// {-1,-1} means "no per-spec constraint known" (falls back to RDBMSMetaInfo.StorageSizeRangeGB).
-	StorageSizeRangeGB StorageSizeRange `json:"StorageSizeRangeGB,omitempty"`
+	// StorageSizeRangeGiB is the valid storage size range (GiB, 2^30 bytes) the caller may request
+	// for THIS spec when creating a database instance — NOT a disk built into the spec. Set by the driver.
+	// {-1,-1} means "no per-spec constraint known" (falls back to RDBMSMetaInfo.StorageSizeRangeGiB).
+	// StorageSizeRangeGB is the same range in decimal GB (10^9 bytes), derived by the Spider server.
+	StorageSizeRangeGiB StorageSizeRange `json:"StorageSizeRangeGiB,omitempty"`
+	StorageSizeRangeGB  StorageSizeRange `json:"StorageSizeRangeGB,omitempty"` // Same range in decimal GB (10^9 bytes), derived by the Spider server from StorageSizeRangeGiB
 
 	// DataSource records, per field name, whether that field's value was obtained live
 	// from the CSP API ("API") or is a fixed/unconvertible value ("Static") for this
@@ -36,7 +38,7 @@ type DBSpecInfo struct {
 	DataSource      map[string]RDBMSDataSource `json:"DataSource,omitempty"`
 	DataSourceNotes map[string]string          `json:"DataSourceNotes,omitempty"`
 
-	KeyValueList []KeyValue `json:"KeyValueList,omitempty"` // CSP-specific extras (e.g. raw source value/unit, IOPS, architecture, reference price)
+	KeyValueList []KeyValue `json:"KeyValueList,omitempty"` // CSP-specific extras, for reference: CSP native field names and values as the CSP returns them
 }
 
 // MarkStatic records that the given field is a fixed/unconvertible value for this
@@ -90,14 +92,24 @@ func BytesToMiB(bytes int64) int64 {
 	return int64(math.Round(float64(bytes) / (1024 * 1024)))
 }
 
-// BytesToGB converts a byte count to the nearest whole decimal GB (10^9 bytes), rounding
+// BytesToGiB converts a byte count to the nearest whole GiB (2^30 bytes), rounding
 // to the nearest integer. Use for CSP fields objectively documented as raw bytes
-// (e.g. GCP DiskQuota, NCP BaseBlockStorageSize/DataStorageSize).
-func BytesToGB(bytes int64) int64 {
+// (e.g. GCP Tier.DiskQuota).
+func BytesToGiB(bytes int64) int64 {
 	if bytes <= 0 {
 		return bytes
 	}
-	return int64(math.Round(float64(bytes) / 1000000000))
+	return int64(math.Round(float64(bytes) / (1024 * 1024 * 1024)))
+}
+
+// FillDBSpecStorageSizeRangeGB sets StorageSizeRangeGB from StorageSizeRangeGiB.
+// Called by the Spider server on every ListDBSpec/GetDBSpec result.
+func FillDBSpecStorageSizeRangeGB(info *DBSpecInfo) {
+	if info == nil {
+		return
+	}
+	info.StorageSizeRangeGB = StorageSizeRangeGiBToGB(info.StorageSizeRangeGiB)
+	copyStorageSizeRangeDataSource(info.DataSource)
 }
 
 // -------- DBSpec Handler API

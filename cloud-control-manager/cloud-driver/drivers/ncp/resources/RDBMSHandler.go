@@ -119,7 +119,7 @@ func (handler *NcpVpcRDBMSHandler) getMysqlMetaInfo() (irs.RDBMSMetaInfo, error)
 		SupportedVersions:                versions,
 		DBSpecOptions:                    instanceSpecs,
 		StorageTypeOptions:               []string{"NA"},
-		StorageSizeRangeGB:               irs.StorageSizeRange{Min: 10, Max: 6000},
+		StorageSizeRangeGiB:              irs.StorageSizeRange{Min: 10, Max: 6000},
 		SupportsHighAvailability:         true,
 		SupportsBackup:                   true,
 		SupportsPublicAccess:             false, // NCP does not expose a public domain assignment API; must be done manually via NCP Console
@@ -132,7 +132,7 @@ func (handler *NcpVpcRDBMSHandler) getMysqlMetaInfo() (irs.RDBMSMetaInfo, error)
 		SupportsTag:                      false,
 	}
 	metaInfo.MarkStatic("StorageTypeOptions", "NCP G3 generation sets storage type (SSD) automatically; not user-selectable or queryable via API.")
-	metaInfo.MarkStatic("StorageSizeRangeGB", "NCP has no storage-size query API; range shown (10-6000GB) is a known approximation, not authoritative. No unit conversion is applied because the value is not derived from any CSP-reported unit.")
+	metaInfo.MarkStatic("StorageSizeRangeGiB", "NCP has no storage-size query API; range shown (10-6000, documented as GB) is a known approximation, not authoritative, taken as GiB like the DataStorageSize bytes NCP reports for an instance.")
 	if len(instanceSpecs) == 0 {
 		metaInfo.MarkStatic("DBSpecOptions", "MySQL G3 product spec query failed for this request; returned an empty list instead of live data.")
 	}
@@ -214,7 +214,7 @@ func (handler *NcpVpcRDBMSHandler) getPostgresqlMetaInfo() (irs.RDBMSMetaInfo, e
 		SupportedVersions:                versions,
 		DBSpecOptions:                    instanceSpecs,
 		StorageTypeOptions:               []string{"NA"},
-		StorageSizeRangeGB:               irs.StorageSizeRange{Min: 10, Max: 6000},
+		StorageSizeRangeGiB:              irs.StorageSizeRange{Min: 10, Max: 6000},
 		SupportsHighAvailability:         true,
 		SupportsBackup:                   true,
 		SupportsPublicAccess:             false,
@@ -226,7 +226,7 @@ func (handler *NcpVpcRDBMSHandler) getPostgresqlMetaInfo() (irs.RDBMSMetaInfo, e
 		RequiresSecurityGroup:            false,
 	}
 	metaInfo.MarkStatic("StorageTypeOptions", "NCP G3 generation sets storage type (SSD) automatically; not user-selectable or queryable via API.")
-	metaInfo.MarkStatic("StorageSizeRangeGB", "NCP has no storage-size query API; range shown (10-6000GB) is a known approximation, not authoritative. No unit conversion is applied because the value is not derived from any CSP-reported unit.")
+	metaInfo.MarkStatic("StorageSizeRangeGiB", "NCP has no storage-size query API; range shown (10-6000, documented as GB) is a known approximation, not authoritative, taken as GiB like the DataStorageSize bytes NCP reports for an instance.")
 	if len(instanceSpecs) == 0 {
 		metaInfo.MarkStatic("DBSpecOptions", "PostgreSQL product spec query failed for this request; returned an empty list instead of live data.")
 	}
@@ -386,8 +386,8 @@ func (handler *NcpVpcRDBMSHandler) createMysqlInstance(reqInfo irs.RDBMSInfo, hi
 
 	// StorageSize: NCP G3 always starts with 10GB and automatically scales up by 10GB as data increases (up to 6000GB).
 	// Storage size cannot be specified at creation time.
-	if reqInfo.StorageSize != "" {
-		return irs.RDBMSInfo{}, fmt.Errorf("StorageSize is not configurable for NCP: NCP G3 starts at 10GB and auto-scales by 10GB increments up to 6000GB. See SupportsStorageSizeConfiguration in GetMetaInfo. Requested: %s GB", reqInfo.StorageSize)
+	if reqInfo.StorageSizeGiB != "" {
+		return irs.RDBMSInfo{}, fmt.Errorf("StorageSizeGiB (or StorageSize) is not configurable for NCP: NCP G3 starts at 10GB and auto-scales by 10GB increments up to 6000GB. See SupportsStorageSizeConfiguration in GetMetaInfo. Requested: %s GiB", reqInfo.StorageSizeGiB)
 	}
 
 	if reqInfo.StorageType != "" {
@@ -500,8 +500,8 @@ func (handler *NcpVpcRDBMSHandler) createPostgresqlInstance(reqInfo irs.RDBMSInf
 
 	// StorageSize: NCP G3 always starts with 10GB and automatically scales up by 10GB as data increases (up to 6000GB).
 	// Storage size cannot be specified at creation time.
-	if reqInfo.StorageSize != "" {
-		return irs.RDBMSInfo{}, fmt.Errorf("StorageSize is not configurable for NCP: NCP G3 starts at 10GB and auto-scales by 10GB increments up to 6000GB. See SupportsStorageSizeConfiguration in GetMetaInfo. Requested: %s GB", reqInfo.StorageSize)
+	if reqInfo.StorageSizeGiB != "" {
+		return irs.RDBMSInfo{}, fmt.Errorf("StorageSizeGiB (or StorageSize) is not configurable for NCP: NCP G3 starts at 10GB and auto-scales by 10GB increments up to 6000GB. See SupportsStorageSizeConfiguration in GetMetaInfo. Requested: %s GiB", reqInfo.StorageSizeGiB)
 	}
 
 	if reqInfo.StorageType != "" {
@@ -1178,9 +1178,9 @@ func (handler *NcpVpcRDBMSHandler) convertMysqlInstanceToRDBMSInfo(inst *vmysql.
 		// Storage size and type: use values from NCP API directly
 		storageSizeBytes := derefInt64(serverInst.DataStorageSize)
 		if storageSizeBytes > 0 {
-			info.StorageSize = strconv.FormatInt(storageSizeBytes/(1024*1024*1024), 10)
+			info.StorageSizeGiB = strconv.FormatInt(storageSizeBytes/(1024*1024*1024), 10)
 		} else {
-			info.StorageSize = "NA"
+			info.StorageSizeGiB = "NA"
 		}
 
 		if serverInst.DataStorageType != nil && serverInst.DataStorageType.CodeName != nil {
@@ -1248,8 +1248,8 @@ func (handler *NcpVpcRDBMSHandler) convertMysqlInstanceToRDBMSInfo(inst *vmysql.
 			irs.KeyValue{Key: "ZoneCode", Value: derefStr(s.ZoneCode)},
 			irs.KeyValue{Key: "PrivateIp", Value: derefStr(s.PrivateIp)},
 			irs.KeyValue{Key: "CpuCount", Value: strconv.Itoa(int(derefInt32(s.CpuCount)))},
-			irs.KeyValue{Key: "MemorySizeGB", Value: strconv.FormatInt(derefInt64(s.MemorySize)/(1024*1024*1024), 10)},
-			irs.KeyValue{Key: "UsedStorageSizeGB", Value: strconv.FormatInt(derefInt64(s.UsedDataStorageSize)/(1024*1024*1024), 10)},
+			irs.KeyValue{Key: "MemorySize", Value: strconv.FormatInt(derefInt64(s.MemorySize), 10)},
+			irs.KeyValue{Key: "UsedDataStorageSize", Value: strconv.FormatInt(derefInt64(s.UsedDataStorageSize), 10)},
 			irs.KeyValue{Key: "Uptime", Value: derefStr(s.Uptime)},
 		)
 	}
@@ -1316,9 +1316,9 @@ func (handler *NcpVpcRDBMSHandler) convertPostgresqlInstanceToRDBMSInfo(inst *vp
 		// Storage size and type: use values from NCP API directly
 		storageSizeBytes := derefInt64(serverInst.DataStorageSize)
 		if storageSizeBytes > 0 {
-			info.StorageSize = strconv.FormatInt(storageSizeBytes/(1024*1024*1024), 10)
+			info.StorageSizeGiB = strconv.FormatInt(storageSizeBytes/(1024*1024*1024), 10)
 		} else {
-			info.StorageSize = "NA"
+			info.StorageSizeGiB = "NA"
 		}
 
 		if serverInst.DataStorageType != nil && serverInst.DataStorageType.CodeName != nil {
@@ -1384,8 +1384,8 @@ func (handler *NcpVpcRDBMSHandler) convertPostgresqlInstanceToRDBMSInfo(inst *vp
 			irs.KeyValue{Key: "ZoneCode", Value: derefStr(s.ZoneCode)},
 			irs.KeyValue{Key: "PrivateIp", Value: derefStr(s.PrivateIp)},
 			irs.KeyValue{Key: "CpuCount", Value: strconv.Itoa(int(derefInt32(s.CpuCount)))},
-			irs.KeyValue{Key: "MemorySizeGB", Value: strconv.FormatInt(derefInt64(s.MemorySize)/(1024*1024*1024), 10)},
-			irs.KeyValue{Key: "UsedStorageSizeGB", Value: strconv.FormatInt(derefInt64(s.UsedDataStorageSize)/(1024*1024*1024), 10)},
+			irs.KeyValue{Key: "MemorySize", Value: strconv.FormatInt(derefInt64(s.MemorySize), 10)},
+			irs.KeyValue{Key: "UsedDataStorageSize", Value: strconv.FormatInt(derefInt64(s.UsedDataStorageSize), 10)},
 			irs.KeyValue{Key: "Uptime", Value: derefStr(s.Uptime)},
 		)
 	}

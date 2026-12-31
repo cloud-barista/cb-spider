@@ -16469,7 +16469,7 @@ const docTemplate = `{
                     }
                 },
                 "KeyValueList": {
-                    "description": "CSP-specific extras (e.g. raw source value/unit, IOPS, architecture, reference price)",
+                    "description": "CSP-specific extras, for reference: CSP native field names and values as the CSP returns them",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/spider.KeyValue"
@@ -16491,7 +16491,15 @@ const docTemplate = `{
                     "example": "us-east-1"
                 },
                 "StorageSizeRangeGB": {
-                    "description": "StorageSizeRangeGB is the valid StorageSize range (GB) the caller may request for\nTHIS spec when creating a database instance — NOT a disk built into the spec.\n{-1,-1} means \"no per-spec constraint known\" (falls back to RDBMSMetaInfo.StorageSizeRangeGB).",
+                    "description": "Same range in decimal GB (10^9 bytes), derived by the Spider server from StorageSizeRangeGiB",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.StorageSizeRange"
+                        }
+                    ]
+                },
+                "StorageSizeRangeGiB": {
+                    "description": "StorageSizeRangeGiB is the valid storage size range (GiB, 2^30 bytes) the caller may request\nfor THIS spec when creating a database instance — NOT a disk built into the spec. Set by the driver.\n{-1,-1} means \"no per-spec constraint known\" (falls back to RDBMSMetaInfo.StorageSizeRangeGiB).\nStorageSizeRangeGB is the same range in decimal GB (10^9 bytes), derived by the Spider server.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/spider.StorageSizeRange"
@@ -18119,7 +18127,7 @@ const docTemplate = `{
                     ]
                 },
                 "DataSource": {
-                    "description": "DataSource records, per field name (e.g. \"StorageTypeOptions\", \"StorageSizeRangeGB\",\nor \"StorageSizeRangeGB.Min\"/\"StorageSizeRangeGB.Max\" for a partially-static range),\nwhether that field's value above was obtained live from the CSP API (\"API\") or is\na fixed value (\"Static\") for this response. A field with no entry here is \"API\".",
+                    "description": "DataSource records, per field name (e.g. \"StorageTypeOptions\", \"StorageSizeRangeGiB\",\nor \"StorageSizeRangeGiB.Min\"/\"StorageSizeRangeGiB.Max\" for a partially-static range),\nwhether that field's value above was obtained live from the CSP API (\"API\") or is\na fixed value (\"Static\") for this response. A field with no entry here is \"API\".",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/spider.RDBMSDataSource"
@@ -18141,7 +18149,15 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "StorageSizeRangeGB": {
-                    "description": "Min/Max storage size in decimal GB (10^9 bytes) for the requested DB engine. Converted from the CSP's native unit when that unit is objectively known (see GiBToGB); left unconverted, with a DataSourceNotes caveat, when the native unit cannot be confirmed.",
+                    "description": "Same range in decimal GB (10^9 bytes), derived by the Spider server from StorageSizeRangeGiB",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/spider.StorageSizeRange"
+                        }
+                    ]
+                },
+                "StorageSizeRangeGiB": {
+                    "description": "StorageSizeRangeGiB is the Min/Max storage size in GiB (2^30 bytes) for the requested DB engine,\nset by the driver. StorageSizeRangeGB is the same range in decimal GB (10^9 bytes), derived by\nthe Spider server from StorageSizeRangeGiB (see FillRDBMSMetaStorageSizeRangeGB).",
                     "allOf": [
                         {
                             "$ref": "#/definitions/spider.StorageSizeRange"
@@ -18511,12 +18527,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "Max": {
-                    "description": "Maximum storage in GB",
+                    "description": "Maximum storage size",
                     "type": "integer",
                     "example": 65536
                 },
                 "Min": {
-                    "description": "Minimum storage in GB",
+                    "description": "Minimum storage size",
                     "type": "integer",
                     "example": 20
                 }
@@ -21811,7 +21827,6 @@ const docTemplate = `{
                         "MasterUserName",
                         "MasterUserPassword",
                         "Name",
-                        "StorageSize",
                         "VPCName"
                     ],
                     "properties": {
@@ -21881,7 +21896,12 @@ const docTemplate = `{
                             ]
                         },
                         "StorageSize": {
-                            "description": "in GB",
+                            "description": "Legacy alias of StorageSizeGiB (same GiB value), kept for backward compatibility",
+                            "type": "string",
+                            "example": "100"
+                        },
+                        "StorageSizeGiB": {
+                            "description": "StorageSizeGiB: storage size in GiB (2^30 bytes). StorageSize: legacy alias of StorageSizeGiB\n(same GiB value), kept for backward compatibility. Set either one; if both are set, they must be equal.",
                             "type": "string",
                             "example": "100"
                         },
@@ -22058,6 +22078,12 @@ const docTemplate = `{
                     "example": "Available"
                 },
                 "StorageSize": {
+                    "description": "Legacy alias of StorageSizeGiB (same GiB value), kept for backward compatibility",
+                    "type": "string",
+                    "example": "100"
+                },
+                "StorageSizeGiB": {
+                    "description": "Storage size in GiB (2^30 bytes)",
                     "type": "string",
                     "example": "100"
                 },

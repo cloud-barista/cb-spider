@@ -61,7 +61,7 @@ while IFS= read -r storage_type; do
     result_file="${RESULT_DIR}/result_alibaba_${st_safe}.txt"
     log_file="${LOG_DIR}/log_alibaba_${st_safe}.txt"
 
-    # Storage size minimums vary by type (Alibaba cloud_essd2 ≥ 500GB, cloud_essd3 ≥ 1500GB).
+    # Storage size minimums vary by type (Alibaba cloud_essd2 ≥ 500 GiB, cloud_essd3 ≥ 1500 GiB).
     case "${storage_type}" in
         cloud_essd2) db_instance_spec="${meta_spec}"; db_storage_size="500"  ;;
         cloud_essd3) db_instance_spec="${meta_spec}"; db_storage_size="1500" ;;
@@ -79,7 +79,7 @@ while IFS= read -r storage_type; do
     \"DBEngineVersion\": \"10.6\",
     \"DBSpec\": \"${db_instance_spec}\",
     \"StorageType\": \"${storage_type}\",
-    \"StorageSize\": \"${db_storage_size}\",
+    \"StorageSizeGiB\": \"${db_storage_size}\",
     \"MasterUserName\": \"myadmin\",
     \"MasterUserPassword\": \"Password123!\",
     \"PublicAccess\": true

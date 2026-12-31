@@ -102,7 +102,7 @@ func (handler *AlibabaRDBMSHandler) fetchAlibabaClassCatalog() (map[string]rds.C
 // class's DBInstanceStorageRange into one engine-wide min/max, it keeps a per-class-name
 // StorageSizeRange (merged as min-of-mins/max-of-maxes across the lookups the class name
 // appears in, since the same class can be offered under more than one zone/storageType).
-// This is what fills DBSpecInfo.StorageSizeRangeGB, which ListClasses does not provide
+// This is what fills DBSpecInfo.StorageSizeRangeGiB, which ListClasses does not provide
 // (it has no storage-range fields either).
 func (handler *AlibabaRDBMSHandler) fetchAlibabaStorageRangesByClass(engineNames []alibabaRDBMSEngine, storageLookups map[string][]alibabaRDBMSStorageLookup) (map[string]irs.StorageSizeRange, string, error) {
 	latestVersionByEngine := map[string]string{}
@@ -185,12 +185,11 @@ func buildAlibabaDBSpecInfo(cbEngine, className string, catalog map[string]rds.C
 	}
 
 	if storageRange.Min > 0 || storageRange.Max > 0 {
-		// No unit conversion applied: DescribeAvailableClasses' DBInstanceStorageRange/
-		// StorageRange is widely documented as decimal GB, but the vendored SDK (auto
-		// generated) carries no unit comment to confirm this independently.
-		info.StorageSizeRangeGB = storageRange
+		// DescribeAvailableClasses' storage range is labeled "GB" but is GiB: a 20 "GB" RDS instance
+		// was measured at 20480 MiB (DiskUsage x MySQL_InstanceDiskSize).
+		info.StorageSizeRangeGiB = storageRange
 	} else {
-		info.MarkStatic("StorageSizeRangeGB", fmt.Sprintf("DescribeAvailableClasses did not return a storage range for class '%s' in the connection's current zone/engine-version", className))
+		info.MarkStatic("StorageSizeRangeGiB", fmt.Sprintf("DescribeAvailableClasses did not return a storage range for class '%s' in the connection's current zone/engine-version", className))
 	}
 
 	class, ok := catalog[className]
@@ -214,7 +213,7 @@ func buildAlibabaDBSpecInfo(cbEngine, className string, catalog map[string]rds.C
 	}
 
 	if class.MemoryClass != "" {
-		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "RawMemoryClass", Value: class.MemoryClass})
+		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "MemoryClass", Value: class.MemoryClass})
 	}
 	if class.ClassGroup != "" {
 		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "ClassGroup", Value: class.ClassGroup})
@@ -235,7 +234,7 @@ func buildAlibabaDBSpecInfo(cbEngine, className string, catalog map[string]rds.C
 		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "ReferencePrice", Value: class.ReferencePrice})
 	}
 	if class.EncryptedMemory != "" && class.EncryptedMemory != "0" {
-		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "EncryptedMemoryGB", Value: class.EncryptedMemory})
+		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "EncryptedMemory", Value: class.EncryptedMemory})
 	}
 	return info
 }

@@ -450,8 +450,8 @@ func (handler *AlibabaRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs
 	if rdbmsReqInfo.MasterUserPassword == "" {
 		return irs.RDBMSInfo{}, errors.New("MasterUserPassword is required")
 	}
-	if rdbmsReqInfo.StorageSize == "" {
-		return irs.RDBMSInfo{}, errors.New("StorageSize is required")
+	if rdbmsReqInfo.StorageSizeGiB == "" {
+		return irs.RDBMSInfo{}, errors.New("StorageSizeGiB is required")
 	}
 	// Alibaba RDS requires VPC and Subnet (VSwitch) for instance creation
 	if rdbmsReqInfo.VpcIID.SystemId == "" {
@@ -478,7 +478,7 @@ func (handler *AlibabaRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs
 
 	request.EngineVersion = rdbmsReqInfo.DBEngineVersion
 	request.DBInstanceClass = rdbmsReqInfo.DBSpec
-	request.DBInstanceStorage = requests.Integer(rdbmsReqInfo.StorageSize)
+	request.DBInstanceStorage = requests.Integer(rdbmsReqInfo.StorageSizeGiB)
 	request.DBInstanceDescription = rdbmsReqInfo.IId.NameId
 	request.SecurityIPList = "0.0.0.0/0" // Default, user can modify later
 	request.PayType = "Postpaid"
@@ -894,7 +894,7 @@ func (handler *AlibabaRDBMSHandler) convertAttributeToRDBMSInfo(attr *rds.DBInst
 	rdbmsInfo.DBEngineVersion = attr.EngineVersion
 	rdbmsInfo.DBSpec = attr.DBInstanceClass
 	rdbmsInfo.StorageType = attr.DBInstanceStorageType
-	rdbmsInfo.StorageSize = strconv.Itoa(attr.DBInstanceStorage)
+	rdbmsInfo.StorageSizeGiB = strconv.Itoa(attr.DBInstanceStorage)
 	rdbmsInfo.Endpoint = attr.ConnectionString
 
 	// VPC
@@ -959,7 +959,7 @@ func (handler *AlibabaRDBMSHandler) convertListItemToRDBMSInfo(db *rds.DBInstanc
 	rdbmsInfo.DBSpec = db.DBInstanceClass
 	rdbmsInfo.StorageType = db.DBInstanceStorageType
 	rdbmsInfo.Endpoint = db.ConnectionString
-	rdbmsInfo.StorageSize = "NA"
+	rdbmsInfo.StorageSizeGiB = "NA"
 	rdbmsInfo.BackupTime = "NA"
 
 	rdbmsInfo.VpcIID = irs.IID{SystemId: db.VpcId}

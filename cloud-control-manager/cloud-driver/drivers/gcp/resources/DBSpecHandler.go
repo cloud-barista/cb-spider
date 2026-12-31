@@ -48,7 +48,7 @@ func gcpVCPUFromTierName(tier string) (string, bool) {
 
 // buildGCPDBSpecInfo converts one Cloud SQL Tier into DBSpecInfo.
 // Tier.RAM/DiskQuota are documented by the SDK as raw bytes (no unit ambiguity), so
-// BytesToMiB/BytesToGB are applied directly rather than guessed.
+// BytesToMiB/BytesToGiB are applied directly rather than guessed.
 func buildGCPDBSpecInfo(region, cbEngine string, tier *sqladmin.Tier) *irs.DBSpecInfo {
 	info := &irs.DBSpecInfo{
 		Region:     region,
@@ -68,8 +68,8 @@ func buildGCPDBSpecInfo(region, cbEngine string, tier *sqladmin.Tier) *irs.DBSpe
 		info.MarkStatic("MemSizeMiB", "Cloud SQL Tiers.List() did not return a positive RAM value for this tier")
 	}
 	if tier.DiskQuota > 0 {
-		info.StorageSizeRangeGB = irs.StorageSizeRange{Min: -1, Max: irs.BytesToGB(tier.DiskQuota)}
-		info.MarkStatic("StorageSizeRangeGB.Min", "Cloud SQL Tiers.List() only returns a maximum disk quota per tier, not a minimum; RDBMSMetaInfo.StorageSizeRangeGB.Min (static 10GB) applies instead")
+		info.StorageSizeRangeGiB = irs.StorageSizeRange{Min: -1, Max: irs.BytesToGiB(tier.DiskQuota)}
+		info.MarkStatic("StorageSizeRangeGiB.Min", "Cloud SQL Tiers.List() only returns a maximum disk quota per tier, not a minimum; RDBMSMetaInfo.StorageSizeRangeGiB.Min (static 10) applies instead")
 	}
 	return info
 }

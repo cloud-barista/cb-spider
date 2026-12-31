@@ -35,7 +35,7 @@ import (
 const (
 	ibmServiceIDMySQL   = "databases-for-mysql"
 	ibmServiceIDPG      = "databases-for-postgresql"
-	ibmStorageUnitGB    = 1024
+	ibmMBPerGiB         = 1024 // IBM Cloud Databases disk/memory "MB" values are 1024-based (e.g. 20480 MB = 20 GiB minimum disk)
 	ibmDefaultAdminUser = "admin"
 	ibmRDBMSTimeoutSec  = 60 * 60
 
@@ -107,17 +107,8 @@ func (handler *IbmRDBMSHandler) GetMetaInfo(dbEngine string) (irs.RDBMSMetaInfo,
 		LoggingError(hiscallInfo, err)
 		return irs.RDBMSMetaInfo{}, err
 	}
-	// fetchRDBMSStorageSizeRange() returns Disk.MinimumMb/MaximumMb divided by
-	// ibmStorageUnitGB(1024), i.e. GiB — but that raw GiB value is also reused as-is by
-	// validateRDBMSStorageSizeRange()/CreateRDBMS() for request validation and the
-	// members_disk_allocation_mb calculation, so it must NOT be changed there. Convert to
-	// decimal GB only for this GetMetaInfo() response (RDBMSMetaInfo.StorageSizeRangeGB).
-	metaInfoStorageSizeRange := irs.StorageSizeRange{
-		Min: irs.GiBToGB(storageSizeRange.Min),
-		Max: irs.GiBToGB(storageSizeRange.Max),
-	}
-
-	metaInfo, err := irs.BuildRDBMSMetaInfo(requestedEngine, supportedEngines, instanceSpecOptions, storageTypeOptions, metaInfoStorageSizeRange, true, true, true, true, true, "NA", false, false, false, true, true)
+	// fetchRDBMSStorageSizeRange() returns Disk.MinimumMb/MaximumMb divided by ibmMBPerGiB, i.e. GiB.
+	metaInfo, err := irs.BuildRDBMSMetaInfo(requestedEngine, supportedEngines, instanceSpecOptions, storageTypeOptions, storageSizeRange, true, true, true, true, true, "NA", false, false, false, true, true)
 	if err != nil {
 		return irs.RDBMSMetaInfo{}, err
 	}
@@ -208,8 +199,8 @@ func (handler *IbmRDBMSHandler) fetchRDBMSStorageSizeRange(dbEngine string) (irs
 	}
 
 	return irs.StorageSizeRange{
-		Min: minMB / ibmStorageUnitGB,
-		Max: maxMB / ibmStorageUnitGB,
+		Min: minMB / ibmMBPerGiB,
+		Max: maxMB / ibmMBPerGiB,
 	}, nil
 }
 
@@ -285,7 +276,7 @@ func (handler *IbmRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 	if err != nil {
 		return irs.RDBMSInfo{}, err
 	}
-	if err := handler.validateRDBMSStorageSizeRange(rdbmsReqInfo.DBEngine, rdbmsReqInfo.StorageSize); err != nil {
+	if err := handler.validateRDBMSStorageSizeRange(rdbmsReqInfo.DBEngine, rdbmsReqInfo.StorageSizeGiB); err != nil {
 		return irs.RDBMSInfo{}, err
 	}
 	resourceGroupID, err := handler.getDefaultResourceGroupId()
@@ -307,16 +298,16 @@ func (handler *IbmRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 	if rdbmsReqInfo.PublicAccess {
 		params["service-endpoints"] = "public"
 	}
-	if rdbmsReqInfo.StorageSize != "" {
-		storageSizeGB, err := strconv.ParseInt(rdbmsReqInfo.StorageSize, 10, 64)
+	if rdbmsReqInfo.StorageSizeGiB != "" {
+		storageSizeGiB, err := strconv.ParseInt(rdbmsReqInfo.StorageSizeGiB, 10, 64)
 		if err != nil {
-			return irs.RDBMSInfo{}, fmt.Errorf("IBM StorageSize must be an integer GB value: %w", err)
+			return irs.RDBMSInfo{}, fmt.Errorf("IBM StorageSizeGiB must be an integer GiB value: %w", err)
 		}
 		memberCount, err := handler.getInitialMemberCount(rdbmsReqInfo.DBEngine, rdbmsReqInfo.DBSpec)
 		if err != nil {
 			return irs.RDBMSInfo{}, err
 		}
-		params["members_disk_allocation_mb"] = storageSizeGB * ibmStorageUnitGB * memberCount
+		params["members_disk_allocation_mb"] = storageSizeGiB * ibmMBPerGiB * memberCount
 	}
 	if isIBMHostFlavor(rdbmsReqInfo.DBSpec, validHostFlavors) {
 		params["members_host_flavor"] = rdbmsReqInfo.DBSpec
@@ -424,7 +415,7 @@ func (handler *IbmRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 	// The instance reached "active" above; the snapshot still says "provisioning".
 	info.Status = irs.RDBMSAvailable
 	info.DBEngineVersion = rdbmsReqInfo.DBEngineVersion
-	info.StorageSize = rdbmsReqInfo.StorageSize
+	info.StorageSizeGiB = rdbmsReqInfo.StorageSizeGiB
 	info.DBSpec = rdbmsReqInfo.DBSpec
 	info.MasterUserName = rdbmsReqInfo.MasterUserName
 	info.HighAvailability = rdbmsReqInfo.HighAvailability
@@ -459,9 +450,9 @@ func validateIBMCreateRequest(rdbmsReqInfo irs.RDBMSInfo, validHostFlavors map[s
 	if rdbmsReqInfo.DBSpec != "" && !isIBMDefaultValue(rdbmsReqInfo.DBSpec) && !isIBMHostFlavor(rdbmsReqInfo.DBSpec, validHostFlavors) {
 		return fmt.Errorf("IBM DBSpec must be an IBM host_flavor id, got %s", rdbmsReqInfo.DBSpec)
 	}
-	if rdbmsReqInfo.StorageSize != "" {
-		if _, err := strconv.ParseInt(rdbmsReqInfo.StorageSize, 10, 64); err != nil {
-			return fmt.Errorf("IBM StorageSize must be an integer GB value: %w", err)
+	if rdbmsReqInfo.StorageSizeGiB != "" {
+		if _, err := strconv.ParseInt(rdbmsReqInfo.StorageSizeGiB, 10, 64); err != nil {
+			return fmt.Errorf("IBM StorageSizeGiB must be an integer GiB value: %w", err)
 		}
 	}
 	if rdbmsReqInfo.MasterUserName != "" && rdbmsReqInfo.MasterUserName != ibmDefaultAdminUser {
@@ -536,16 +527,16 @@ func (handler *IbmRDBMSHandler) validateRDBMSStorageSizeRange(dbEngine string, s
 	if storageSize == "" {
 		return nil
 	}
-	storageSizeGB, err := strconv.ParseInt(storageSize, 10, 64)
+	storageSizeGiB, err := strconv.ParseInt(storageSize, 10, 64)
 	if err != nil {
-		return fmt.Errorf("IBM StorageSize must be an integer GB value: %w", err)
+		return fmt.Errorf("IBM StorageSizeGiB must be an integer GiB value: %w", err)
 	}
 	storageRange, err := handler.fetchRDBMSStorageSizeRange(dbEngine)
 	if err != nil {
 		return err
 	}
-	if storageSizeGB < storageRange.Min || storageSizeGB > storageRange.Max {
-		return fmt.Errorf("IBM StorageSize %dGB is outside supported range for %s in %s: %dGB-%dGB", storageSizeGB, dbEngine, handler.Region.Region, storageRange.Min, storageRange.Max)
+	if storageSizeGiB < storageRange.Min || storageSizeGiB > storageRange.Max {
+		return fmt.Errorf("IBM StorageSizeGiB %dGiB is outside supported range for %s in %s: %dGiB-%dGiB", storageSizeGiB, dbEngine, handler.Region.Region, storageRange.Min, storageRange.Max)
 	}
 	return nil
 }
@@ -1027,7 +1018,7 @@ func (handler *IbmRDBMSHandler) convertResourceInstanceToRDBMSInfo(inst *resourc
 
 	// IBM Cloud Databases are always encrypted at rest
 	rdbmsInfo.Encryption = true
-	rdbmsInfo.StorageSize = "NA"
+	rdbmsInfo.StorageSizeGiB = "NA"
 	rdbmsInfo.StorageType = "NA"
 	rdbmsInfo.DBSpec = "NA"
 	rdbmsInfo.DBInstanceType = "NA"    // IBM Cloud Databases does not provide instance type information
@@ -1088,7 +1079,7 @@ func (handler *IbmRDBMSHandler) enrichRDBMSInfoFromCloudDB(info *irs.RDBMSInfo, 
 				memberCount = *group.Members.AllocationCount
 			}
 			if group.Disk != nil && group.Disk.AllocationMb != nil {
-				info.StorageSize = strconv.FormatInt((*group.Disk.AllocationMb/memberCount)/ibmStorageUnitGB, 10)
+				info.StorageSizeGiB = strconv.FormatInt((*group.Disk.AllocationMb/memberCount)/ibmMBPerGiB, 10)
 			}
 			if group.HostFlavor != nil && group.HostFlavor.ID != nil && *group.HostFlavor.ID != "" {
 				info.DBSpec = *group.HostFlavor.ID

@@ -71,7 +71,7 @@ while IFS= read -r storage_type; do
     \"DBEngineVersion\": \"MARIADB_V101118\",
     \"DBSpec\": \"m2.c2m4\",
     \"StorageType\": \"${storage_type}\",
-    \"StorageSize\": \"20\",
+    \"StorageSizeGiB\": \"20\",
     \"MasterUserName\": \"myadmin\",
     \"MasterUserPassword\": \"Password123!\",
     \"PublicAccess\": true

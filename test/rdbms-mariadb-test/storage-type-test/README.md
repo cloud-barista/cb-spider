@@ -184,7 +184,7 @@ tail -f /tmp/st_test_<PID>/logs/log_aws.txt
 |------|-----|
 | DBEngine / Version | `mariadb` / `10.6` |
 | DBSpec | `db.t3.medium` |
-| StorageSize | `100 GB` (same for every type, including io1/io2) |
+| StorageSizeGiB | `100 GiB` (same for every type, including io1/io2) |
 | Connection | `aws-config01` |
 | Region / Zone | `ap-southeast-2` / `ap-southeast-2a` |
 | SubnetNames | `subnet-01`, `subnet-02` (different AZs; a SubnetGroup must exist) |
@@ -203,13 +203,13 @@ Both `StorageTypeOptions` and `DBSpecOptions` are fetched dynamically from the m
 |------|-----|
 | DBEngine / Version | `mariadb` / `10.6` |
 | DBSpec | metainfo `DBSpecOptions[0]` (falls back to `rds.mariadb.s4.large` if the lookup fails) |
-| StorageSize | `20 GB` by default; `500 GB` for `cloud_essd2`; `1500 GB` for `cloud_essd3` |
+| StorageSizeGiB | `20 GiB` by default; `500 GiB` for `cloud_essd2`; `1500 GiB` for `cloud_essd3` |
 | Connection | `alibaba-beijing-config` |
 | Region / Zone | `cn-beijing` / `cn-beijing-f` |
 | SubnetNames | `subnet-01` |
 
 **Special notes**
-- `cloud_essd2`/`cloud_essd3` have a minimum StorageSize requirement, so the script automatically requests a larger size for them
+- `cloud_essd2`/`cloud_essd3` have a minimum StorageSizeGiB requirement, so the script automatically requests a larger size for them
 
 ---
 
@@ -219,7 +219,7 @@ Both `StorageTypeOptions` and `DBSpecOptions` are fetched dynamically from the m
 |------|-----|
 | DBEngine / Version | `mariadb` / `11.4` |
 | DBSpec | `m1.small` |
-| StorageSize | `20 GB` |
+| StorageSizeGiB | `20 GiB` |
 | Connection | `openstack-config01` |
 | Region / Zone | `RegionOne` / `nova` |
 
@@ -231,7 +231,7 @@ Both `StorageTypeOptions` and `DBSpecOptions` are fetched dynamically from the m
 |------|-----|
 | DBEngine / Version | `mariadb` / `MARIADB_V101118` |
 | DBSpec | `m2.c2m4` |
-| StorageSize | `20 GB` |
+| StorageSizeGiB | `20 GiB` |
 | Connection | `nhn-korea-pangyo1-config` |
 | Region / Zone | `KR1` / `kr-pub-a` |
 | SubnetNames | `subnet-01` |

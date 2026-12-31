@@ -49,6 +49,9 @@ func ListDBSpec(connectionName string, dbEngine string) ([]*cres.DBSpecInfo, err
 	if infoList == nil || len(infoList) <= 0 {
 		infoList = []*cres.DBSpecInfo{}
 	}
+	for _, info := range infoList {
+		cres.FillDBSpecStorageSizeRangeGB(info)
+	}
 
 	return infoList, nil
 }
@@ -88,6 +91,7 @@ func GetDBSpec(connectionName string, dbEngine string, nameID string) (*cres.DBS
 		cblog.Error(err)
 		return nil, err
 	}
+	cres.FillDBSpecStorageSizeRangeGB(&info)
 
 	return &info, nil
 }

@@ -136,8 +136,8 @@ func (handler *IbmRDBMSHandler) fetchIbmDeploymentDefaults(dbEngine string) (irs
 		}
 		if group.Disk != nil && group.Disk.MinimumMb != nil && group.Disk.MaximumMb != nil {
 			storageRange = irs.StorageSizeRange{
-				Min: irs.GiBToGB(*group.Disk.MinimumMb / ibmStorageUnitGB),
-				Max: irs.GiBToGB(*group.Disk.MaximumMb / ibmStorageUnitGB),
+				Min: *group.Disk.MinimumMb / ibmMBPerGiB,
+				Max: *group.Disk.MaximumMb / ibmMBPerGiB,
 			}
 		}
 		if group.Members != nil && group.Members.AllocationCount != nil {
@@ -209,9 +209,9 @@ func buildIbmDBSpecInfo(region, cbEngine string, flavor clouddatabasesv5.Flavors
 		info.MarkStatic("MemSizeMiB", "CreateCapability(flavors) did not return Memory.AllocationMb for this flavor")
 	}
 	if storageRange.Min > 0 || storageRange.Max > 0 {
-		info.StorageSizeRangeGB = storageRange
+		info.StorageSizeRangeGiB = storageRange
 	} else {
-		info.MarkStatic("StorageSizeRangeGB", "GetDefaultScalingGroups did not return a member disk range for this engine")
+		info.MarkStatic("StorageSizeRangeGiB", "GetDefaultScalingGroups did not return a member disk range for this engine")
 	}
 
 	if flavor.Name != nil && *flavor.Name != "" && *flavor.Name != name {

@@ -34,7 +34,7 @@ export CREATE_JSON="{
     \"DBEngine\": \"mariadb\",
     \"DBEngineVersion\": \"10.6\",
     \"DBSpec\": \"${db_instance_spec}\",
-    \"StorageSize\": \"20\",
+    \"StorageSizeGiB\": \"20\",
     \"MasterUserName\": \"myadmin\",
     \"MasterUserPassword\": \"Password123!\",
     \"PublicAccess\": true

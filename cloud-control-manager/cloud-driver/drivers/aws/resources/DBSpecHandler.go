@@ -208,9 +208,9 @@ func (handler *AwsRDBMSHandler) buildAwsDBSpecInfo(cbEngine, className string, d
 		MemSizeMiB: "-1",
 	}
 	if detail != nil {
-		info.StorageSizeRangeGB = irs.StorageSizeRange{
-			Min: irs.GiBToGB(detail.minStorageGiB),
-			Max: irs.GiBToGB(detail.maxStorageGiB),
+		info.StorageSizeRangeGiB = irs.StorageSizeRange{
+			Min: detail.minStorageGiB,
+			Max: detail.maxStorageGiB,
 		}
 	}
 

@@ -185,6 +185,7 @@ func GetRDBMSMetaInfo(connectionName string, dbEngine string) (*cres.RDBMSMetaIn
 		cblog.Error(err)
 		return nil, err
 	}
+	cres.FillRDBMSMetaStorageSizeRangeGB(&info)
 
 	return &info, nil
 }
@@ -348,6 +349,7 @@ func RegisterRDBMS(connectionName string, vpcUserID string, userIID cres.IID) (*
 	// RegisterRDBMS only attaches an existing CSP DB engine; it is not a CB-Spider deployment,
 	// so the master credentials are redacted like any other Get/List response.
 	redactRDBMSMasterCredentials(&getInfo)
+	cres.FillRDBMSStorageSize(&getInfo)
 
 	return &getInfo, nil
 }
@@ -363,6 +365,12 @@ func CreateRDBMS(connectionName string, rsType string, reqInfo cres.RDBMSInfo, I
 
 	connectionName, err := EmptyCheckAndTrim("connectionName", connectionName)
 	if err != nil {
+		cblog.Error(err)
+		return nil, err
+	}
+
+	// StorageSizeGiB is the primary field and StorageSize its legacy alias: give the driver both.
+	if err := cres.NormalizeRDBMSStorageSizeRequest(&reqInfo); err != nil {
 		cblog.Error(err)
 		return nil, err
 	}
@@ -605,6 +613,8 @@ func CreateRDBMS(connectionName string, rsType string, reqInfo cres.RDBMSInfo, I
 	// set SecurityGroupIIDs UserIID
 	setRDBMSSGUserIID(connectionName, vpcIIDInfo, &info)
 
+	cres.FillRDBMSStorageSize(&info)
+
 	return &info, nil
 }
 
@@ -774,6 +784,7 @@ func ListRDBMS(connectionName string, rsType string) ([]*cres.RDBMSInfo, error) 
 		}
 
 		redactRDBMSMasterCredentials(&info)
+		cres.FillRDBMSStorageSize(&info)
 
 		infoList2 = append(infoList2, &info)
 	}
@@ -861,6 +872,7 @@ func GetRDBMS(connectionName string, rsType string, nameID string) (*cres.RDBMSI
 	}
 
 	redactRDBMSMasterCredentials(&info)
+	cres.FillRDBMSStorageSize(&info)
 
 	return &info, nil
 }

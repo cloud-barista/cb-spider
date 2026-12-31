@@ -215,9 +215,10 @@ func (handler *TencentRDBMSHandler) fetchCDBMetaOptions() (map[string][]string, 
 	// UNIVERSAL (local SSD) is always available; add it regardless of cloud disk support.
 	storageTypeSet["local_ssd"] = struct{}{}
 
-	// No unit conversion needed: CdbSellConfig.VolumeMin/VolumeMax are documented by Tencent's
-	// SDK ("磁盘最小规格/磁盘最大规格，单位为GB") as decimal GB, unlike Memory which needs a
-	// separate GiB*1000 correction (see resolveMemoryMBFromSpec).
+	// No unit conversion needed: CdbSellConfig.VolumeMin/VolumeMax are labeled "GB" by Tencent's
+	// SDK ("磁盘最小规格/磁盘最大规格，单位为GB") but are GiB: a 25 "GB" CDB instance was measured
+	// at 25600 MB (Capacity + RemainCapacity). Memory needs a separate GiB*1000 correction
+	// (see resolveMemoryMBFromSpec).
 	memorySet := make(map[int64]struct{})
 	storageRange := irs.StorageSizeRange{}
 	for cfgID := range selectedConfigIDs {
@@ -384,8 +385,8 @@ func (handler *TencentRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs
 	if rdbmsReqInfo.DBSpec == "" {
 		return irs.RDBMSInfo{}, errors.New("DBSpec is required (Memory in MB)")
 	}
-	if rdbmsReqInfo.StorageSize == "" {
-		return irs.RDBMSInfo{}, errors.New("StorageSize is required (in GB)")
+	if rdbmsReqInfo.StorageSizeGiB == "" {
+		return irs.RDBMSInfo{}, errors.New("StorageSizeGiB is required")
 	}
 	if rdbmsReqInfo.MasterUserPassword == "" {
 		return irs.RDBMSInfo{}, errors.New("MasterUserPassword is required")
@@ -404,9 +405,9 @@ func (handler *TencentRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs
 	}
 
 	// Parse storage size (volume in GB)
-	volume, err := strconv.ParseInt(rdbmsReqInfo.StorageSize, 10, 64)
+	volume, err := strconv.ParseInt(rdbmsReqInfo.StorageSizeGiB, 10, 64)
 	if err != nil {
-		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSize: %s", rdbmsReqInfo.StorageSize)
+		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSizeGiB: %s", rdbmsReqInfo.StorageSizeGiB)
 	}
 
 	request := cdb.NewCreateDBInstanceHourRequest()
@@ -932,7 +933,7 @@ func (handler *TencentRDBMSHandler) convertToRDBMSInfo(inst *cdb.InstanceInfo) i
 
 	// Storage
 	if inst.Volume != nil {
-		rdbmsInfo.StorageSize = strconv.FormatInt(*inst.Volume, 10)
+		rdbmsInfo.StorageSizeGiB = strconv.FormatInt(*inst.Volume, 10)
 	}
 	// DiskType: actual storage disk type (CLOUD_HSSD, CLOUD_SSD).
 	// Only returned for cloud disk instances; empty for local SSD instances.

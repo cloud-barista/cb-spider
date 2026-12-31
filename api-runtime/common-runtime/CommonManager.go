@@ -1491,6 +1491,7 @@ func fetchResourceInfoList(handler interface{}, rsType cres.RSType) ([]interface
 		// instead), so the same master-credential redaction has to be repeated here.
 		for _, info := range infoList {
 			redactRDBMSMasterCredentials(info)
+			cres.FillRDBMSStorageSize(info)
 		}
 		return convertToInterfaceSlice(infoList), err
 	case cres.PUBLICIP:
@@ -2023,6 +2024,7 @@ func GetCSPResourceInfo(connectionName string, rsType string, systemID string) (
 			cblog.Error(err)
 			return nil, err
 		}
+		cres.FillRDBMSStorageSize(&result)
 		jsonResult, _ = json.Marshal(result)
 
 	case PUBLICIP:

@@ -510,7 +510,7 @@
                 </td>
                 <td class="rdbms-detail">
                     <b>Spec:</b> {{$db.DBSpec}}<br>
-                    <b>Storage:</b> {{$db.StorageSize}} GB{{if $db.StorageType}} ({{$db.StorageType}}){{end}}
+                    <b>Storage:</b> {{$db.StorageSizeGiB}} GiB{{if $db.StorageType}} ({{$db.StorageType}}){{end}}
                 </td>
                 <td>
                     {{range $tag := $db.TagList}}
@@ -594,7 +594,7 @@
                             <th>SecurityGroup</th>
                             <th>Version</th>
                             <th>DB Spec</th>
-                            <th>Storage (GB)</th>
+                            <th>Storage (GiB)</th>
                             <th>Master User</th>
                             <th>Password</th>
                         </tr>
@@ -1122,7 +1122,7 @@
                     DBEngine: engine,
                     DBEngineVersion: value('.create-version'),
                     DBSpec: value('.create-spec'),
-                    StorageSize: storage.disabled ? undefined : storage.value,
+                    StorageSizeGiB: storage.disabled ? undefined : storage.value,
                     SubnetNames: subnets.length ? subnets : undefined,
                     SecurityGroupNames: sg ? [sg] : undefined,
                     MasterUserName: value('.create-user'),
@@ -1141,7 +1141,7 @@
             return;
         }
         const summary = tasks.map(t => `${t.connName}: ${engine} ${t.reqInfo.DBEngineVersion}, ${t.reqInfo.DBSpec}` +
-            (t.reqInfo.StorageSize ? `, ${t.reqInfo.StorageSize}GB` : '') +
+            (t.reqInfo.StorageSizeGiB ? `, ${t.reqInfo.StorageSizeGiB}GiB` : '') +
             (t.provider === NCP_NO_PUBLIC_ACCESS ? ` (no Public Access${t.reqInfo.NCPAutoOpenACG ? ', ACG opened' : ''})` : '')).join('\n  - ');
         if (!confirm(`Create RDBMS "${rdbmsName}" in ${tasks.length} connection(s)? An RDBMS takes several minutes or more to create and is charged by the CSP.\n\n  - ${summary}` +
             (skipped.length ? `\n\nSkipped:\n  - ${skipped.join('\n  - ')}` : '') +
@@ -1212,7 +1212,7 @@
         ]));
         tr.appendChild(detail(el('td', 'rdbms-detail'), [
             ['Spec', db.DBSpec || ''],
-            ['Storage', `${db.StorageSize || ''} GB${db.StorageType ? ` (${db.StorageType})` : ''}`]
+            ['Storage', `${db.StorageSizeGiB || ''} GiB${db.StorageType ? ` (${db.StorageType})` : ''}`]
         ]));
 
         const tagTd = el('td');

@@ -50,14 +50,14 @@ for test_case in "${TEST_CASES[@]}"; do
     \"DBEngineVersion\": \"8.0\",
     \"DBSpec\": \"${db_instance_spec}\",
     \"StorageType\": \"${storage_type}\",
-    \"StorageSize\": \"${db_storage_size}\",
+    \"StorageSizeGiB\": \"${db_storage_size}\",
     \"MasterUserName\": \"myadmin\",
     \"MasterUserPassword\": \"Password123!\",
     \"PublicAccess\": true
   }
 }"
 
-    echo "[${CSP_NAME}] Launching: StorageType='${storage_type}' Spec='${db_instance_spec}' Size=${db_storage_size}GB (RDBMS: ${rdbms_name})"
+    echo "[${CSP_NAME}] Launching: StorageType='${storage_type}' Spec='${db_instance_spec}' Size=${db_storage_size}GiB (RDBMS: ${rdbms_name})"
     (
         export CSP_NAME="${CSP_NAME}"
         export CONNECTION_NAME="${CONNECTION_NAME}"

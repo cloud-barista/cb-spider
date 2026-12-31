@@ -99,19 +99,19 @@ curl -u admin:**** -sX POST http://localhost:1024/spider/securitygroup \
 
 Every CSP creates a MySQL instance named `cb-spider-mysql-test`.
 
-StorageType is not specified for this test, so each CSP falls back to its own default. The result table's Storage column shows this as `size|type` (e.g. `100GB|gp2`).
+StorageType is not specified for this test, so each CSP falls back to its own default. The result table's Storage column shows this as `size|type` (e.g. `100GiB|gp2`).
 
 | CSP | Engine Version | Instance Spec | Storage | Subnet Required |
 |-----|---------------|---------------|---------|-----------------|
-| AWS | 8.0 | db.t3.medium | 100GB | Yes (2, in different AZs) |
-| Azure | 8.0.21 | Standard_B1ms | 20GB | Not used |
-| GCP | 8.0 | db-custom-2-8192 | 20GB | Not used |
-| Alibaba | 8.0 | mysql.n4.large.1 | 20GB | Yes |
-| Tencent | 8.0 | 8000 (MB) | 50GB | Yes |
-| IBM | 8.4 | multitenant | 30GB | Not used |
-| OpenStack | 8.4 | m1.small | 20GB | Not used |
+| AWS | 8.0 | db.t3.medium | 100 GiB | Yes (2, in different AZs) |
+| Azure | 8.0.21 | Standard_B1ms | 20 GiB | Not used |
+| GCP | 8.0 | db-custom-2-8192 | 20 GiB | Not used |
+| Alibaba | 8.0 | mysql.n4.large.1 | 20 GiB | Yes |
+| Tencent | 8.0 | 8000 (MB) | 50 GiB | Yes |
+| IBM | 8.4 | multitenant | 30 GiB | Not used |
+| OpenStack | 8.4 | m1.small | 20 GiB | Not used |
 | NCP | 8.0.36 | SVR.VDBAS.AMD.STAND.C002.M008.NET.SSD.B050.G003 | Managed by CSP | Yes |
-| NHN | MYSQL_V8408 | m2.c2m4 | 20GB | Yes |
+| NHN | MYSQL_V8408 | m2.c2m4 | 20 GiB | Yes |
 
 > **NHN note**: NHN Cloud RDS requires a dedicated "DB Security Group" — separate from the VPC security group — before external access is possible. `nhn-rdbms-test.sh` sets `"NHNAutoOpenDBSecurityGroup": true`, which auto-creates a fully open (`0.0.0.0/0`) DB Security Group and auto-deletes it along with the instance. This is purely a convenience for testing; in production, configure a DB Security Group that allows only specific CIDRs via the NHN console/API.
 
@@ -157,9 +157,9 @@ Run this before the RDBMS creation tests (only needs to be run once — it's ide
 ```
 CSP          | Status      | Engine   | Version      | Spec                     | Storage                  | Endpoint                                 | PublicAccess | Elapsed
 ---
-AWS          | Available   | mysql    | 8.0.45       | db.t3.medium             | 100GB|gp2                | xxx.rds.amazonaws.com:3306               | true         | 8m39s
-AZURE        | Available   | mysql    | 8.0.21       | Standard_B1ms            | 20GB|N/A                 | xxx.mysql.database.azure.com:3306        | true         | 5m35s
-GCP          | Available   | mysql    | 8.0          | db-custom-2-8192         | 20GB|PD_SSD              | xxx.cloudsql.google.com:3306             | true         | 3m58s
+AWS          | Available   | mysql    | 8.0.45       | db.t3.medium             | 100GiB|gp2               | xxx.rds.amazonaws.com:3306               | true         | 8m39s
+AZURE        | Available   | mysql    | 8.0.21       | Standard_B1ms            | 20GiB|N/A                | xxx.mysql.database.azure.com:3306        | true         | 5m35s
+GCP          | Available   | mysql    | 8.0          | db-custom-2-8192         | 20GiB|PD_SSD             | xxx.cloudsql.google.com:3306             | true         | 3m58s
 ...
 ```
 
@@ -325,7 +325,7 @@ See each subdirectory's README for full details.
 | AWS | SubnetGroup creation requires **2 or more subnets in different AZs**. The `sg-01` security group must be pre-created |
 | Tencent | `DBSpec` specifies memory size in MB (e.g. `8000` = 8GB) |
 | IBM | StorageType cannot be specified (SupportsStorageTypeSelection=false) |
-| NCP | StorageSize/StorageType cannot be specified (managed automatically by the CSP). Only the G3 (KVM) generation is supported. A public domain must be requested separately via the console after creation |
+| NCP | StorageSizeGiB/StorageType cannot be specified (managed automatically by the CSP). Only the G3 (KVM) generation is supported. A public domain must be requested separately via the console after creation |
 
 ## Test Results
 
@@ -337,15 +337,15 @@ See each subdirectory's README for full details.
 =================================================================================================================================================================================
 CSP          | Status      | Engine   | Version      | Spec                     | Storage                  | Endpoint                                 | PublicAccess | Elapsed
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-AWS          | Available   | mysql    | 8.0.46       | db.t3.medium             | 100GB|gp2                | cb-spider-mysql-test-***.ap-southeast-2.rds.amazonaws.com:3306          | true         | 5m11s
-AZURE        | Available   | mysql    | 8.0.21       | Standard_B1ms            | 20GB|Premium_LRS         | cb-spider-mysql-test-***.mysql.database.azure.com:3306                  | true         | 5m38s
-GCP          | Available   | mysql    | 8.0          | db-custom-2-8192         | 20GB|PD_SSD              | *.*.*.*:3306                             | true         | 4m0s
-ALIBABA      | Available   | mysql    | 8.0          | mysql.n4.large.1         | 20GB|cloud_essd          | *.*.*.*:3306                             | true         | 2m32s
-TENCENT      | Available   | mysql    | 8.0          | 8000                     | 50GB|local_ssd           | bj-cdb-***.sql.tencentcdb.com:20137      | true         | 7m48s
-IBM          | Available   | mysql    | 8.4          | multitenant              | 30GB|NA                  | ***.databases.appdomain.cloud:32251      | true         | 5m31s
-OPENSTACK    | Available   | mysql    | 8.4          | m1.small                 | 20GB|NA                  | *.*.*.*:3306                             | true         | 4m31s
-NCP          | Available   | mysql    | MYSQL8.0.36  | SVR.VDBAS.AMD.STAND.C002.M008.NET.SSD.B050.G003 | 10GB|SSD                 | db-***.vpc-cdb.ntruss.com:3306           | N/A          | 11m24s
-NHN          | Available   | mysql    | MYSQL_V8408  | m2.c2m4                  | 20GB|General SSD         | ***.external.kr1.mysql.rds.nhncloudservice.com:3306                     | true         | 11m22s
+AWS          | Available   | mysql    | 8.0.46       | db.t3.medium             | 100GiB|gp2               | cb-spider-mysql-test-***.ap-southeast-2.rds.amazonaws.com:3306          | true         | 5m11s
+AZURE        | Available   | mysql    | 8.0.21       | Standard_B1ms            | 20GiB|Premium_LRS        | cb-spider-mysql-test-***.mysql.database.azure.com:3306                  | true         | 5m38s
+GCP          | Available   | mysql    | 8.0          | db-custom-2-8192         | 20GiB|PD_SSD             | *.*.*.*:3306                             | true         | 4m0s
+ALIBABA      | Available   | mysql    | 8.0          | mysql.n4.large.1         | 20GiB|cloud_essd         | *.*.*.*:3306                             | true         | 2m32s
+TENCENT      | Available   | mysql    | 8.0          | 8000                     | 50GiB|local_ssd          | bj-cdb-***.sql.tencentcdb.com:20137      | true         | 7m48s
+IBM          | Available   | mysql    | 8.4          | multitenant              | 30GiB|NA                 | ***.databases.appdomain.cloud:32251      | true         | 5m31s
+OPENSTACK    | Available   | mysql    | 8.4          | m1.small                 | 20GiB|NA                 | *.*.*.*:3306                             | true         | 4m31s
+NCP          | Available   | mysql    | MYSQL8.0.36  | SVR.VDBAS.AMD.STAND.C002.M008.NET.SSD.B050.G003 | 10GiB|SSD                | db-***.vpc-cdb.ntruss.com:3306           | N/A          | 11m24s
+NHN          | Available   | mysql    | MYSQL_V8408  | m2.c2m4                  | 20GiB|General SSD        | ***.external.kr1.mysql.rds.nhncloudservice.com:3306                     | true         | 11m22s
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Failed : 0
 ```
