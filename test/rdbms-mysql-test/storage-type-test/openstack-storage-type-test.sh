@@ -57,7 +57,7 @@ while IFS= read -r storage_type; do
     \"DBEngineVersion\": \"8.4\",
     \"DBSpec\": \"m1.small\",
     \"StorageType\": \"${storage_type}\",
-    \"StorageSize\": \"20\",
+    \"StorageSizeGiB\": \"20\",
     \"MasterUserName\": \"myadmin\",
     \"MasterUserPassword\": \"Password123!\",
     \"PublicAccess\": true

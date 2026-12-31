@@ -17,7 +17,7 @@ export CREATE_JSON='{
     "DBEngine": "mysql",
     "DBEngineVersion": "8.4",
     "DBSpec": "multitenant",
-    "StorageSize": "30",
+    "StorageSizeGiB": "30",
     "MasterUserName": "admin",
     "MasterUserPassword": "Passwordspider123",
     "PublicAccess": true,

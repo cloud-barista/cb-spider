@@ -19,7 +19,7 @@ export CREATE_JSON='{
     "DBEngine": "mariadb",
     "DBEngineVersion": "MARIADB_V101118",
     "DBSpec": "m2.c2m4",
-    "StorageSize": "20",
+    "StorageSizeGiB": "20",
     "MasterUserName": "myadmin",
     "MasterUserPassword": "Password123!",
     "PublicAccess": true

@@ -349,7 +349,7 @@ func (handler *NhnCloudRDBMSHandler) GetMetaInfo(dbEngine string) (irs.RDBMSMeta
 		LoggingError(callLogInfo, err)
 		return irs.RDBMSMetaInfo{}, err
 	}
-	metaInfo.MarkStatic("StorageSizeRangeGB", "NHN Cloud RDS API does not expose a storage size range; fixed at 20-2048GB for both mysql and mariadb. No unit conversion is applied because the value is not derived from any CSP-reported unit.")
+	metaInfo.MarkStatic("StorageSizeRangeGiB", "NHN Cloud RDS API does not expose a storage size range; fixed at the documented 20-2048 GB for both mysql and mariadb. NHN labels storage sizes GB without a byte-level definition; taken as GiB (NHN Cloud is OpenStack-based, and Cinder sizes are GiB).")
 
 	LoggingInfo(callLogInfo, start)
 	return metaInfo, nil
@@ -657,17 +657,17 @@ func (handler *NhnCloudRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (ir
 		return irs.RDBMSInfo{}, errors.New("DBEngineVersion is required (use the value from MetaInfo, e.g. MYSQL_V8032)")
 	case rdbmsReqInfo.DBSpec == "":
 		return irs.RDBMSInfo{}, errors.New("DBSpec (NHN DB flavor UUID) is required")
-	case rdbmsReqInfo.StorageSize == "":
-		return irs.RDBMSInfo{}, errors.New("StorageSize is required")
+	case rdbmsReqInfo.StorageSizeGiB == "":
+		return irs.RDBMSInfo{}, errors.New("StorageSizeGiB is required")
 	case rdbmsReqInfo.MasterUserName == "":
 		return irs.RDBMSInfo{}, errors.New("MasterUserName is required")
 	case rdbmsReqInfo.MasterUserPassword == "":
 		return irs.RDBMSInfo{}, errors.New("MasterUserPassword is required")
 	}
 
-	storageSize, err := strconv.Atoi(rdbmsReqInfo.StorageSize)
+	storageSize, err := strconv.Atoi(rdbmsReqInfo.StorageSizeGiB)
 	if err != nil {
-		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSize '%s': %w", rdbmsReqInfo.StorageSize, err)
+		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSizeGiB '%s': %w", rdbmsReqInfo.StorageSizeGiB, err)
 	}
 
 	// Subnet UUID required for NHN RDS network placement
@@ -1662,8 +1662,8 @@ func convertNhnRDSInstanceToRDBMSInfo(inst nhnRDSDBInstance, ownerVPCName string
 		DBSpec:          e.DBFlavorName,
 		DBInstanceType:  "NA",
 
-		StorageType: storageType,
-		StorageSize: strconv.Itoa(storageSize),
+		StorageType:    storageType,
+		StorageSizeGiB: strconv.Itoa(storageSize),
 
 		SubnetIIDs: subnetIIDs,
 

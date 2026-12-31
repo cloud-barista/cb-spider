@@ -95,7 +95,7 @@ status=$(echo "${info}"     | jq -r '.Status           // "N/A"')
 engine=$(echo "${info}"     | jq -r '.DBEngine         // "N/A"')
 version=$(echo "${info}"    | jq -r '.DBEngineVersion  // "N/A"')
 spec=$(echo "${info}"       | jq -r '.DBSpec   // "N/A"')
-storage=$(echo "${info}"      | jq -r '.StorageSize  // "N/A"')
+storage=$(echo "${info}"      | jq -r '.StorageSizeGiB // "N/A"')
 storage_type=$(echo "${info}" | jq -r '.StorageType  // "N/A"')
 ep_addr=$(echo "${info}"      | jq -r '.Endpoint     // "N/A"')
 ep_port=$(echo "${info}"    | jq -r '.Port             // "N/A"')
@@ -115,6 +115,6 @@ echo "[${CSP_NAME}] Done. Endpoint: ${endpoint_display} (total elapsed: ${elapse
 mkdir -p "$(dirname "${RESULT_FILE}")"
 
 # Write pipe-separated result line
-# Format: CSP|Status|Engine|Version|Spec|Storage(GB)|StorageType|Endpoint|PublicAccess|Elapsed
-echo "${CSP_NAME}|${status}|${engine}|${version}|${spec}|${storage}GB|${storage_type}|${endpoint_display}|${pub_access}|${elapsed_fmt}" \
+# Format: CSP|Status|Engine|Version|Spec|Storage(GiB)|StorageType|Endpoint|PublicAccess|Elapsed
+echo "${CSP_NAME}|${status}|${engine}|${version}|${spec}|${storage}GiB|${storage_type}|${endpoint_display}|${pub_access}|${elapsed_fmt}" \
   > "${RESULT_FILE}"

@@ -2,7 +2,7 @@
 
 # AWS RDBMS StorageType Test Script (MariaDB)
 # Fetches StorageTypeOptions from rdbmsmetainfo and runs one test per type in parallel.
-# Note: io1/io2 require StorageSize >= 100. SubnetGroup requires 2+ subnets in different AZs.
+# Note: io1/io2 require StorageSizeGiB >= 100. SubnetGroup requires 2+ subnets in different AZs.
 
 CSP_NAME="AWS"
 CONNECTION_NAME="aws-config01"
@@ -63,7 +63,7 @@ while IFS= read -r storage_type; do
     \"DBEngineVersion\": \"10.6\",
     \"DBSpec\": \"db.t3.medium\",
     \"StorageType\": \"${storage_type}\",
-    \"StorageSize\": \"${storage_size}\",
+    \"StorageSizeGiB\": \"${storage_size}\",
     ${iops_field}
     \"SubnetNames\": [\"subnet-01\", \"subnet-02\"],
     \"SecurityGroupNames\": [\"sg-01\"],

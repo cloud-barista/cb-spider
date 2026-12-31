@@ -50,8 +50,8 @@ while IFS= read -r storage_type; do
     log_file="${LOG_DIR}/log_alibaba_${st_safe}.txt"
 
     # Alibaba per-StorageType configuration:
-    #   cloud_essd2 (ESSD PL2): mysql.n2.small.2c, min 500 GB
-    #   cloud_essd3 (ESSD PL3): mysql.n2.small.2c, min 1500 GB
+    #   cloud_essd2 (ESSD PL2): mysql.n2.small.2c, min 500 GiB
+    #   cloud_essd3 (ESSD PL3): mysql.n2.small.2c, min 1500 GiB
     #   local_ssd (Premium Local SSD): rds.mysql.* family
     case "${storage_type}" in
         cloud_essd2) db_instance_spec="mysql.n2.small.2c";  db_storage_size="500"  ;;
@@ -70,7 +70,7 @@ while IFS= read -r storage_type; do
     \"DBEngineVersion\": \"8.0\",
     \"DBSpec\": \"${db_instance_spec}\",
     \"StorageType\": \"${storage_type}\",
-    \"StorageSize\": \"${db_storage_size}\",
+    \"StorageSizeGiB\": \"${db_storage_size}\",
     \"MasterUserName\": \"myadmin\",
     \"MasterUserPassword\": \"Password123!\",
     \"PublicAccess\": true

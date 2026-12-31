@@ -734,8 +734,8 @@ definitions:
           type: string
         type: object
       KeyValueList:
-        description: CSP-specific extras (e.g. raw source value/unit, IOPS, architecture,
-          reference price)
+        description: 'CSP-specific extras, for reference: CSP native field names and
+          values as the CSP returns them'
         items:
           $ref: '#/definitions/spider.KeyValue'
         type: array
@@ -755,10 +755,16 @@ definitions:
       StorageSizeRangeGB:
         allOf:
         - $ref: '#/definitions/spider.StorageSizeRange'
+        description: Same range in decimal GB (10^9 bytes), derived by the Spider
+          server from StorageSizeRangeGiB
+      StorageSizeRangeGiB:
+        allOf:
+        - $ref: '#/definitions/spider.StorageSizeRange'
         description: |-
-          StorageSizeRangeGB is the valid StorageSize range (GB) the caller may request for
-          THIS spec when creating a database instance — NOT a disk built into the spec.
-          {-1,-1} means "no per-spec constraint known" (falls back to RDBMSMetaInfo.StorageSizeRangeGB).
+          StorageSizeRangeGiB is the valid storage size range (GiB, 2^30 bytes) the caller may request
+          for THIS spec when creating a database instance — NOT a disk built into the spec. Set by the driver.
+          {-1,-1} means "no per-spec constraint known" (falls back to RDBMSMetaInfo.StorageSizeRangeGiB).
+          StorageSizeRangeGB is the same range in decimal GB (10^9 bytes), derived by the Spider server.
       VCpu:
         allOf:
         - $ref: '#/definitions/spider.VCpuInfo'
@@ -1932,8 +1938,8 @@ definitions:
         additionalProperties:
           $ref: '#/definitions/spider.RDBMSDataSource'
         description: |-
-          DataSource records, per field name (e.g. "StorageTypeOptions", "StorageSizeRangeGB",
-          or "StorageSizeRangeGB.Min"/"StorageSizeRangeGB.Max" for a partially-static range),
+          DataSource records, per field name (e.g. "StorageTypeOptions", "StorageSizeRangeGiB",
+          or "StorageSizeRangeGiB.Min"/"StorageSizeRangeGiB.Max" for a partially-static range),
           whether that field's value above was obtained live from the CSP API ("API") or is
           a fixed value ("Static") for this response. A field with no entry here is "API".
         type: object
@@ -1954,10 +1960,15 @@ definitions:
       StorageSizeRangeGB:
         allOf:
         - $ref: '#/definitions/spider.StorageSizeRange'
-        description: Min/Max storage size in decimal GB (10^9 bytes) for the requested
-          DB engine. Converted from the CSP's native unit when that unit is objectively
-          known (see GiBToGB); left unconverted, with a DataSourceNotes caveat, when
-          the native unit cannot be confirmed.
+        description: Same range in decimal GB (10^9 bytes), derived by the Spider
+          server from StorageSizeRangeGiB
+      StorageSizeRangeGiB:
+        allOf:
+        - $ref: '#/definitions/spider.StorageSizeRange'
+        description: |-
+          StorageSizeRangeGiB is the Min/Max storage size in GiB (2^30 bytes) for the requested DB engine,
+          set by the driver. StorageSizeRangeGB is the same range in decimal GB (10^9 bytes), derived by
+          the Spider server from StorageSizeRangeGiB (see FillRDBMSMetaStorageSizeRangeGB).
       StorageTypeOptions:
         description: Available storage types for the requested DB engine
         example:
@@ -2228,11 +2239,11 @@ definitions:
   spider.StorageSizeRange:
     properties:
       Max:
-        description: Maximum storage in GB
+        description: Maximum storage size
         example: 65536
         type: integer
       Min:
-        description: Minimum storage in GB
+        description: Minimum storage size
         example: 20
         type: integer
     type: object
@@ -4636,7 +4647,14 @@ definitions:
               type: string
             type: array
           StorageSize:
-            description: in GB
+            description: Legacy alias of StorageSizeGiB (same GiB value), kept for
+              backward compatibility
+            example: "100"
+            type: string
+          StorageSizeGiB:
+            description: |-
+              StorageSizeGiB: storage size in GiB (2^30 bytes). StorageSize: legacy alias of StorageSizeGiB
+              (same GiB value), kept for backward compatibility. Set either one; if both are set, they must be equal.
             example: "100"
             type: string
           StorageType:
@@ -4665,7 +4683,6 @@ definitions:
         - MasterUserName
         - MasterUserPassword
         - Name
-        - StorageSize
         - VPCName
         type: object
     required:
@@ -4813,6 +4830,12 @@ definitions:
         - $ref: '#/definitions/spider.RDBMSStatus'
         example: Available
       StorageSize:
+        description: Legacy alias of StorageSizeGiB (same GiB value), kept for backward
+          compatibility
+        example: "100"
+        type: string
+      StorageSizeGiB:
+        description: Storage size in GiB (2^30 bytes)
         example: "100"
         type: string
       StorageType:

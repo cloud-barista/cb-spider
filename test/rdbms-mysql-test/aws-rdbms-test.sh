@@ -17,7 +17,7 @@ export CREATE_JSON='{
     "DBEngine": "mysql",
     "DBEngineVersion": "8.0",
     "DBSpec": "db.t3.medium",
-    "StorageSize": "100",
+    "StorageSizeGiB": "100",
     "SubnetNames": ["subnet-01", "subnet-02"],
     "SecurityGroupNames": ["sg-01"],
     "MasterUserName": "myadmin",

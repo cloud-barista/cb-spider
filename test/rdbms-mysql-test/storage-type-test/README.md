@@ -195,12 +195,12 @@ tail -f /tmp/st_test_<PID>/logs/log_aws.txt
 
 ### AWS
 
-| StorageType | DBSpec | StorageSize | Iops |
+| StorageType | DBSpec | StorageSizeGiB | Iops |
 |-------------|---------------|-------------|------|
-| gp2 | db.t3.medium | 100 GB | - |
-| gp3 | db.t3.medium | 100 GB | - |
-| io1 | db.t3.medium | 100 GB | **3000 (required)** |
-| io2 | db.t3.medium | 100 GB | **3000 (required)** |
+| gp2 | db.t3.medium | 100 GiB | - |
+| gp3 | db.t3.medium | 100 GiB | - |
+| io1 | db.t3.medium | 100 GiB | **3000 (required)** |
+| io2 | db.t3.medium | 100 GiB | **3000 (required)** |
 
 - StorageTypeOptions: fetched dynamically from the metainfo API
 - Connection: `aws-config01`
@@ -210,7 +210,7 @@ tail -f /tmp/st_test_<PID>/logs/log_aws.txt
 
 **Special notes**
 - io1/io2: the `Iops` field is required (Iops is AWS io1/io2-only)
-- StorageSize: io1/io2 require a minimum of 100 GB
+- StorageSizeGiB: io1/io2 require a minimum of 100 GiB
 
 ---
 
@@ -218,13 +218,13 @@ tail -f /tmp/st_test_<PID>/logs/log_aws.txt
 
 GCP's StorageType is fixed by machine series, so 5 combinations are explicitly specified.
 
-| StorageType | DBSpec | StorageSize | Edition | Machine Series |
+| StorageType | DBSpec | StorageSizeGiB | Edition | Machine Series |
 |-------------|---------------|-------------|---------|---------------|
-| PD_SSD | db-perf-optimized-N-4 | 10 GB | Enterprise Plus | N2 |
-| PD_SSD | db-custom-2-8192 | 10 GB | Enterprise | Shared/Dedicated core |
-| PD_HDD | db-custom-2-8192 | 10 GB | Enterprise | Shared/Dedicated core |
-| HYPERDISK_BALANCED | db-c4a-highmem-4 | 20 GB | Enterprise Plus | C4A |
-| HYPERDISK_BALANCED | db-custom-N4-2-4096 | 20 GB | Enterprise | N4 |
+| PD_SSD | db-perf-optimized-N-4 | 10 GiB | Enterprise Plus | N2 |
+| PD_SSD | db-custom-2-8192 | 10 GiB | Enterprise | Shared/Dedicated core |
+| PD_HDD | db-custom-2-8192 | 10 GiB | Enterprise | Shared/Dedicated core |
+| HYPERDISK_BALANCED | db-c4a-highmem-4 | 20 GiB | Enterprise Plus | C4A |
+| HYPERDISK_BALANCED | db-custom-N4-2-4096 | 20 GiB | Enterprise | N4 |
 
 - Connection: `gcp-iowa-config`
 - Region: `us-central1` / Zone: `us-central1-a`
@@ -235,19 +235,19 @@ GCP's StorageType is fixed by machine series, so 5 combinations are explicitly s
 - N2/C4A machine types automatically get Edition=ENTERPRISE_PLUS set (handled internally by the driver)
 - For N2 (`db-perf-optimized-N-*`), C4A (`db-c4a-highmem-*`), and N4 (`db-custom-N4-*`): StorageType is not passed to the API — it's determined automatically by the machine series
 - GCP's metainfo StorageTypeOptions includes HYPERDISK_BALANCED, but it's selected via machine series rather than direct specification
-- HYPERDISK_BALANCED requires a minimum StorageSize of 20 GB
+- HYPERDISK_BALANCED requires a minimum StorageSizeGiB of 20 GiB
 
 ---
 
 ### Alibaba
 
-| StorageType | DBSpec | StorageSize | Notes |
+| StorageType | DBSpec | StorageSizeGiB | Notes |
 |-------------|---------------|-------------|------|
-| cloud_auto | mysql.n4.large.1 | 20 GB | |
-| cloud_essd | mysql.n4.large.1 | 20 GB | ESSD PL1 |
-| cloud_essd2 | mysql.n2.small.2c | **500 GB** | ESSD PL2, minimum 500 GB |
-| cloud_essd3 | mysql.n2.small.2c | **1500 GB** | ESSD PL3, minimum 1500 GB |
-| local_ssd | rds.mysql.t1.small | 20 GB | Premium Local SSD, only available on the rds.mysql.* family |
+| cloud_auto | mysql.n4.large.1 | 20 GiB | |
+| cloud_essd | mysql.n4.large.1 | 20 GiB | ESSD PL1 |
+| cloud_essd2 | mysql.n2.small.2c | **500 GiB** | ESSD PL2, minimum 500 GiB |
+| cloud_essd3 | mysql.n2.small.2c | **1500 GiB** | ESSD PL3, minimum 1500 GiB |
+| local_ssd | rds.mysql.t1.small | 20 GiB | Premium Local SSD, only available on the rds.mysql.* family |
 
 - StorageTypeOptions: fetched dynamically from the metainfo API
 - Connection: `alibaba-beijing-config`
@@ -262,12 +262,12 @@ GCP's StorageType is fixed by machine series, so 5 combinations are explicitly s
 
 ### Tencent
 
-| StorageType | DBSpec | StorageSize |
+| StorageType | DBSpec | StorageSizeGiB |
 |-------------|---------------|-------------|
-| local_ssd | 8000 (MB) | 50 GB |
-| CLOUD_HSSD | 8000 (MB) | 50 GB |
-| CLOUD_SSD | 8000 (MB) | 50 GB |
-| CLOUD_PREMIUM | 8000 (MB) | 50 GB |
+| local_ssd | 8000 (MB) | 50 GiB |
+| CLOUD_HSSD | 8000 (MB) | 50 GiB |
+| CLOUD_SSD | 8000 (MB) | 50 GiB |
+| CLOUD_PREMIUM | 8000 (MB) | 50 GiB |
 
 - StorageTypeOptions: fetched dynamically from the metainfo API
 - Connection: `tencent-beijing3-config`
@@ -293,10 +293,10 @@ GCP's StorageType is fixed by machine series, so 5 combinations are explicitly s
 
 ### OpenStack
 
-| StorageType | DBSpec | StorageSize |
+| StorageType | DBSpec | StorageSizeGiB |
 |-------------|---------------|-------------|
-| __DEFAULT__ | m1.small | 20 GB |
-| RBD | m1.small | 20 GB |
+| __DEFAULT__ | m1.small | 20 GiB |
+| RBD | m1.small | 20 GiB |
 
 - Connection: `openstack-config01`
 - Region: `RegionOne` / Zone: `nova`
@@ -307,10 +307,10 @@ GCP's StorageType is fixed by machine series, so 5 combinations are explicitly s
 
 ### NHN
 
-| StorageType | DBSpec | StorageSize |
+| StorageType | DBSpec | StorageSizeGiB |
 |-------------|---------------|-------------|
-| General HDD | m2.c2m4 | 20 GB |
-| General SSD | m2.c2m4 | 20 GB |
+| General HDD | m2.c2m4 | 20 GiB |
+| General SSD | m2.c2m4 | 20 GiB |
 
 - StorageTypeOptions: fetched dynamically from the NHN Cloud RDS API
 - Connection: `nhn-korea-pangyo1-config`

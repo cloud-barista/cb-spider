@@ -67,12 +67,7 @@ func (handler *AzureRDBMSHandler) GetMetaInfo(dbEngine string) (irs.RDBMSMetaInf
 		LoggingError(hiscallInfo, err)
 		return irs.RDBMSMetaInfo{}, fmt.Errorf("GetMetaInfo failed: %w", err)
 	}
-	// azureStorageMBToGB() only divides the raw capabilitySet value (MiB) by 1024,
-	// yielding GiB. Convert to decimal GB for RDBMSMetaInfo.StorageSizeRangeGB.
-	storageSizeRange = irs.StorageSizeRange{
-		Min: irs.GiBToGB(storageSizeRange.Min),
-		Max: irs.GiBToGB(storageSizeRange.Max),
-	}
+	// storageSizeRange is in GiB: azureStorageMiBToGiB() divides the raw capabilitySet value (MiB) by 1024.
 
 	// Azure MySQL Flexible Server provides SKU list via LocationBasedCapabilitySet API
 	instanceSpecOptions := map[string][]string{
@@ -200,34 +195,36 @@ func (handler *AzureRDBMSHandler) doCapabilitySetRequest(apiURL, bearerToken str
 	}
 	sort.Strings(skus)
 
-	var minStorageGB int64
-	var maxStorageGB int64
+	var minStorageGiB int64
+	var maxStorageGiB int64
 	for _, edition := range result.Properties.SupportedFlexibleServerEditions {
 		for _, storageEdition := range edition.SupportedStorageEditions {
 			if storageEdition.MinStorageSize > 0 {
-				minGB := azureStorageMBToGB(storageEdition.MinStorageSize)
-				if minStorageGB == 0 || minGB < minStorageGB {
-					minStorageGB = minGB
+				minGiB := azureStorageMiBToGiB(storageEdition.MinStorageSize)
+				if minStorageGiB == 0 || minGiB < minStorageGiB {
+					minStorageGiB = minGiB
 				}
 			}
 			if storageEdition.MaxStorageSize > 0 {
-				maxGB := azureStorageMBToGB(storageEdition.MaxStorageSize)
-				if maxGB > maxStorageGB {
-					maxStorageGB = maxGB
+				maxGiB := azureStorageMiBToGiB(storageEdition.MaxStorageSize)
+				if maxGiB > maxStorageGiB {
+					maxStorageGiB = maxGiB
 				}
 			}
 		}
 	}
-	if minStorageGB == 0 || maxStorageGB == 0 {
+	if minStorageGiB == 0 || maxStorageGiB == 0 {
 		return nil, nil, irs.StorageSizeRange{}, fmt.Errorf("capabilitySets response did not include storage size options")
 	}
 
-	storageSizeRange := irs.StorageSizeRange{Min: minStorageGB, Max: maxStorageGB}
+	storageSizeRange := irs.StorageSizeRange{Min: minStorageGiB, Max: maxStorageGiB}
 	return versions, skus, storageSizeRange, nil
 }
 
-func azureStorageMBToGB(storageMB int64) int64 {
-	return storageMB / 1024
+// azureStorageMiBToGiB converts a capabilitySets storage size (minStorageSize/maxStorageSize, in MiB:
+// e.g. 20480 and 16777216 for the documented 20 GiB to 16 TiB range) to GiB.
+func azureStorageMiBToGiB(storageMiB int64) int64 {
+	return storageMiB / 1024
 }
 
 func (handler *AzureRDBMSHandler) ListIID() ([]*irs.IID, error) {
@@ -281,8 +278,8 @@ func (handler *AzureRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.R
 	if rdbmsReqInfo.MasterUserPassword == "" {
 		return irs.RDBMSInfo{}, errors.New("MasterUserPassword is required")
 	}
-	if rdbmsReqInfo.StorageSize == "" {
-		return irs.RDBMSInfo{}, errors.New("StorageSize is required")
+	if rdbmsReqInfo.StorageSizeGiB == "" {
+		return irs.RDBMSInfo{}, errors.New("StorageSizeGiB is required")
 	}
 	if rdbmsReqInfo.StorageType != "" {
 		return irs.RDBMSInfo{}, errors.New("StorageType is not supported for Azure: storage type is set automatically by the CSP. See SupportsStorageTypeSelection in GetMetaInfo")
@@ -310,9 +307,9 @@ func (handler *AzureRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.R
 	resourceGroup := handler.Region.Region
 	location := handler.Region.Region
 
-	storageSizeGB, err := strconv.ParseInt(rdbmsReqInfo.StorageSize, 10, 32)
+	storageSizeGB, err := strconv.ParseInt(rdbmsReqInfo.StorageSizeGiB, 10, 32)
 	if err != nil {
-		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSize: %s", rdbmsReqInfo.StorageSize)
+		return irs.RDBMSInfo{}, fmt.Errorf("invalid StorageSizeGiB: %s", rdbmsReqInfo.StorageSizeGiB)
 	}
 	storageSizeGB32 := int32(storageSizeGB)
 
@@ -826,7 +823,7 @@ func (handler *AzureRDBMSHandler) convertToRDBMSInfo(server *armmysqlfs.Server) 
 		// Storage
 		if server.Properties.Storage != nil {
 			if server.Properties.Storage.StorageSizeGB != nil {
-				rdbmsInfo.StorageSize = strconv.FormatInt(int64(*server.Properties.Storage.StorageSizeGB), 10)
+				rdbmsInfo.StorageSizeGiB = strconv.FormatInt(int64(*server.Properties.Storage.StorageSizeGB), 10)
 			}
 			if server.Properties.Storage.StorageSKU != nil {
 				rdbmsInfo.StorageType = string(*server.Properties.Storage.StorageSKU)

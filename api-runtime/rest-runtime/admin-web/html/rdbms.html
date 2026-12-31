@@ -1109,7 +1109,7 @@
                         </tr>
                         <tr>
                             <th>Storage</th>
-                            <td>{{$rdbms.StorageSize}} GB</td>
+                            <td>{{$rdbms.StorageSizeGiB}} GiB</td>
                         </tr>
                         <tr>
                             <th>StorageType</th>
@@ -1449,7 +1449,7 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label for="storageSize">Storage (GB):</label>
+                        <label for="storageSize">Storage (GiB):</label>
                         <input type="number" id="storageSize" name="storageSize" required min="1" value="20" style="background-color: #F5F5DC; width: 65%;">
                         <small id="storageSizeHint" style="color: #666; margin-left: 10px;"></small>
                     </div>
@@ -1855,7 +1855,7 @@
                 DBEngine: dbEngine,
                 DBEngineVersion: dbEngineVersion,
                 DBSpec: dbSpec,
-                StorageSize: storageSize,
+                StorageSizeGiB: storageSize,
                 StorageType: storageType || undefined,
                 SubnetNames: selectedSubnets.length > 0 ? selectedSubnets : undefined,
                 SecurityGroupNames: selectedSecurityGroups.length > 0 ? selectedSecurityGroups : undefined,
@@ -2354,19 +2354,19 @@
             // Update Storage Size hint
             const storageSizeHint = document.getElementById('storageSizeHint');
             const storageSizeInput = document.getElementById('storageSize');
-            if (metaInfo.StorageSizeRangeGB) {
-                const min = metaInfo.StorageSizeRangeGB.Min;
-                const max = metaInfo.StorageSizeRangeGB.Max;
+            if (metaInfo.StorageSizeRangeGiB) {
+                const min = metaInfo.StorageSizeRangeGiB.Min;
+                const max = metaInfo.StorageSizeRangeGiB.Max;
                 storageSizeInput.min = min;
                 // Some CSPs report no upper quota limit as Max <= 0 ("unlimited");
                 // don't set a max attribute in that case, or the browser rejects
                 // any value as being above an invalid negative maximum.
                 if (max > 0) {
                     storageSizeInput.max = max;
-                    storageSizeHint.textContent = `(Range: ${min}-${max} GB)`;
+                    storageSizeHint.textContent = `(Range: ${min}-${max} GiB)`;
                 } else {
                     storageSizeInput.removeAttribute('max');
-                    storageSizeHint.textContent = `(Min: ${min} GB, no upper limit)`;
+                    storageSizeHint.textContent = `(Min: ${min} GiB, no upper limit)`;
                 }
                 // Set default to min if current value is out of range
                 const currentValue = parseInt(storageSizeInput.value);
@@ -2632,8 +2632,8 @@
             }).join('') + '</div>';
         }
 
-        const storageSizeText = metaInfo.StorageSizeRangeGB
-            ? `Min: ${metaInfo.StorageSizeRangeGB.Min} GB, Max: ${metaInfo.StorageSizeRangeGB.Max > 0 ? metaInfo.StorageSizeRangeGB.Max + ' GB' : 'Unlimited'}`
+        const storageSizeText = metaInfo.StorageSizeRangeGiB
+            ? `Min: ${metaInfo.StorageSizeRangeGiB.Min} GiB, Max: ${metaInfo.StorageSizeRangeGiB.Max > 0 ? metaInfo.StorageSizeRangeGiB.Max + ' GiB' : 'Unlimited'}`
             : '<span style="color:#888;">N/A</span>';
 
         content.innerHTML = `

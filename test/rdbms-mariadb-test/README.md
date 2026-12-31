@@ -57,10 +57,10 @@ The instance name used throughout is `cb-spider-mariadb-test`.
 
 | CSP | Engine | Version | Spec | Storage |
 |-----|--------|---------|------|---------|
-| AWS | mariadb | 10.6 | db.t3.medium | 100GB |
-| Alibaba | mariadb | 10.6 | Resolved dynamically from metainfo (e.g. `mariadb.n2.medium.2c`; falls back to `rds.mariadb.s4.large` if the lookup fails) | 20GB |
-| OpenStack | mariadb | 11.4 | m1.small | 20GB |
-| NHN | mariadb | MARIADB_V101118 | m2.c2m4 | 20GB |
+| AWS | mariadb | 10.6 | db.t3.medium | 100 GiB |
+| Alibaba | mariadb | 10.6 | Resolved dynamically from metainfo (e.g. `mariadb.n2.medium.2c`; falls back to `rds.mariadb.s4.large` if the lookup fails) | 20 GiB |
+| OpenStack | mariadb | 11.4 | m1.small | 20 GiB |
+| NHN | mariadb | MARIADB_V101118 | m2.c2m4 | 20 GiB |
 
 > **NHN note**: NHN Cloud RDS requires a dedicated "DB Security Group" — separate from the VPC Security Group — before external access is possible. `nhn-rdbms-test.sh` sets `"NHNAutoOpenDBSecurityGroup": true`, which auto-creates a fully open (`0.0.0.0/0`) DB Security Group and removes it automatically when the instance is deleted. This is purely a testing convenience; in production, configure a DB Security Group through the NHN console/API that allows only specific CIDRs.
 
@@ -184,10 +184,10 @@ A full run of `./all_test.sh` passed every step for all 4 CSPs (AWS/Alibaba/Open
 =================================================================================================================================================================================
 CSP          | Status      | Engine   | Version      | Spec                     | Storage                  | Endpoint                                 | PublicAccess | Elapsed
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-AWS          | Available   | mariadb  | 10.6.27      | db.t3.medium             | 100GB|gp2                | cb-spider-mariadb-test-***.ap-southeast-2.rds.amazonaws.com:3306        | true         | 4m40s
-ALIBABA      | Available   | mariadb  | 10.6         | mariadb.n2.medium.2c     | 20GB|cloud_essd          | *.*.*.*:3306                             | true         | 3m28s
-OPENSTACK    | Available   | mariadb  | 11.4         | m1.small                 | 20GB|NA                  | *.*.*.*:3306                              | true         | 3m58s
-NHN          | Available   | mariadb  | MARIADB_V101118 | m2.c2m4                  | 20GB|General SSD         | ***.external.kr1.mariadb.rds.nhncloudservice.com:3306                   | true         | 9m53s
+AWS          | Available   | mariadb  | 10.6.27      | db.t3.medium             | 100GiB|gp2               | cb-spider-mariadb-test-***.ap-southeast-2.rds.amazonaws.com:3306        | true         | 4m40s
+ALIBABA      | Available   | mariadb  | 10.6         | mariadb.n2.medium.2c     | 20GiB|cloud_essd         | *.*.*.*:3306                             | true         | 3m28s
+OPENSTACK    | Available   | mariadb  | 11.4         | m1.small                 | 20GiB|NA                 | *.*.*.*:3306                              | true         | 3m58s
+NHN          | Available   | mariadb  | MARIADB_V101118 | m2.c2m4                  | 20GiB|General SSD        | ***.external.kr1.mariadb.rds.nhncloudservice.com:3306                   | true         | 9m53s
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Failed : 0
 ```

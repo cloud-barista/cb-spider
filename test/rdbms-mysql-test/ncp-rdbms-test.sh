@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # NCP (Naver Cloud Platform) RDBMS Test Script
-# Note: Subnet required. StorageSize and StorageType are not configurable (SupportsStorageSizeConfiguration=false, SupportsStorageTypeSelection=false).
+# Note: Subnet required. StorageSizeGiB and StorageType are not configurable (SupportsStorageSizeConfiguration=false, SupportsStorageTypeSelection=false).
 #       G3 (KVM) server generation only. Public domain must be requested via console after creation.
 # Author: CB-Spider Team
 

@@ -117,7 +117,7 @@ func (handler *TencentRDBMSHandler) fetchTencentSellConfigsForZone() ([]*cdb.Cdb
 // buildTencentDBSpecInfo converts one CdbSellConfig into DBSpecInfo.
 // Cpu/Memory/VolumeMin/VolumeMax/Iops are all directly usable: Memory is Tencent's own
 // DBSpec identity string (see resolveMemoryMBFromSpec — it is GiB*1000, not true
-// MiB, so it is converted here), and VolumeMin/Max are documented decimal GB (see
+// MiB, so it is converted here), and VolumeMin/Max are GiB (labeled "GB"; see
 // fetchCDBMetaOptions comment) so they are passed through unconverted.
 func tencentBuildDBSpecInfo(region, cbEngine string, cfg *cdb.CdbSellConfig) *irs.DBSpecInfo {
 	name := strconv.FormatInt(*cfg.Memory, 10)
@@ -136,9 +136,9 @@ func tencentBuildDBSpecInfo(region, cbEngine string, cfg *cdb.CdbSellConfig) *ir
 	// Tencent CDB's Memory field is GiB*1000 (a CDB-specific unit, not true decimal MB nor
 	// binary MiB — see resolveMemoryMBFromSpec's comment). Convert to real MiB: (Memory/1000)*1024.
 	info.MemSizeMiB = strconv.FormatInt((*cfg.Memory/1000)*1024, 10)
-	info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "RawMemoryValue(GiBx1000)", Value: name})
+	info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "Memory", Value: name})
 	if cfg.VolumeMin != nil && cfg.VolumeMax != nil {
-		info.StorageSizeRangeGB = irs.StorageSizeRange{Min: *cfg.VolumeMin, Max: *cfg.VolumeMax}
+		info.StorageSizeRangeGiB = irs.StorageSizeRange{Min: *cfg.VolumeMin, Max: *cfg.VolumeMax}
 	}
 	if cfg.Iops != nil {
 		info.KeyValueList = append(info.KeyValueList, irs.KeyValue{Key: "Iops", Value: strconv.FormatInt(*cfg.Iops, 10)})

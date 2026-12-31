@@ -13,6 +13,7 @@ package resources
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,11 +47,15 @@ const (
 // Use GetMetaInfo() to discover what each CSP supports before creating an RDBMS instance.
 // @description RDBMS Meta Information for CSP-specific capabilities
 type RDBMSMetaInfo struct {
-	DBEngine           string           `json:"DBEngine" example:"mysql"`                            // Requested DB engine name. e.g., mysql, mariadb, postgresql
-	SupportedVersions  []string         `json:"SupportedVersions" example:"8.0,8.4"`                 // Supported versions for the requested DB engine
-	DBSpecOptions      []string         `json:"DBSpecOptions,omitempty" example:"db.t3.medium,1000"` // Available DBSpec values for the requested DB engine. "NA" if CSP does not provide spec list API.
-	StorageTypeOptions []string         `json:"StorageTypeOptions,omitempty" example:"gp2,gp3,io1"`  // Available storage types for the requested DB engine
-	StorageSizeRangeGB StorageSizeRange `json:"StorageSizeRangeGB,omitempty"`                        // Min/Max storage size in decimal GB (10^9 bytes) for the requested DB engine. Converted from the CSP's native unit when that unit is objectively known (see GiBToGB); left unconverted, with a DataSourceNotes caveat, when the native unit cannot be confirmed.
+	DBEngine           string   `json:"DBEngine" example:"mysql"`                            // Requested DB engine name. e.g., mysql, mariadb, postgresql
+	SupportedVersions  []string `json:"SupportedVersions" example:"8.0,8.4"`                 // Supported versions for the requested DB engine
+	DBSpecOptions      []string `json:"DBSpecOptions,omitempty" example:"db.t3.medium,1000"` // Available DBSpec values for the requested DB engine. "NA" if CSP does not provide spec list API.
+	StorageTypeOptions []string `json:"StorageTypeOptions,omitempty" example:"gp2,gp3,io1"`  // Available storage types for the requested DB engine
+	// StorageSizeRangeGiB is the Min/Max storage size in GiB (2^30 bytes) for the requested DB engine,
+	// set by the driver. StorageSizeRangeGB is the same range in decimal GB (10^9 bytes), derived by
+	// the Spider server from StorageSizeRangeGiB (see FillRDBMSMetaStorageSizeRangeGB).
+	StorageSizeRangeGiB StorageSizeRange `json:"StorageSizeRangeGiB,omitempty"`
+	StorageSizeRangeGB  StorageSizeRange `json:"StorageSizeRangeGB,omitempty"` // Same range in decimal GB (10^9 bytes), derived by the Spider server from StorageSizeRangeGiB
 
 	SupportsHighAvailability   bool   `json:"SupportsHighAvailability"`       // true if HA/Multi-AZ can be configured
 	SupportsBackup             bool   `json:"SupportsBackup"`                 // true if managed automatic backup is supported
@@ -67,8 +72,8 @@ type RDBMSMetaInfo struct {
 
 	SupportsTag bool `json:"SupportsTag"` // true if tagging is supported for RDBMS resources on this CSP
 
-	// DataSource records, per field name (e.g. "StorageTypeOptions", "StorageSizeRangeGB",
-	// or "StorageSizeRangeGB.Min"/"StorageSizeRangeGB.Max" for a partially-static range),
+	// DataSource records, per field name (e.g. "StorageTypeOptions", "StorageSizeRangeGiB",
+	// or "StorageSizeRangeGiB.Min"/"StorageSizeRangeGiB.Max" for a partially-static range),
 	// whether that field's value above was obtained live from the CSP API ("API") or is
 	// a fixed value ("Static") for this response. A field with no entry here is "API".
 	DataSource map[string]RDBMSDataSource `json:"DataSource,omitempty"`
@@ -79,7 +84,7 @@ type RDBMSMetaInfo struct {
 }
 
 // MarkStatic records that the given metadata field (e.g. "StorageTypeOptions",
-// "StorageSizeRangeGB", or a sub-path like "StorageSizeRangeGB.Min") is a fixed value
+// "StorageSizeRangeGiB", or a sub-path like "StorageSizeRangeGiB.Min") is a fixed value
 // for this response rather than a live CSP API result, with an optional
 // human-readable explanation.
 func (m *RDBMSMetaInfo) MarkStatic(field string, note string) {
@@ -123,7 +128,7 @@ func BuildRDBMSMetaInfo(dbEngine string, supportedEngines map[string][]string, d
 		SupportedVersions:                versions,
 		DBSpecOptions:                    instanceSpecs,
 		StorageTypeOptions:               storageTypes,
-		StorageSizeRangeGB:               storageSizeRange,
+		StorageSizeRangeGiB:              storageSizeRange,
 		SupportsHighAvailability:         supportsHighAvailability,
 		SupportsBackup:                   supportsBackup,
 		BackupRetentionRange:             backupRetentionRange,
@@ -138,10 +143,12 @@ func BuildRDBMSMetaInfo(dbEngine string, supportedEngines map[string][]string, d
 	}, nil
 }
 
-// StorageSizeRange represents the minimum and maximum storage size in GB.
+// StorageSizeRange represents the minimum and maximum storage size. The unit is given by the
+// name of the field that holds it (StorageSizeRangeGiB or StorageSizeRangeGB).
+// -1 means the value is not provided by the CSP.
 type StorageSizeRange struct {
-	Min int64 `json:"Min" example:"20"`    // Minimum storage in GB
-	Max int64 `json:"Max" example:"65536"` // Maximum storage in GB
+	Min int64 `json:"Min" example:"20"`    // Minimum storage size
+	Max int64 `json:"Max" example:"65536"` // Maximum storage size
 }
 
 // gibToGBFactor is 2^30 / 10^9: the ratio to convert a gibibyte (binary,
@@ -150,20 +157,76 @@ const gibToGBFactor = 1073741824.0 / 1000000000.0
 
 // GiBToGB converts a gibibyte (2^30 bytes) quantity to the nearest whole
 // decimal gigabyte (10^9 bytes), rounding to the nearest integer.
-//
-// Use this ONLY when the input is objectively known to be in GiB (or a
-// binary-based unit convertible to GiB, e.g. MiB/1024) — for example AWS RDS
-// storage sizes, or Azure/IBM values derived from documented MiB-based
-// fields. Do NOT apply it to values whose native unit is unconfirmed
-// (e.g. Alibaba's storage range) or that are not a real unit at all
-// (e.g. a hardcoded approximation, or an OpenStack Cinder account quota) —
-// those should be left unconverted and flagged via MarkStatic/DataSourceNotes
-// instead.
+// Zero and negative values (e.g. the -1 "not provided" sentinel) are kept.
 func GiBToGB(gib int64) int64 {
 	if gib <= 0 {
 		return gib
 	}
 	return int64(math.Round(float64(gib) * gibToGBFactor))
+}
+
+// StorageSizeRangeGiBToGB converts a storage size range in GiB to decimal GB.
+func StorageSizeRangeGiBToGB(r StorageSizeRange) StorageSizeRange {
+	return StorageSizeRange{Min: GiBToGB(r.Min), Max: GiBToGB(r.Max)}
+}
+
+// copyStorageSizeRangeDataSource marks every "StorageSizeRangeGB*" field with the DataSource
+// value of the matching "StorageSizeRangeGiB*" field, since the GB range is derived from the
+// GiB range. The DataSourceNotes stay on the GiB fields only.
+func copyStorageSizeRangeDataSource(dataSource map[string]RDBMSDataSource) {
+	for _, suffix := range []string{"", ".Min", ".Max"} {
+		if v, ok := dataSource["StorageSizeRangeGiB"+suffix]; ok {
+			dataSource["StorageSizeRangeGB"+suffix] = v
+		}
+	}
+}
+
+// FillRDBMSMetaStorageSizeRangeGB sets StorageSizeRangeGB from StorageSizeRangeGiB.
+// Called by the Spider server on every GetMetaInfo result.
+func FillRDBMSMetaStorageSizeRangeGB(info *RDBMSMetaInfo) {
+	if info == nil {
+		return
+	}
+	info.StorageSizeRangeGB = StorageSizeRangeGiBToGB(info.StorageSizeRangeGiB)
+	copyStorageSizeRangeDataSource(info.DataSource)
+}
+
+// NormalizeRDBMSStorageSizeRequest resolves the requested storage size of a create request.
+// StorageSizeGiB is the primary field and StorageSize is its legacy alias kept for backward
+// compatibility: both hold the same value in GiB. The caller may set either one; if both are
+// set, they must be equal. On success both fields hold the same value.
+func NormalizeRDBMSStorageSizeRequest(info *RDBMSInfo) error {
+	if info == nil {
+		return nil
+	}
+	gib := strings.TrimSpace(info.StorageSizeGiB)
+	legacy := strings.TrimSpace(info.StorageSize)
+	if gib != "" && legacy != "" && gib != legacy {
+		gibValue, gibErr := strconv.ParseInt(gib, 10, 64)
+		legacyValue, legacyErr := strconv.ParseInt(legacy, 10, 64)
+		if gibErr != nil || legacyErr != nil || gibValue != legacyValue {
+			return fmt.Errorf("StorageSizeGiB (%s) and StorageSize (%s) differ: StorageSize is a legacy alias of StorageSizeGiB (both in GiB); set only StorageSizeGiB", gib, legacy)
+		}
+	}
+	if gib == "" {
+		gib = legacy
+	}
+	info.StorageSizeGiB = gib
+	info.StorageSize = gib
+	return nil
+}
+
+// FillRDBMSStorageSize makes StorageSizeGiB and its legacy alias StorageSize hold the same
+// value in an RDBMS response. Drivers set StorageSizeGiB; StorageSize is only a fallback for
+// a driver that did not.
+func FillRDBMSStorageSize(info *RDBMSInfo) {
+	if info == nil {
+		return
+	}
+	if info.StorageSizeGiB == "" {
+		info.StorageSizeGiB = info.StorageSize
+	}
+	info.StorageSize = info.StorageSizeGiB
 }
 
 // -------- Info Structure
@@ -187,7 +250,11 @@ type RDBMSInfo struct {
 	// e.g., "gp2", "io1", "SSD", "cloud_essd"
 	// OpenStack: configurable at creation time, but Trove API does not return this field in responses (always "NA").
 	StorageType string `json:"StorageType,omitempty" example:"gp2"`
-	StorageSize string `json:"StorageSize" validate:"required" example:"100"` // in GB
+	// StorageSizeGiB: storage size in GiB (2^30 bytes). The primary field, in both requests and responses.
+	// StorageSize: legacy alias of StorageSizeGiB with the same GiB value, kept for backward compatibility.
+	// In a create request, set either one (if both are set, they must be equal).
+	StorageSizeGiB string `json:"StorageSizeGiB" example:"100"`
+	StorageSize    string `json:"StorageSize" example:"100"` // Legacy alias of StorageSizeGiB (same GiB value), kept for backward compatibility
 	// Iops: Provisioned IOPS for the storage volume.
 	// AWS: required for io1/io2 (100–64000).
 	// Other CSPs: not used.
