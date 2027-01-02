@@ -468,19 +468,19 @@ func validateAwsRDBMSNetwork(rdbmsReqInfo irs.RDBMSInfo) error {
 		return errors.New("VPC (VpcIID.SystemId) is required for AWS RDS")
 	}
 	if len(rdbmsReqInfo.SubnetIIDs) == 0 {
-		return errors.New("Subnet (SubnetIIDs) is required for AWS RDS: give subnets in at least two Availability Zones")
+		return errors.New("subnets (SubnetIIDs) are required for AWS RDS: give subnets in at least two Availability Zones")
 	}
 	for _, subnet := range rdbmsReqInfo.SubnetIIDs {
 		if subnet.SystemId == "" {
-			return errors.New("Subnet (SubnetIIDs[].SystemId) is required for AWS RDS")
+			return errors.New("subnet SystemId (SubnetIIDs[].SystemId) is required for AWS RDS")
 		}
 	}
 	if len(rdbmsReqInfo.SecurityGroupIIDs) == 0 {
-		return errors.New("SecurityGroup (SecurityGroupIIDs) is required for AWS RDS")
+		return errors.New("security groups (SecurityGroupIIDs) are required for AWS RDS")
 	}
 	for _, sg := range rdbmsReqInfo.SecurityGroupIIDs {
 		if sg.SystemId == "" {
-			return errors.New("SecurityGroup (SecurityGroupIIDs[].SystemId) is required for AWS RDS")
+			return errors.New("security group SystemId (SecurityGroupIIDs[].SystemId) is required for AWS RDS")
 		}
 	}
 	return nil
