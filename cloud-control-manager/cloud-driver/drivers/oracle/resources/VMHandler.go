@@ -110,8 +110,8 @@ func (handler *OracleVMHandler) StartVM(req irs.VMReqInfo) (irs.VMInfo, error) {
 	if shapeConfig != nil {
 		details.ShapeConfig = shapeConfig
 	}
-	if req.RootDiskSize != "" && req.RootDiskSize != "default" {
-		if size, err := strconv.ParseInt(req.RootDiskSize, 10, 64); err == nil {
+	if req.RootDiskSizeGiB != "" && req.RootDiskSizeGiB != "default" {
+		if size, err := strconv.ParseInt(req.RootDiskSizeGiB, 10, 64); err == nil {
 			details.SourceDetails = core.InstanceSourceViaImageDetails{ImageId: common.String(imageID), BootVolumeSizeInGBs: common.Int64(size)}
 		}
 	}
@@ -426,7 +426,7 @@ func (handler *OracleVMHandler) buildVMInfo(instance core.Instance, vnicWait tim
 	if imageErr != nil {
 		partErrs = append(partErrs, imageErr.Error())
 	}
-	info := irs.VMInfo{IId: irs.IID{NameId: stringValue(instance.DisplayName), SystemId: stringValue(instance.Id)}, StartTime: timeValue(instance.TimeCreated), Region: irs.RegionInfo{Region: handler.Region.Region, Zone: stringValue(instance.AvailabilityDomain)}, ImageType: imageType, ImageIId: irs.IID{SystemId: imageID, NameId: imageID}, VMSpecName: stringValue(instance.Shape), VpcIID: irs.IID{SystemId: vcnID}, SubnetIID: irs.IID{SystemId: subnetID}, SecurityGroupIIds: nsgIIDs(vnic.NsgIds), KeyPairIId: irs.IID{NameId: keyPairName, SystemId: keyPairName}, RootDiskType: "default", RootDiskSize: "default", RootDeviceName: "boot", DataDiskIIDs: dataDisks, VMUserId: vmUserID, PublicIP: stringValue(vnic.PublicIp), PrivateIP: stringValue(vnic.PrivateIp), Platform: platform, AccessPoint: accessPoint(stringValue(vnic.PublicIp)), TagList: tagList(instance.FreeformTags)}
+	info := irs.VMInfo{IId: irs.IID{NameId: stringValue(instance.DisplayName), SystemId: stringValue(instance.Id)}, StartTime: timeValue(instance.TimeCreated), Region: irs.RegionInfo{Region: handler.Region.Region, Zone: stringValue(instance.AvailabilityDomain)}, ImageType: imageType, ImageIId: irs.IID{SystemId: imageID, NameId: imageID}, VMSpecName: stringValue(instance.Shape), VpcIID: irs.IID{SystemId: vcnID}, SubnetIID: irs.IID{SystemId: subnetID}, SecurityGroupIIds: nsgIIDs(vnic.NsgIds), KeyPairIId: irs.IID{NameId: keyPairName, SystemId: keyPairName}, RootDiskType: "default", RootDiskSizeGiB: "default", RootDeviceName: "boot", DataDiskIIDs: dataDisks, VMUserId: vmUserID, PublicIP: stringValue(vnic.PublicIp), PrivateIP: stringValue(vnic.PrivateIp), Platform: platform, AccessPoint: accessPoint(stringValue(vnic.PublicIp)), TagList: tagList(instance.FreeformTags)}
 	if vnic.Id != nil {
 		info.NICs = []irs.VMNICInfo{{IId: irs.IID{NameId: stringValue(vnic.Id), SystemId: stringValue(vnic.Id)}}}
 	}

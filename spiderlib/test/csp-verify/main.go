@@ -270,7 +270,7 @@ func phaseVM(ctx context.Context, cli *spiderlib.Client, c conf, csp string) boo
 	}
 
 	req := spiderlib.VMReqInfo{IId: spiderlib.IID{NameId: tag + "-vm"}, ImageType: "PublicImage", ImageIID: imageIID,
-		VMSpecName: c.spec, KeyPairIID: kp.IId, RootDiskType: "default", RootDiskSize: "default"}
+		VMSpecName: c.spec, KeyPairIID: kp.IId, RootDiskType: "default", RootDiskSizeGiB: "default"}
 	if !noVPC {
 		req.VpcIID, req.SubnetIID = vpc.IId, subnet
 	}

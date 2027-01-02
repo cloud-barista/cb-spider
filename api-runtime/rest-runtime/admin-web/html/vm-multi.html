@@ -525,7 +525,7 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label for="rootDiskSize">Root Disk Size (GB):</label>
+                        <label for="rootDiskSize">Root Disk Size (GiB):</label>
                         <input type="text" id="rootDiskSize" name="rootDiskSize" placeholder="default">
                     </div>
                     <div class="form-group" style="padding-left: 100px;">
@@ -974,7 +974,7 @@
                     SubnetName: task.vpcSubnet.subnet,
                     SecurityGroupNames: [task.sgName],
                     RootDiskType: 'default',
-                    RootDiskSize: rootDiskSize || undefined,
+                    RootDiskSizeGiB: rootDiskSize || undefined,
                     KeyPairName: task.keyPairName,
                     TagList: tags
                 }

@@ -196,8 +196,8 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		// type or size is not applied. It is ignored rather than rejected because CB-Tumblebug resends
 		// the current size when it adds nodes.
 		isSet := func(v string) bool { return v != "" && !strings.EqualFold(v, "default") }
-		if isSet(vmReqInfo.RootDiskType) || isSet(vmReqInfo.RootDiskSize) {
-			cblogger.Warnf("RootDiskType %q and RootDiskSize %q are ignored for VM %s: a VM from a machine image keeps its disks", vmReqInfo.RootDiskType, vmReqInfo.RootDiskSize, vmReqInfo.IId.NameId)
+		if isSet(vmReqInfo.RootDiskType) || isSet(vmReqInfo.RootDiskSizeGiB) {
+			cblogger.Warnf("RootDiskType %q and RootDiskSizeGiB %q are ignored for VM %s: a VM from a machine image keeps its disks", vmReqInfo.RootDiskType, vmReqInfo.RootDiskSizeGiB, vmReqInfo.IId.NameId)
 		}
 		instance.SourceMachineImage = imageURL
 	} else {
@@ -218,11 +218,11 @@ func (vmHandler *GCPVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		}
 
 		// Root disk size
-		if vmReqInfo.RootDiskSize == "" || strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
+		if vmReqInfo.RootDiskSizeGiB == "" || strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") {
 			//instance.Disks[0].InitializeParams.DiskSizeGb = diskSize.minSize
 		} else {
 
-			iDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
+			iDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSizeGiB, 10, 64)
 			if err != nil {
 				cblogger.Error(err)
 				return irs.VMInfo{}, err
@@ -1016,8 +1016,8 @@ func (vmHandler *GCPVMHandler) mappingServerInfo(server *compute.Instance) irs.V
 			NameId:   subnetName,
 			SystemId: subnetName,
 		},
-		RootDiskType:   diskType,
-		RootDiskSize:   rootDiskSize,
+		RootDiskType:    diskType,
+		RootDiskSizeGiB: rootDiskSize,
 		RootDeviceName: (func() string {
 			if bootDisk != nil {
 				return bootDisk.DeviceName

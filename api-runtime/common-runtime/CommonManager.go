@@ -1472,6 +1472,9 @@ func fetchResourceInfoList(handler interface{}, rsType cres.RSType) ([]interface
 		return convertToInterfaceSlice(infoList), err
 	case cres.VM:
 		infoList, err := handler.(cres.VMHandler).ListVM()
+		for _, info := range infoList {
+			cres.FillVMRootDiskSize(info)
+		}
 		return convertToInterfaceSlice(infoList), err
 	case cres.NLB:
 		infoList, err := handler.(cres.NLBHandler).ListNLB()
@@ -1989,6 +1992,7 @@ func GetCSPResourceInfo(connectionName string, rsType string, systemID string) (
 			cblog.Error(err)
 			return nil, err
 		}
+		cres.FillVMRootDiskSize(&result)
 		jsonResult, _ = json.Marshal(result)
 	case NLB:
 		result, err := handler.(cres.NLBHandler).GetNLB(iid)

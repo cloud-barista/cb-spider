@@ -96,7 +96,7 @@ func rootDiskSizeForImage(size, minDisk int, sizeRequested bool) (int, error) {
 		return size, nil
 	}
 	if sizeRequested {
-		return 0, fmt.Errorf("RootDiskSize %dGB is smaller than the image minimum disk size %dGB", size, minDisk)
+		return 0, fmt.Errorf("RootDiskSizeGiB %dGiB is smaller than the image minimum disk size %dGiB", size, minDisk)
 	}
 	return minDisk, nil
 }
@@ -216,7 +216,7 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 	cblogger.Infof("# nhnVMSpecType : [%s]", nhnVMSpecType)
 
 	reqDiskType := vmReqInfo.RootDiskType // 'default', 'General_HDD' or 'General_SSD'
-	reqDiskSize := vmReqInfo.RootDiskSize
+	reqDiskSize := vmReqInfo.RootDiskSizeGiB
 
 	// Set VM RootDiskType
 	if strings.EqualFold(reqDiskType, "General_HDD") {
@@ -284,8 +284,8 @@ func (vmHandler *NhnCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo
 		// or size is not applied (NHN ignores the size too). It is ignored rather than rejected because
 		// CB-Tumblebug resends the root disk settings when it adds nodes.
 		isSet := func(v string) bool { return v != "" && !strings.EqualFold(v, "default") }
-		if isSet(vmReqInfo.RootDiskType) || isSet(vmReqInfo.RootDiskSize) {
-			cblogger.Warnf("RootDiskType %q and RootDiskSize %q are ignored for VM %s: a %s spec uses a local root disk of a fixed size", vmReqInfo.RootDiskType, vmReqInfo.RootDiskSize, vmReqInfo.IId.NameId, vmReqInfo.VMSpecName)
+		if isSet(vmReqInfo.RootDiskType) || isSet(vmReqInfo.RootDiskSizeGiB) {
+			cblogger.Warnf("RootDiskType %q and RootDiskSizeGiB %q are ignored for VM %s: a %s spec uses a local root disk of a fixed size", vmReqInfo.RootDiskType, vmReqInfo.RootDiskSizeGiB, vmReqInfo.IId.NameId, vmReqInfo.VMSpecName)
 		}
 		newNhnVM, err = servers.Create(vmHandler.VMClient, createOpts).Extract()
 		if err != nil {
@@ -1000,7 +1000,7 @@ func (vmHandler *NhnCloudVMHandler) mappingVMInfo(server servers.Server) (irs.VM
 					vmInfo.RootDiskType = "N/A"
 				}
 
-				vmInfo.RootDiskSize = strconv.Itoa(nhnVolume.Size)
+				vmInfo.RootDiskSizeGiB = strconv.Itoa(nhnVolume.Size)
 				if len(nhnVolume.Attachments) > 0 {
 					vmInfo.RootDeviceName = nhnVolume.Attachments[0].Device
 					cblogger.Infof("# Root device name: %s", vmInfo.RootDeviceName)

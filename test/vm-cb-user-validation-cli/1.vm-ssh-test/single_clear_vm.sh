@@ -20,7 +20,7 @@ source ../common/setup.env $1
 source setup.env $1
 
 
-	P_IP=`../common/./6.vm-get.sh $1 $2|grep PublicIP: |awk '{print $2}'`
+	P_IP=`../common/./6.vm-get.sh $1 $2 | spctl_value PublicIP`
 
 	echo -e "# Try to terminate test VM"
 	for (( i=1; i <= 120; i++ ))

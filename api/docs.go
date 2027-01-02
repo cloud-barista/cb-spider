@@ -18645,6 +18645,8 @@ const docTemplate = `{
                 "Region",
                 "RootDeviceName",
                 "RootDiskSize",
+                "RootDiskSizeGB",
+                "RootDiskSizeGiB",
                 "RootDiskType",
                 "SecurityGroupIIds",
                 "StartTime",
@@ -18775,7 +18777,17 @@ const docTemplate = `{
                     "example": "/dev/sda1"
                 },
                 "RootDiskSize": {
-                    "description": "\"default\", \"50\", \"1000\" (unit is GB)",
+                    "description": "Legacy alias of RootDiskSizeGiB (same GiB value), kept for backward compatibility",
+                    "type": "string",
+                    "example": "50"
+                },
+                "RootDiskSizeGB": {
+                    "description": "The same size in decimal GB (10^9 bytes), derived by the Spider server from RootDiskSizeGiB",
+                    "type": "string",
+                    "example": "54"
+                },
+                "RootDiskSizeGiB": {
+                    "description": "Root disk size in GiB (2^30 bytes), set by the driver; the primary field. Empty if the CSP does not report it.",
                     "type": "string",
                     "example": "50"
                 },
@@ -23009,7 +23021,12 @@ const docTemplate = `{
                             "example": "vm-01"
                         },
                         "RootDiskSize": {
-                            "description": "100 or default, if not specified, default is used (unit is GB)",
+                            "description": "Legacy alias of RootDiskSizeGiB (same GiB value); set only RootDiskSizeGiB",
+                            "type": "string",
+                            "example": "30"
+                        },
+                        "RootDiskSizeGiB": {
+                            "description": "Root disk size in GiB: 100 or default, if not specified, default is used",
                             "type": "string",
                             "example": "30"
                         },

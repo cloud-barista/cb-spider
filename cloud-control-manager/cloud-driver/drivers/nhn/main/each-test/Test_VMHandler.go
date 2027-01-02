@@ -135,8 +135,8 @@ func handleVM() {
 					// RootDiskType: "General_HDD",
 					// RootDiskType: "default",
 
-					RootDiskSize: "100", // Except for u2.~ type of VMSpec
-					// RootDiskSize: "default", // When u2.~ type of VMSpec
+					RootDiskSizeGiB: "100", // Except for u2.~ type of VMSpec
+					// RootDiskSizeGiB: "default", // When u2.~ type of VMSpec
 
 					// DataDiskIIDs: []irs.IID{ // Disk volume list to Attach
 					// 	{

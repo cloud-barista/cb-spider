@@ -187,7 +187,7 @@ func (vmHandler *TencentVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		vmReqInfo.RootDiskType = ""
 	}
 
-	if vmReqInfo.RootDiskType != "" || vmReqInfo.RootDiskSize != "" {
+	if vmReqInfo.RootDiskType != "" || vmReqInfo.RootDiskSizeGiB != "" {
 		request.SystemDisk = &cvm.SystemDisk{}
 	}
 	//=============================
@@ -201,10 +201,10 @@ func (vmHandler *TencentVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	//=============================
 	// Root disk size
 	//=============================
-	if vmReqInfo.RootDiskSize != "" {
-		if strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
+	if vmReqInfo.RootDiskSizeGiB != "" {
+		if strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") {
 		} else {
-			rootDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
+			rootDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSizeGiB, 10, 64)
 			if err != nil {
 				cblogger.Error(err)
 				return irs.VMInfo{}, err
@@ -738,7 +738,7 @@ func (vmHandler *TencentVMHandler) ExtractDescribeInstances(curVm *cvm.Instance)
 		}
 		if !reflect.ValueOf(curVm.SystemDisk.DiskSize).IsNil() {
 			//keyValueList = append(keyValueList, irs.KeyValue{Key: "SystemDiskSize", Value: strconv.FormatInt(*curVm.SystemDisk.DiskSize, 10)})
-			vmInfo.RootDiskSize = strconv.FormatInt(*curVm.SystemDisk.DiskSize, 10)
+			vmInfo.RootDiskSizeGiB = strconv.FormatInt(*curVm.SystemDisk.DiskSize, 10)
 		}
 	}
 

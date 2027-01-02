@@ -519,6 +519,7 @@ func RegisterVM(connectionName string, userIID cres.IID) (*cres.VMInfo, error) {
 		cblog.Error(err)
 		return nil, err
 	}
+	cres.FillVMRootDiskSize(&getInfo)
 
 	// check Winddows GuestOS
 	isWindowsOS := false
@@ -604,7 +605,8 @@ func StartVM(connectionName string, rsType string, reqInfo cres.VMReqInfo, IDTra
 	emptyPermissionList := []string{
 		"resources.IID:SystemId",
 		"resources.VMReqInfo:RootDiskType", // because can be set without disk type
-		"resources.VMReqInfo:RootDiskSize", // because can be set without disk size
+		"resources.VMReqInfo:RootDiskSizeGiB", // because can be set without disk size
+		"resources.VMReqInfo:RootDiskSize",    // legacy alias of RootDiskSizeGiB
 		// "resources.VMReqInfo:KeyPairName",  // because can be set without KeyPair for Windows
 		//	"resources.IID:NameId",
 		"resources.VMReqInfo:VMUserId",     // because can be set without VM User
@@ -1075,6 +1077,7 @@ func StartVM(connectionName string, rsType string, reqInfo cres.VMReqInfo, IDTra
 
 	// Resolve NetworkInterfaces SystemId → Spider NameId
 	resolveNICNameIds(connectionName, &info)
+	cres.FillVMRootDiskSize(&info)
 
 	if os.Getenv("CALL_COUNT") != "" {
 		totalCalls := awsprofile.GetCallCount()
@@ -1100,7 +1103,7 @@ func checkImageType(reqInfo *cres.VMReqInfo) error {
 		reqInfo.ImageType = cres.PublicImage
 	}
 	if reqInfo.ImageType == cres.MyImage {
-		// Note: CSP drivers support custom RootDiskType and RootDiskSize for MyImage.
+		// Note: CSP drivers support custom RootDiskType and RootDiskSizeGiB for MyImage.
 		// checking to add Data-Disks: a MyImage already carries the data disks of its source VM,
 		// which are created and registered automatically with the new VM (see setNameId).
 		// ('== nil' here was a typo that made this check always false since 2022.)
@@ -1162,8 +1165,9 @@ func cloneReqInfoWithDriverIID(ConnectionName string, reqInfo cres.VMReqInfo) (c
 		VMSpecName: reqInfo.VMSpecName,
 		//KeyPairIID:       cres.IID{reqInfo.KeyPairIID.NameId, reqInfo.KeyPairIID.SystemId},
 
-		RootDiskType: reqInfo.RootDiskType,
-		RootDiskSize: reqInfo.RootDiskSize,
+		RootDiskType:    reqInfo.RootDiskType,
+		RootDiskSizeGiB: reqInfo.RootDiskSizeGiB,
+		RootDiskSize:    reqInfo.RootDiskSize,
 
 		// DataDiskIIDs
 
@@ -1445,18 +1449,23 @@ func translateRootDiskSetupInfo(providerName string, reqInfo *cres.VMReqInfo) er
 		}
 	}
 
-	// for Root Disk Size
-	switch strings.ToUpper(reqInfo.RootDiskSize) {
+	// for Root Disk Size: RootDiskSizeGiB is the primary field and RootDiskSize its legacy alias (both in GiB)
+	if err := cres.NormalizeVMRootDiskSizeRequest(reqInfo); err != nil {
+		cblog.Error(err)
+		return fmt.Errorf("%w: %v", ErrInvalidVMRequest, err)
+	}
+	switch strings.ToUpper(reqInfo.RootDiskSizeGiB) {
 	case "", "DEFAULT": // bypass
-		reqInfo.RootDiskSize = ""
+		reqInfo.RootDiskSizeGiB = ""
 	default: // "100", bypass
-		err := validateRootDiskSize(reqInfo.RootDiskSize)
+		err := validateRootDiskSize(reqInfo.RootDiskSizeGiB)
 		if err != nil {
-			errMSG := reqInfo.RootDiskSize + " is not a valid Root Disk Size: " + err.Error() + "!"
+			errMSG := reqInfo.RootDiskSizeGiB + " is not a valid Root Disk Size (GiB): " + err.Error() + "!"
 			cblog.Error(errMSG)
 			return fmt.Errorf("%w: %s", ErrInvalidVMRequest, errMSG)
 		}
 	}
+	reqInfo.RootDiskSize = reqInfo.RootDiskSizeGiB
 	return nil
 }
 
@@ -1693,6 +1702,7 @@ func getVMInfo(connectionName string, zoneId string, iid cres.IID, retInfo chan 
 		retInfo <- ResultVMInfo{cres.VMInfo{}, err}
 		return
 	}
+	cres.FillVMRootDiskSize(&info)
 
 	// check Winddows GuestOS
 	isWindowsOS := false
@@ -2062,6 +2072,7 @@ func GetVM(connectionName string, rsType string, nameID string) (*cres.VMInfo, e
 
 	// Resolve NetworkInterfaces SystemId → Spider NameId
 	resolveNICNameIds(connectionName, &info)
+	cres.FillVMRootDiskSize(&info)
 
 	return &info, nil
 }
@@ -2099,6 +2110,7 @@ func GetCSPVM(connectionName string, rsType string, cspID string) (*cres.VMInfo,
 		cblog.Error(err)
 		return nil, err
 	}
+	cres.FillVMRootDiskSize(&info)
 
 	return &info, nil
 }

@@ -12,6 +12,9 @@
 package resources
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -54,7 +57,12 @@ type VMReqInfo struct {
 	KeyPairIID IID
 
 	RootDiskType string // "", "SSD(gp2)", "Premium SSD", ...
-	RootDiskSize string // "", "default", "50", "1000" (unit is GB)
+	// RootDiskSizeGiB: root disk size in GiB (2^30 bytes), the unit of the CSP disk APIs: "", "default", "50", "1000".
+	// The primary field; drivers read it. "" or "default" keeps the CSP (or image) default size.
+	RootDiskSizeGiB string
+	// RootDiskSize: legacy alias of RootDiskSizeGiB with the same GiB value, kept for backward compatibility.
+	// The Spider server sets both to the same value (see NormalizeVMRootDiskSizeRequest).
+	RootDiskSize string
 
 	DataDiskIIDs []IID
 
@@ -127,9 +135,11 @@ type VMInfo struct {
 
 	KeyPairIId IID `json:"KeyPairIId" validate:"required"` // example:"{NameId: 'keypair-01', SystemId: 'keypair-12345678'}"
 
-	RootDiskType   string `json:"RootDiskType" validate:"required" example:"gp2"`         // "gp2", "Premium SSD", ...
-	RootDiskSize   string `json:"RootDiskSize" validate:"required" example:"50"`          // "default", "50", "1000" (unit is GB)
-	RootDeviceName string `json:"RootDeviceName" validate:"required" example:"/dev/sda1"` // "/dev/sda1", ...
+	RootDiskType    string `json:"RootDiskType" validate:"required" example:"gp2"`         // "gp2", "Premium SSD", ...
+	RootDiskSizeGiB string `json:"RootDiskSizeGiB" validate:"required" example:"50"`       // Root disk size in GiB (2^30 bytes), set by the driver; the primary field. Empty if the CSP does not report it.
+	RootDiskSizeGB  string `json:"RootDiskSizeGB" validate:"required" example:"54"`        // The same size in decimal GB (10^9 bytes), derived by the Spider server from RootDiskSizeGiB
+	RootDiskSize    string `json:"RootDiskSize" validate:"required" example:"50"`          // Legacy alias of RootDiskSizeGiB (same GiB value), kept for backward compatibility
+	RootDeviceName  string `json:"RootDeviceName" validate:"required" example:"/dev/sda1"` // "/dev/sda1", ...
 
 	DataDiskIIDs []IID `json:"DataDiskIIDs,omitempty" validate:"omitempty"` // example:"[{NameId: 'datadisk-01', SystemId: 'datadisk-12345678'}]"
 
@@ -175,4 +185,54 @@ type VMHandler interface {
 
 	ListVM() ([]*VMInfo, error)
 	GetVM(vmIID IID) (VMInfo, error)
+}
+
+// NormalizeVMRootDiskSizeRequest resolves the requested root disk size of a VM create request.
+// RootDiskSizeGiB is the primary field and RootDiskSize is its legacy alias kept for backward
+// compatibility: both hold the same value in GiB. The caller may set either one; if both are
+// set, they must be equal ("default" matches "default" in any case). On success both fields
+// hold the same value.
+func NormalizeVMRootDiskSizeRequest(info *VMReqInfo) error {
+	if info == nil {
+		return nil
+	}
+	gib := strings.TrimSpace(info.RootDiskSizeGiB)
+	legacy := strings.TrimSpace(info.RootDiskSize)
+	if gib != "" && legacy != "" && !sameRootDiskSize(gib, legacy) {
+		return fmt.Errorf("RootDiskSizeGiB (%s) and RootDiskSize (%s) differ: RootDiskSize is a legacy alias of RootDiskSizeGiB (both in GiB); set only RootDiskSizeGiB", gib, legacy)
+	}
+	if gib == "" {
+		gib = legacy
+	}
+	info.RootDiskSizeGiB = gib
+	info.RootDiskSize = gib
+	return nil
+}
+
+func sameRootDiskSize(a, b string) bool {
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	aValue, aErr := strconv.ParseInt(a, 10, 64)
+	bValue, bErr := strconv.ParseInt(b, 10, 64)
+	return aErr == nil && bErr == nil && aValue == bValue
+}
+
+// FillVMRootDiskSize makes RootDiskSizeGiB and its legacy alias RootDiskSize hold the same value
+// in a VM response, and derives RootDiskSizeGB (decimal GB) from RootDiskSizeGiB. Drivers set
+// RootDiskSizeGiB; RootDiskSize is only a fallback for a driver that did not. A value that is not
+// a number (empty when the CSP does not report the size) is copied to RootDiskSizeGB as it is.
+func FillVMRootDiskSize(info *VMInfo) {
+	if info == nil {
+		return
+	}
+	if info.RootDiskSizeGiB == "" {
+		info.RootDiskSizeGiB = info.RootDiskSize
+	}
+	info.RootDiskSize = info.RootDiskSizeGiB
+	if gib, err := strconv.ParseFloat(info.RootDiskSizeGiB, 64); err == nil && gib >= 0 {
+		info.RootDiskSizeGB = ConvertSizeGiBToGB(info.RootDiskSizeGiB)
+	} else {
+		info.RootDiskSizeGB = info.RootDiskSizeGiB
+	}
 }

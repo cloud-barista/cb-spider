@@ -149,8 +149,8 @@ func handleVM() {
 					// RootDiskType: "SSD",
 					RootDiskType: "", // CB-Spider default
 
-					// RootDiskSize: "200", // For Testing
-					RootDiskSize: "", // CB-Spider default
+					// RootDiskSizeGiB: "200", // For Testing
+					RootDiskSizeGiB: "", // CB-Spider default
 
 					TagList: []irs.KeyValue{
 						{ Key: "aaa", Value: "aaaAAAAA"},

@@ -181,9 +181,9 @@ func (vmHandler *MockVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, er
 		VMBootDisk:  "/dev/sda1",
 		VMBlockDisk: "/dev/sda1",
 
-		RootDiskType:   "SSD",
-		RootDiskSize:   "32",
-		RootDeviceName: "/dev/sda1",
+		RootDiskType:    "SSD",
+		RootDiskSizeGiB: "32",
+		RootDeviceName:  "/dev/sda1",
 
 		DataDiskIIDs: validatedDiskIIDs,
 
@@ -512,9 +512,9 @@ func CloneVMInfo(srcInfo irs.VMInfo) irs.VMInfo {
 		SecurityGroupIIds: cloneIIDArray(srcInfo.SecurityGroupIIds),
 		KeyPairIId:        irs.IID{srcInfo.KeyPairIId.NameId, srcInfo.KeyPairIId.SystemId},
 
-		RootDiskType:   srcInfo.RootDiskType,
-		RootDiskSize:   srcInfo.RootDiskSize,
-		RootDeviceName: srcInfo.RootDeviceName,
+		RootDiskType:    srcInfo.RootDiskType,
+		RootDiskSizeGiB: srcInfo.RootDiskSizeGiB,
+		RootDeviceName:  srcInfo.RootDeviceName,
 
 		DataDiskIIDs: cloneIIDArray(srcInfo.DataDiskIIDs),
 

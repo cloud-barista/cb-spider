@@ -68,8 +68,8 @@ result=`echo -e "$ret" | grep already`
 if [ "$result" ];then
 	echo "You already have the private Key."
 else
-	echo "$ret" | grep PrivateKey | sed 's/  "PrivateKey": "//g' | sed 's/",//g' | sed 's/\\n/\n/g' > ${KEYPAIR_NAME}.pem
-	chmod 600 ${KEYPAIR_NAME}.pem
+	echo "$ret" | spctl_private_key > ${KEYPAIR_FILE}
+	chmod 600 ${KEYPAIR_FILE}
 fi
 
 

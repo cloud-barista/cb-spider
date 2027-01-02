@@ -1033,9 +1033,9 @@ func handleVM() {
 					//VMUserPasswd: "Cbuser!@#", //Must include both uppercase and lowercase letters, and one of numbers or special characters
 
 					// RootDiskType: "cloud_efficiency", //cloud / cloud_efficiency / cloud_ssd / cloud_essd
-					// RootDiskSize: "default",
+					// RootDiskSizeGiB: "default",
 					//RootDiskType: "cloud_ssd", //cloud / cloud_efficiency / cloud_ssd / cloud_essd
-					//RootDiskSize: "22",
+					//RootDiskSizeGiB: "22",
 					TagList: []irs.KeyValue{tag1},
 				}
 

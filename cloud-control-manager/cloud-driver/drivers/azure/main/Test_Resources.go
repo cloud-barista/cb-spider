@@ -813,7 +813,7 @@ func testVMHandler(config Config) {
 		KeyPairIID: irs.IID{
 			NameId: config.Azure.Resources.Vm.KeyPairIID.NameId,
 		},
-		RootDiskSize:      config.Azure.Resources.Vm.RootDiskSize,
+		RootDiskSizeGiB:   config.Azure.Resources.Vm.RootDiskSize,
 		RootDiskType:      config.Azure.Resources.Vm.RootDiskType,
 		SecurityGroupIIDs: SecurityGroupIIDs,
 		VMUserId:          config.Azure.Resources.Vm.VMUserId,

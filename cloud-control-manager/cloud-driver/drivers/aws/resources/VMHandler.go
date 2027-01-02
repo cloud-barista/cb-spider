@@ -121,11 +121,11 @@ func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	cblogger.Debug(vmReqInfo)
 
 	// "default" root disk size means no override: the volume keeps the AMI's root snapshot size
-	if strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
-		vmReqInfo.RootDiskSize = ""
+	if strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") {
+		vmReqInfo.RootDiskSizeGiB = ""
 	}
-	if vmReqInfo.RootDiskSize != "" {
-		iChkDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
+	if vmReqInfo.RootDiskSizeGiB != "" {
+		iChkDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSizeGiB, 10, 64)
 		if err != nil {
 			cblogger.Error(err)
 			return irs.VMInfo{}, err
@@ -238,7 +238,7 @@ func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 	if strings.EqualFold(vmReqInfo.RootDiskType, "default") {
 		vmReqInfo.RootDiskType = ""
 	}
-	if vmReqInfo.RootDiskType != "" || vmReqInfo.RootDiskSize != "" {
+	if vmReqInfo.RootDiskType != "" || vmReqInfo.RootDiskSizeGiB != "" {
 		// the mapping must use the image's root device name (e.g. /dev/xvda or /dev/sda1);
 		// any other name leaves the root volume unchanged and attaches an extra volume
 		rootDeviceName, err := vmHandler.getImageRootDeviceName(imageID)
@@ -261,8 +261,8 @@ func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 		}
 
 		// root disk size in GiB (EBS VolumeSize unit)
-		if vmReqInfo.RootDiskSize != "" {
-			iDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
+		if vmReqInfo.RootDiskSizeGiB != "" {
+			iDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSizeGiB, 10, 64)
 			if err != nil {
 				cblogger.Error(err)
 				return irs.VMInfo{}, err
@@ -752,7 +752,7 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Ins
 						cblogger.Warnf("failed to get the root disk [%s] of VM [%s]: %v", *volumeId, aws.StringValue(instance.InstanceId), err)
 						lookupErrs = append(lookupErrs, fmt.Sprintf("failed to get the root disk %s: %v", *volumeId, err))
 					} else {
-						vmInfo.RootDiskSize = strconv.FormatInt(*volumeInfo.Size, 10)
+						vmInfo.RootDiskSizeGiB = strconv.FormatInt(*volumeInfo.Size, 10)
 						vmInfo.RootDiskType = *volumeInfo.VolumeType
 					}
 				} else {
@@ -874,7 +874,7 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstances(reservation *ec2.Reserva
 			volumeInfo, err := vmHandler.GetVolumInfo(*reservation.Instances[0].BlockDeviceMappings[0].Ebs.VolumeId)
 			if err != nil {
 			} else {
-				vmInfo.RootDiskSize = strconv.FormatInt(*volumeInfo.Size, 10)
+				vmInfo.RootDiskSizeGiB = strconv.FormatInt(*volumeInfo.Size, 10)
 				vmInfo.RootDiskType = *volumeInfo.VolumeType
 			}
 		}

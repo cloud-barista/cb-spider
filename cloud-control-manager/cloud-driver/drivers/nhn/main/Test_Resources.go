@@ -815,7 +815,7 @@ func testVMHandler(config Config) {
 		KeyPairIID: irs.IID{
 			NameId: config.NhnCloud.Resources.VM.KeyPairIID.NameId,
 		},
-		RootDiskSize:      config.NhnCloud.Resources.VM.RootDiskSize,
+		RootDiskSizeGiB:   config.NhnCloud.Resources.VM.RootDiskSize,
 		RootDiskType:      config.NhnCloud.Resources.VM.RootDiskType,
 		SecurityGroupIIDs: SecurityGroupIIDs,
 		VMUserId:          config.NhnCloud.Resources.VM.VMUserId,

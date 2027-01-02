@@ -162,9 +162,10 @@ type VMStartRequest struct {
 		SecurityGroupNames []string `json:"SecurityGroupNames" validate:"required" example:"sg-01,sg-02"`
 		KeyPairName        string   `json:"KeyPairName" validate:"required" example:"keypair-01"`
 
-		RootDiskType  string   `json:"RootDiskType,omitempty" validate:"omitempty" example:"gp2"`                         // gp2 or default, if not specified, default is used
-		RootDiskSize  string   `json:"RootDiskSize,omitempty" validate:"omitempty" example:"30"`                          // 100 or default, if not specified, default is used (unit is GB)
-		DataDiskNames []string `json:"DataDiskNames,omitempty" validate:"omitempty" example:"data-disk-01, data-disk-02"` // Data disks in the same zone as this VM
+		RootDiskType    string   `json:"RootDiskType,omitempty" validate:"omitempty" example:"gp2"`                         // gp2 or default, if not specified, default is used
+		RootDiskSizeGiB string   `json:"RootDiskSizeGiB,omitempty" validate:"omitempty" example:"30"`                       // Root disk size in GiB: 100 or default, if not specified, default is used
+		RootDiskSize    string   `json:"RootDiskSize,omitempty" validate:"omitempty" example:"30"`                          // Legacy alias of RootDiskSizeGiB (same GiB value); set only RootDiskSizeGiB
+		DataDiskNames   []string `json:"DataDiskNames,omitempty" validate:"omitempty" example:"data-disk-01, data-disk-02"` // Data disks in the same zone as this VM
 
 		AssignPublicIP *bool `json:"AssignPublicIP,omitempty" validate:"omitempty" example:"true"` // nil or true: assign a Public IP at creation (default, current behavior). false: do not assign.
 
@@ -226,8 +227,9 @@ func StartVM(c echo.Context) error {
 		VMSpecName: req.ReqInfo.VMSpecName,
 		KeyPairIID: cres.IID{req.ReqInfo.KeyPairName, ""},
 
-		RootDiskType: req.ReqInfo.RootDiskType,
-		RootDiskSize: req.ReqInfo.RootDiskSize,
+		RootDiskType:    req.ReqInfo.RootDiskType,
+		RootDiskSizeGiB: req.ReqInfo.RootDiskSizeGiB,
+		RootDiskSize:    req.ReqInfo.RootDiskSize,
 
 		DataDiskIIDs: diskIIDList,
 

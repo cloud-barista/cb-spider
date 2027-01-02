@@ -88,3 +88,37 @@ func TestFilterSubnetsOfVPCs(t *testing.T) {
 		t.Fatalf("filterSubnetsOfVPCs() with no accessible VPC returned %d subnets, want 0", len(got))
 	}
 }
+
+func TestTranslateRootDiskSizeGiB(t *testing.T) {
+	cases := []struct {
+		gib, legacy string
+		want        string
+		wantInvalid bool
+	}{
+		{"", "", "", false},
+		{"50", "", "50", false},
+		{"", "50", "50", false},   // legacy alias only
+		{"50", "50", "50", false}, // both equal
+		{"default", "", "", false},
+		{"", "DEFAULT", "", false},
+		{"50", "60", "", true}, // both set and different
+		{"abc", "", "", true},
+	}
+	for _, tc := range cases {
+		req := cres.VMReqInfo{RootDiskSizeGiB: tc.gib, RootDiskSize: tc.legacy}
+		err := translateRootDiskSetupInfo("AWS", &req)
+		if tc.wantInvalid {
+			if !errors.Is(err, ErrInvalidVMRequest) {
+				t.Errorf("(%q, %q): err = %v, want ErrInvalidVMRequest", tc.gib, tc.legacy, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("(%q, %q): unexpected error %v", tc.gib, tc.legacy, err)
+			continue
+		}
+		if req.RootDiskSizeGiB != tc.want || req.RootDiskSize != tc.want {
+			t.Errorf("(%q, %q): RootDiskSizeGiB = %q, RootDiskSize = %q, want both %q", tc.gib, tc.legacy, req.RootDiskSizeGiB, req.RootDiskSize, tc.want)
+		}
+	}
+}

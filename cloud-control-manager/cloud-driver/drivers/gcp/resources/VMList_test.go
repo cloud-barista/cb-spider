@@ -167,15 +167,15 @@ func TestListVMReadsBootDiskInVMZone(t *testing.T) {
 			t.Errorf("diskOK=%v: boot disk read at %v, want zone r-b", diskOK, diskGets)
 		}
 		if diskOK {
-			if vm.RootDiskSize != "10" || vm.RootDiskType != "pd-standard" || lookupErr != "" {
-				t.Errorf("diskOK: got size %q type %q LookupError %q", vm.RootDiskSize, vm.RootDiskType, lookupErr)
+			if vm.RootDiskSizeGiB != "10" || vm.RootDiskType != "pd-standard" || lookupErr != "" {
+				t.Errorf("diskOK: got size %q type %q LookupError %q", vm.RootDiskSizeGiB, vm.RootDiskType, lookupErr)
 			}
 		} else if diskStatus == http.StatusNotFound {
-			if vm.RootDiskSize != "" || lookupErr != "" {
-				t.Errorf("disk gone: got size %q, LookupError %q; want empty size and no LookupError", vm.RootDiskSize, lookupErr)
+			if vm.RootDiskSizeGiB != "" || lookupErr != "" {
+				t.Errorf("disk gone: got size %q, LookupError %q; want empty size and no LookupError", vm.RootDiskSizeGiB, lookupErr)
 			}
-		} else if vm.RootDiskSize != "" || lookupErr == "" {
-			t.Errorf("disk fails: got size %q, LookupError %q; want empty size and a LookupError", vm.RootDiskSize, lookupErr)
+		} else if vm.RootDiskSizeGiB != "" || lookupErr == "" {
+			t.Errorf("disk fails: got size %q, LookupError %q; want empty size and a LookupError", vm.RootDiskSizeGiB, lookupErr)
 		}
 	}
 }

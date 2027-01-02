@@ -30,13 +30,14 @@ echo -e "# Check VM status until 'Running' and then try to login with cb-user@SS
 for (( num=1; num <= 40; num++ ))
 do
         ret=`../common/6.vm-get-status.sh $1 $2`
-        result=`echo -e "$ret" | grep Status`
+        result=`echo "$ret" | spctl_value Status`
         if [ -z "$result" ];then
+		$(error_msg $1 "failed to get the VM status: `echo $ret | tr -d '\n'`")
 		exit 0;
 	fi
-        if [ "$result" == "Status: Running" ];then
+        if [ "$result" == "Running" ];then
 
-                P_IP=`../common/./6.vm-get.sh $1 $2|grep PublicIP: |awk '{print $2}'`
+                P_IP=`../common/./6.vm-get.sh $1 $2 | spctl_value PublicIP`
 		if [ "$P_IP" ];then
 			ssh-keygen -f "$HOME/.ssh/known_hosts" -R "$P_IP" 1> /dev/null 2> /dev/null;
 		else
@@ -58,7 +59,7 @@ do
 #---- waiting ssh service readiness
                 for (( i=1; i <= 40; i++ ))
                 do
-                        ret2=`ssh -i ${KEYPAIR_NAME}.pem -o StrictHostKeyChecking=no cb-user@$P_IP "hostname" 2>&1 | grep closed`
+                        ret2=`ssh -i ${KEYPAIR_FILE} -o StrictHostKeyChecking=no cb-user@$P_IP "hostname" 2>&1 | grep closed`
                         if [ "$ret2" ];then
                                 sleep 3;
                                 echo "Trial $i: ssh closed => waiting ssh service readiness";
@@ -67,7 +68,7 @@ do
                                 echo "";
                         fi
 
-                        ret3=`ssh -i ${KEYPAIR_NAME}.pem -o StrictHostKeyChecking=no cb-user@$P_IP "hostname" 2>&1 | grep denied`
+                        ret3=`ssh -i ${KEYPAIR_FILE} -o StrictHostKeyChecking=no cb-user@$P_IP "hostname" 2>&1 | grep denied`
                         if [ "$ret3" ];then
                                 echo "Trial $i: ssh denied => waiting ssh service readiness";
                                 sleep 3;
@@ -76,7 +77,10 @@ do
                         fi
                 done
 
-		ssh -i ${KEYPAIR_NAME}.pem -o StrictHostKeyChecking=no cb-user@$P_IP "hostname" 
+		if ! ssh -i ${KEYPAIR_FILE} -o StrictHostKeyChecking=no cb-user@$P_IP "hostname"; then
+			$(error_msg $1 "${VM_NAME}-$2: failed to log in with cb-user@SSH ($P_IP)")
+			exit 0;
+		fi
 
 
 		echo -e "###########################################################"

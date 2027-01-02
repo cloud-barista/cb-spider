@@ -426,7 +426,7 @@ func createVM(tc *testCtx) {
 		VMSpecName:        vmSpec,
 		KeyPairIID:        tc.keyIID,
 		RootDiskType:      "default",
-		RootDiskSize:      "default",
+		RootDiskSizeGiB:   "default",
 	}
 	info, err := h.StartVM(req)
 	if err != nil {
