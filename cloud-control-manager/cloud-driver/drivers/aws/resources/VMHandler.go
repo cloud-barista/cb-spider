@@ -120,18 +120,18 @@ func imageRootDeviceName(imageID string, images []*ec2.Image) (string, error) {
 func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, error) {
 	cblogger.Debug(vmReqInfo)
 
+	// "default" root disk size means no override: the volume keeps the AMI's root snapshot size
+	if strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
+		vmReqInfo.RootDiskSize = ""
+	}
 	if vmReqInfo.RootDiskSize != "" {
-		if strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
-			// "default": nothing to do, Spider replaces it with a concrete value before this point
-		} else {
-			iChkDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
-			if err != nil {
-				cblogger.Error(err)
-				return irs.VMInfo{}, err
-			}
-
-			cblogger.Infof("Requested root disk size %dGB; size validation is delegated to AWS.", iChkDiskSize)
+		iChkDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
+		if err != nil {
+			cblogger.Error(err)
+			return irs.VMInfo{}, err
 		}
+
+		cblogger.Infof("Requested root disk size %dGiB; size validation is delegated to AWS.", iChkDiskSize)
 	}
 
 	imageID := vmReqInfo.ImageIID.SystemId
@@ -260,18 +260,14 @@ func (vmHandler *AwsVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 			input.BlockDeviceMappings[0].Ebs.VolumeType = aws.String(vmReqInfo.RootDiskType)
 		}
 
-		// root disk size
+		// root disk size in GiB (EBS VolumeSize unit)
 		if vmReqInfo.RootDiskSize != "" {
-			if strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
-				input.BlockDeviceMappings[0].Ebs.VolumeSize = aws.Int64(8)
-			} else {
-				iDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
-				if err != nil {
-					cblogger.Error(err)
-					return irs.VMInfo{}, err
-				}
-				input.BlockDeviceMappings[0].Ebs.VolumeSize = aws.Int64(iDiskSize)
+			iDiskSize, err := strconv.ParseInt(vmReqInfo.RootDiskSize, 10, 64)
+			if err != nil {
+				cblogger.Error(err)
+				return irs.VMInfo{}, err
 			}
+			input.BlockDeviceMappings[0].Ebs.VolumeSize = aws.Int64(iDiskSize)
 		}
 	}
 
@@ -735,17 +731,18 @@ func (vmHandler *AwsVMHandler) ExtractDescribeInstanceToVmInfo(instance *ec2.Ins
 
 	cblogger.Debug("===> BlockDeviceMappings ValueOf : ", reflect.ValueOf(instance.BlockDeviceMappings))
 	if !reflect.ValueOf(instance.BlockDeviceMappings).IsNil() {
-		// attached disks; the first one is the root disk
+		// attached disks; the root disk is the one on the instance's root device
 		diskDeviceList := instance.BlockDeviceMappings
 		if diskDeviceList != nil {
 			dataDiskIIDList := []irs.IID{}
+			rootIndex := findAwsRootDiskIndex(diskDeviceList, aws.StringValue(instance.RootDeviceName))
 			for diskIndex, diskDevice := range diskDeviceList {
 				if diskDevice.Ebs == nil || diskDevice.Ebs.VolumeId == nil || diskDevice.DeviceName == nil {
 					continue
 				}
 				diskName := diskDevice.DeviceName
 				volumeId := diskDevice.Ebs.VolumeId
-				if diskIndex == 0 {
+				if diskIndex == rootIndex {
 					vmInfo.VMBlockDisk = *diskName
 					volumeInfo, err := DescribeVolumneById(vmHandler.Client, *volumeId)
 					if err != nil && isAwsVolumeNotFound(err) {
@@ -1281,4 +1278,24 @@ func (vmHandler *AwsVMHandler) ListIID() ([]*irs.IID, error) {
 // as CSP-only resources (OnlyCSPList) and in ListVM/ListVMStatus.
 func isTerminatedInstance(vm *ec2.Instance) bool {
 	return vm != nil && vm.State != nil && aws.StringValue(vm.State.Name) == ec2.InstanceStateNameTerminated
+}
+
+// findAwsRootDiskIndex returns the index of the EBS mapping on rootDeviceName.
+// AWS does not guarantee that the root volume is listed first, so the first
+// usable EBS mapping is used only when no mapping matches (or the name is unknown).
+// It returns -1 when no usable EBS mapping exists.
+func findAwsRootDiskIndex(mappings []*ec2.InstanceBlockDeviceMapping, rootDeviceName string) int {
+	first := -1
+	for i, m := range mappings {
+		if m == nil || m.Ebs == nil || m.Ebs.VolumeId == nil || m.DeviceName == nil {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		if rootDeviceName != "" && *m.DeviceName == rootDeviceName {
+			return i
+		}
+	}
+	return first
 }
