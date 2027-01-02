@@ -697,8 +697,8 @@ func testVMHandler() {
 					VMUserId:          "cb-user",
 
 					//RootDiskType: "pd-ssd",      //pd-standard/pd-balanced/pd-ssd/pd-extreme
-					RootDiskType: "pd-balanced", //pd-standard/pd-balanced/pd-ssd/pd-extreme
-					RootDiskSize: "default", //10GB
+					RootDiskType:    "pd-balanced", //pd-standard/pd-balanced/pd-ssd/pd-extreme
+					RootDiskSizeGiB: "default",     //10GB
 					DataDiskIIDs: []irs.IID{{SystemId: diskId}},
 
 					VMUserPasswd: "1234qwer!@#$", // Windows password

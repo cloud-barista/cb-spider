@@ -59,6 +59,13 @@ func TestNormalizeRootDisk(t *testing.T) {
 	if err := normalizeRootDisk("AWS", &req); err != nil || req.RootDiskType != "gp2" || req.RootDiskSize != "50" {
 		t.Fatalf("TYPE2: %+v %v", req, err)
 	}
+	req = VMReqInfo{RootDiskSizeGiB: "40"}
+	if err := normalizeRootDisk("AWS", &req); err != nil || req.RootDiskSizeGiB != "40" || req.RootDiskSize != "40" {
+		t.Fatalf("GiB size: %v %+v", err, req)
+	}
+	if err := normalizeRootDisk("AWS", &VMReqInfo{RootDiskSizeGiB: "40", RootDiskSize: "50"}); err == nil {
+		t.Fatal("different RootDiskSizeGiB and RootDiskSize must fail")
+	}
 	if err := normalizeRootDisk("AWS", &VMReqInfo{RootDiskSize: "big"}); err == nil {
 		t.Fatal("non-numeric size accepted")
 	}

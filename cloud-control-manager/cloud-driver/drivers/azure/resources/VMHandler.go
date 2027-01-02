@@ -213,7 +213,7 @@ func (vmHandler *AzureVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 			//	StorageAccountType: storageType,
 			//},
 			ManagedDisk:  managedDisk,
-			DiskSizeGB:   getRootDiskSizePtr(vmReqInfo.RootDiskSize),
+			DiskSizeGB:   getRootDiskSizePtr(vmReqInfo.RootDiskSizeGiB),
 			DeleteOption: &deleteOption,
 		},
 	}
@@ -1182,7 +1182,7 @@ func (vmHandler *AzureVMHandler) mappingServerInfo(server armcompute.VirtualMach
 				lookupErrs = append(lookupErrs, fmt.Sprintf("failed to read the boot disk %s: %v", osDiskName, convErr))
 			} else {
 				vmInfo.VMBootDisk = diskInfo.IId.NameId
-				vmInfo.RootDiskSize = diskInfo.DiskSize
+				vmInfo.RootDiskSizeGiB = diskInfo.DiskSize
 				vmInfo.RootDiskType = diskInfo.DiskType
 			}
 		} else if !isAzureNotFound(diskErr) {
@@ -1340,7 +1340,7 @@ func (vmHandler *AzureVMHandler) mappingScaleSetServerInfo(server armcompute.Vir
 
 	// Set BootDisk
 	vmInfo.VMBootDisk = *server.Properties.StorageProfile.OSDisk.Name
-	vmInfo.RootDiskSize = strconv.Itoa(int(*server.Properties.StorageProfile.OSDisk.DiskSizeGB))
+	vmInfo.RootDiskSizeGiB = strconv.Itoa(int(*server.Properties.StorageProfile.OSDisk.DiskSizeGB))
 	vmInfo.RootDiskType = GetScaleSetVMDiskInfoType(*server.Properties.StorageProfile.OSDisk.ManagedDisk.StorageAccountType)
 
 	// Get Keypair

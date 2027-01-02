@@ -134,8 +134,8 @@ func (vmHandler *OpenStackVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (startvm i
 		//MyImage
 		// the VM is created from the snapshot image as-is: a requested root disk size is not applied.
 		// It is ignored rather than rejected because CB-Tumblebug resends the current size when it adds nodes.
-		if vmReqInfo.RootDiskSize != "" && !strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
-			cblogger.Warnf("RootDiskSize %s is ignored for VM %s: a VM from a MyImage keeps the snapshot disk size", vmReqInfo.RootDiskSize, vmReqInfo.IId.NameId)
+		if vmReqInfo.RootDiskSizeGiB != "" && !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") {
+			cblogger.Warnf("RootDiskSizeGiB %s is ignored for VM %s: a VM from a MyImage keeps the snapshot disk size", vmReqInfo.RootDiskSizeGiB, vmReqInfo.IId.NameId)
 		}
 		if vmReqInfo.WindowsType {
 			server, err = severCreateMyImageWindowOS(serverCreateOpts, vmReqInfo, vmHandler.VolumeClient, vmHandler.ImageClient, vmHandler.ComputeClient)
@@ -654,7 +654,7 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		} else {
 			for _, vol := range allVolume {
 				if vol.Bootable == "true" {
-					vmInfo.RootDiskSize = strconv.Itoa(vol.Size)
+					vmInfo.RootDiskSizeGiB = strconv.Itoa(vol.Size)
 					if vol.VolumeType != "" {
 						vmInfo.RootDiskType = vol.VolumeType
 					}
@@ -679,8 +679,8 @@ func (vmHandler *OpenStackVMHandler) mappingServerInfo(server servers.Server) ir
 		}
 		if err == nil && flavor != nil {
 			vmInfo.VMSpecName = flavor.Name
-			if vmInfo.RootDiskSize == "" {
-				vmInfo.RootDiskSize = strconv.Itoa(flavor.Disk)
+			if vmInfo.RootDiskSizeGiB == "" {
+				vmInfo.RootDiskSizeGiB = strconv.Itoa(flavor.Disk)
 			}
 		}
 	}
@@ -1196,12 +1196,12 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 		"os_type":  "linux",
 	}
 
-	if !(vmReqInfo.RootDiskSize == "" || vmReqInfo.RootDiskSize == "default") {
+	if vmReqInfo.RootDiskSizeGiB != "" && vmReqInfo.RootDiskSizeGiB != "default" {
 		if VolumeClient == nil {
 			// disk size changed && vmHandler.VolumeClient == nil
 			return servers.Server{}, errors.New(fmt.Sprintf("this Openstack cannot provide VolumeClient. RootDiskSize cannot be changed"))
 		}
-		rootBlockDeviceSet, err := createBlockDeviceSet(imageID, vmReqInfo.RootDiskSize)
+		rootBlockDeviceSet, err := createBlockDeviceSet(imageID, vmReqInfo.RootDiskSizeGiB)
 		if err != nil {
 			return servers.Server{}, err
 		}
@@ -1268,12 +1268,12 @@ func severCreatePublicImageWindowOS(baseServerCreateOpt servers.CreateOpts, vmRe
 		"os_type": "windows",
 	}
 	// disk size changed
-	if !(vmReqInfo.RootDiskSize == "" || vmReqInfo.RootDiskSize == "default") {
+	if vmReqInfo.RootDiskSizeGiB != "" && vmReqInfo.RootDiskSizeGiB != "default" {
 		if VolumeClient == nil {
 			// disk size changed && vmHandler.VolumeClient == nil
 			return servers.Server{}, errors.New(fmt.Sprintf("this Openstack cannot provide VolumeClient. RootDiskSize cannot be changed"))
 		}
-		rootBlockDeviceSet, err := createBlockDeviceSet(imageID, vmReqInfo.RootDiskSize)
+		rootBlockDeviceSet, err := createBlockDeviceSet(imageID, vmReqInfo.RootDiskSizeGiB)
 		if err != nil {
 			return servers.Server{}, err
 		}

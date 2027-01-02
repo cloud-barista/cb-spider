@@ -5,14 +5,19 @@ import (
 	"strconv"
 	"strings"
 
+	cres "github.com/cloud-barista/cb-spider/cloud-control-manager/cloud-driver/interfaces/resources"
 	cloudos "github.com/cloud-barista/cb-spider/cloud-info-manager"
 )
 
 // normalizeRootDisk applies the same pure request translation the CB-Spider server applies
 // before calling a driver (common-runtime translateRootDiskSetupInfo), using the embedded
 // cloudos_meta.yaml: "" / "default" mean the CSP default, "TYPE<n>" selects the n-th root disk
-// type of the provider, and a size must be a number of GB.
+// type of the provider, and a size must be a number of GiB. RootDiskSizeGiB is the primary field
+// and RootDiskSize its legacy alias; both hold the same value afterwards.
 func normalizeRootDisk(provider string, req *VMReqInfo) error {
+	if err := cres.NormalizeVMRootDiskSizeRequest(req); err != nil {
+		return fmt.Errorf("spiderlib: %w", err)
+	}
 	switch strings.ToUpper(req.RootDiskType) {
 	case "", "DEFAULT":
 		req.RootDiskType = ""
@@ -32,13 +37,14 @@ func normalizeRootDisk(provider string, req *VMReqInfo) error {
 			req.RootDiskType = meta.RootDiskType[n-1]
 		}
 	}
-	switch strings.ToUpper(req.RootDiskSize) {
+	switch strings.ToUpper(req.RootDiskSizeGiB) {
 	case "", "DEFAULT":
-		req.RootDiskSize = ""
+		req.RootDiskSizeGiB = ""
 	default:
-		if _, err := strconv.Atoi(req.RootDiskSize); err != nil {
-			return fmt.Errorf("spiderlib: RootDiskSize %q is not a number of GB", req.RootDiskSize)
+		if _, err := strconv.Atoi(req.RootDiskSizeGiB); err != nil {
+			return fmt.Errorf("spiderlib: RootDiskSizeGiB %q is not a number of GiB", req.RootDiskSizeGiB)
 		}
 	}
+	req.RootDiskSize = req.RootDiskSizeGiB
 	return nil
 }

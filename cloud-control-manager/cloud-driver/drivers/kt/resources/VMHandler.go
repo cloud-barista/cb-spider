@@ -135,7 +135,7 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 	}
 	if vmReqInfo.ImageType == irs.PublicImage || vmReqInfo.ImageType == "" || vmReqInfo.ImageType == "default" {
 		// Windows/Linux is resolved by the common-runtime (WindowsType). Root Disk Size default: 50GB Linux, 100GB Windows.
-		rootDiskSize = vmReqInfo.RootDiskSize
+		rootDiskSize = vmReqInfo.RootDiskSizeGiB
 		var createErr error
 		if vmReqInfo.WindowsType {
 			if strings.EqualFold(rootDiskSize, "") || strings.EqualFold(rootDiskSize, "default") {
@@ -159,7 +159,7 @@ func (vmHandler *KTVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, e
 			return irs.VMInfo{}, newErr
 		}
 	} else { // In case of MyImage
-		rootDiskSize = vmReqInfo.RootDiskSize
+		rootDiskSize = vmReqInfo.RootDiskSizeGiB
 		if strings.EqualFold(rootDiskSize, "") || strings.EqualFold(rootDiskSize, "default") {
 			rootDiskSize = DefaultDiskSize
 		}
@@ -1361,7 +1361,7 @@ func (vmHandler *KTVpcVMHandler) mappingVMInfo(vm servers.Server) (irs.VMInfo, e
 					vmInfo.RootDiskType = ktVolume.VolumeType
 				}
 				if ktVolume.Size != 0 {
-					vmInfo.RootDiskSize = strconv.Itoa(ktVolume.Size)
+					vmInfo.RootDiskSizeGiB = strconv.Itoa(ktVolume.Size)
 				}
 				if (vm.Status == "ACTIVE") && len(ktVolume.Attachments) > 0 { // Caution!!
 					vmInfo.RootDeviceName = ktVolume.Attachments[0].Device

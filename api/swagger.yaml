@@ -1080,8 +1080,8 @@ definitions:
         example: "344"
         type: string
       TotalMemSizeGiB:
-        description: Total memory size of all GPUs in GiB (2^30 bytes), set by
-          the driver. "-1" and "0" mean the same as in MemSizeGB.
+        description: Total memory size of all GPUs in GiB (2^30 bytes), set by the
+          driver. "-1" and "0" mean the same as in MemSizeGB.
         example: "320"
         type: string
     required:
@@ -2393,7 +2393,18 @@ definitions:
         example: /dev/sda1
         type: string
       RootDiskSize:
-        description: '"default", "50", "1000" (unit is GB)'
+        description: Legacy alias of RootDiskSizeGiB (same GiB value), kept for backward
+          compatibility
+        example: "50"
+        type: string
+      RootDiskSizeGB:
+        description: The same size in decimal GB (10^9 bytes), derived by the Spider
+          server from RootDiskSizeGiB
+        example: "54"
+        type: string
+      RootDiskSizeGiB:
+        description: Root disk size in GiB (2^30 bytes), set by the driver; the primary
+          field. Empty if the CSP does not report it.
         example: "50"
         type: string
       RootDiskType:
@@ -2459,6 +2470,8 @@ definitions:
     - Region
     - RootDeviceName
     - RootDiskSize
+    - RootDiskSizeGB
+    - RootDiskSizeGiB
     - RootDiskType
     - SecurityGroupIIds
     - StartTime
@@ -5474,8 +5487,13 @@ definitions:
             example: vm-01
             type: string
           RootDiskSize:
-            description: 100 or default, if not specified, default is used (unit is
-              GB)
+            description: Legacy alias of RootDiskSizeGiB (same GiB value); set only
+              RootDiskSizeGiB
+            example: "30"
+            type: string
+          RootDiskSizeGiB:
+            description: 'Root disk size in GiB: 100 or default, if not specified,
+              default is used'
             example: "30"
             type: string
           RootDiskType:

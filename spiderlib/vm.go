@@ -72,12 +72,22 @@ func (v *VMClient) Start(ctx context.Context, req VMReqInfo) (VMInfo, error) {
 		return VMInfo{}, err
 	}
 	req.SkipDefaultUserSetup = true
-	return withHandler(ctx, v.mk, func(h cres.VMHandler) (VMInfo, error) { return h.StartVM(req) })
+	return withHandler(ctx, v.mk, func(h cres.VMHandler) (VMInfo, error) {
+		info, err := h.StartVM(req)
+		cres.FillVMRootDiskSize(&info)
+		return info, err
+	})
 }
 
 // List lists every VM visible in the region.
 func (v *VMClient) List(ctx context.Context) ([]*VMInfo, error) {
-	return withHandler(ctx, v.mk, func(h cres.VMHandler) ([]*VMInfo, error) { return h.ListVM() })
+	return withHandler(ctx, v.mk, func(h cres.VMHandler) ([]*VMInfo, error) {
+		list, err := h.ListVM()
+		for _, info := range list {
+			cres.FillVMRootDiskSize(info)
+		}
+		return list, err
+	})
 }
 
 // ListIID lists the IIDs of every VM visible in the region.
@@ -87,7 +97,11 @@ func (v *VMClient) ListIID(ctx context.Context) ([]*IID, error) {
 
 // Get returns one VM.
 func (v *VMClient) Get(ctx context.Context, iid IID) (VMInfo, error) {
-	return withHandler(ctx, v.mk, func(h cres.VMHandler) (VMInfo, error) { return h.GetVM(iid) })
+	return withHandler(ctx, v.mk, func(h cres.VMHandler) (VMInfo, error) {
+		info, err := h.GetVM(iid)
+		cres.FillVMRootDiskSize(&info)
+		return info, err
+	})
 }
 
 // ListStatus returns the status of every VM visible in the region.

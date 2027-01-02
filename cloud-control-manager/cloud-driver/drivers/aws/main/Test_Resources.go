@@ -628,8 +628,8 @@ func handleVM() {
 					VMUserPasswd:      "1234qwer!@#$", // Windows password
 
 					RootDiskType: "standard", //gp2/standard/io1/io2/sc1/st1/gp3
-					//RootDiskSize: "60", // minimum 8GB
-					//RootDiskSize: "Default", //8GB
+					//RootDiskSizeGiB: "60", // minimum 8GB
+					//RootDiskSizeGiB: "Default", //8GB
 				}
 
 				vmInfo, err := vmHandler.StartVM(vmReqInfo)

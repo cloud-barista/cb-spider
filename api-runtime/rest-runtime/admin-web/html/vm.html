@@ -1640,7 +1640,7 @@ THE SOFTWARE.
                             platform: '{{$vm.Platform}}',
                             vmSpecName: '{{$vm.VMSpecName}}',
                             rootDiskType: '{{$vm.RootDiskType}}',
-                            rootDiskSize: '{{$vm.RootDiskSize}}',
+                            rootDiskSize: '{{$vm.RootDiskSizeGiB}}',
                             rootDeviceName: '{{$vm.RootDeviceName}}',
                             dataDisks: ['{{range $index, $disk := $vm.DataDiskIIDs}}{{if $index}}, {{end}}{{$disk.NameId}}{{end}}'],
                             nics: [{{range $i, $n := $vm.NICs}}{{if $i}},{{end}}{name:'{{$n.IId.NameId}}',idx:{{$n.DeviceIndex}},priv:'{{if $n.PrivateIPs}}{{index $n.PrivateIPs 0}}{{end}}',pub:'{{if $n.PublicIPs}}{{index $n.PublicIPs 0}}{{end}}',mac:'{{$n.MACAddress}}',subnet:'{{$n.SubnetIID.NameId}}',privIPs:[{{range $j,$p := $n.PrivateIPs}}{{if $j}},{{end}}'{{$p}}'{{end}}],pubIPs:[{{range $j,$p := $n.PublicIPs}}{{if $j}},{{end}}'{{$p}}'{{end}}]}{{end}}],
@@ -1780,8 +1780,8 @@ THE SOFTWARE.
                     </div>
 
                     <div class="form-group">
-                        <label for="rootDiskSize">Root Disk Size:</label>
-                        <input type="text" id="rootDiskSize" name="rootDiskSize" placeholder="Size in GB">
+                        <label for="rootDiskSize">Root Disk Size (GiB):</label>
+                        <input type="text" id="rootDiskSize" name="rootDiskSize" placeholder="Size in GiB">
                     </div>
                     
                     <div class="form-group">
@@ -2453,7 +2453,7 @@ THE SOFTWARE.
                         platform: '${vmData.Platform}',
                         vmSpecName: '${vmData.VMSpecName}',
                         rootDiskType: '${vmData.RootDiskType}',
-                        rootDiskSize: '${vmData.RootDiskSize}',
+                        rootDiskSize: '${vmData.RootDiskSizeGiB}',
                         rootDeviceName: '${vmData.RootDeviceName}',
                         dataDisks: ['${vmData.DataDiskIIDs.map(disk => disk.NameId).join("', '")}'],
                         nics: ${JSON.stringify((vmData.NICs || []).map(n => ({name: n.IId?.NameId || n.IId?.SystemId || '', idx: n.DeviceIndex || 0, priv: n.PrivateIP || '', pub: n.PublicIP || '', mac: n.MACAddress || '', subnet: n.SubnetIID?.NameId || n.SubnetIID?.SystemId || ''})))},
@@ -2689,7 +2689,7 @@ THE SOFTWARE.
                     SubnetName: document.getElementById('subnetSelect').value,
                     SecurityGroupNames: Array.from(document.querySelectorAll('.sg-checkbox:checked')).map(checkbox => checkbox.value),
                     RootDiskType: document.getElementById('rootDiskType').value,
-                    RootDiskSize: document.getElementById('rootDiskSize').value || undefined,  
+                    RootDiskSizeGiB: document.getElementById('rootDiskSize').value || undefined,  
                     DataDiskNames: Array.from(document.querySelectorAll('.dd-checkbox:checked')).map(checkbox => checkbox.value),    
                     KeyPairName: document.getElementById('keypairSelect').value,
                     VMUserId: document.getElementById('vmUserId').value,
@@ -3055,7 +3055,7 @@ THE SOFTWARE.
                         SubnetName: subnetName,
                         SecurityGroupNames: [securityGroupName],
                         RootDiskType: rootDiskType,
-                        RootDiskSize: rootDiskSize,
+                        RootDiskSizeGiB: rootDiskSize,
                         DataDiskNames: [],
                         KeyPairName: keypairName,
                         TagList: []
@@ -3500,7 +3500,7 @@ THE SOFTWARE.
                     <th>Disk</th>
                     <td>
                         <ul class="bullet-list">
-                            <li>Root Disk Type: ${vmInfo.rootDiskType || 'N/A'} (${vmInfo.rootDiskSize || 'N/A'})</li>
+                            <li>Root Disk Type: ${vmInfo.rootDiskType || 'N/A'} (${/^\d+$/.test(vmInfo.rootDiskSize) ? vmInfo.rootDiskSize + ' GiB' : (vmInfo.rootDiskSize || 'N/A')})</li>
                             <li>Root Device: ${vmInfo.rootDeviceName || 'N/A'}</li>
                             <li>Data Disks: ${(vmInfo.dataDisks && vmInfo.dataDisks.length > 0) 
                                     ? vmInfo.dataDisks.join('</li><li>') 

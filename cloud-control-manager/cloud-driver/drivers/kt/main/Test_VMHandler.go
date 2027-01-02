@@ -127,8 +127,8 @@ func handleVM() {
 					// RootDiskType: "SSD",
 					// RootDiskType: "default",
 
-					RootDiskSize: "50",
-					// RootDiskSize: "default",
+					RootDiskSizeGiB: "50",
+					// RootDiskSizeGiB: "default",
 
 
 				}

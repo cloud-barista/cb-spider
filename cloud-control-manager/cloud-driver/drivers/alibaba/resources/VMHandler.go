@@ -263,11 +263,11 @@ func (vmHandler *AlibabaVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 	//=============================
 	// Change the root disk size
 	//=============================
-	if vmReqInfo.RootDiskSize == "" || strings.EqualFold(vmReqInfo.RootDiskSize, "default") {
+	if vmReqInfo.RootDiskSizeGiB == "" || strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") {
 		// leave untouched when no disk info is given
 	} else {
 
-		request.SystemDiskSize = vmReqInfo.RootDiskSize
+		request.SystemDiskSize = vmReqInfo.RootDiskSizeGiB
 
 	}
 
@@ -694,7 +694,7 @@ func (vmHandler *AlibabaVMHandler) ExtractDescribeInstances(instanceInfo *ecs.In
 	for _, diskInfo := range diskInfoList {
 		if diskInfo.Type == "system" {
 			vmInfo.RootDiskType = diskInfo.Category
-			vmInfo.RootDiskSize = strconv.Itoa(diskInfo.Size)
+			vmInfo.RootDiskSizeGiB = strconv.Itoa(diskInfo.Size)
 			vmInfo.RootDeviceName = diskInfo.Device
 		} else {
 			dataDiskList = append(dataDiskList, irs.IID{NameId: diskInfo.DiskName, SystemId: diskInfo.DiskId})

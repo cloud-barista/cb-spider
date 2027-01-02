@@ -171,7 +171,7 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 				{
 					Order:                      orderInt32,
 					BlockStorageVolumeTypeCode: ncloud.String(reqDiskType),
-					BlockStorageSize:           ncloud.String(vmReqInfo.RootDiskSize),
+					BlockStorageSize:           ncloud.String(vmReqInfo.RootDiskSizeGiB),
 				},
 			},
 
@@ -282,7 +282,7 @@ func (vmHandler *NcpVpcVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, 
 			{
 				Order:                      orderInt32,
 				BlockStorageVolumeTypeCode: myImageRootType, // nil: the root disk keeps the volume type stored in the MyImage
-				BlockStorageSize:           ncloud.String(vmReqInfo.RootDiskSize),
+				BlockStorageSize:           ncloud.String(vmReqInfo.RootDiskSizeGiB),
 			},
 		}
 	}
@@ -1146,7 +1146,7 @@ func (vmHandler *NcpVpcVMHandler) mappingVMInfo(NcpInstance *vserver.ServerInsta
 	}
 	for _, disk := range storageResult.BlockStorageInstanceList {
 		if disk.BlockStorageType != nil && strings.EqualFold(ncloud.StringValue(disk.BlockStorageType.Code), "BASIC") {
-			vmInfo.RootDiskSize = strconv.FormatFloat(float64(ncloud.Int64Value(disk.BlockStorageSize))/(1024*1024*1024), 'f', 0, 64)
+			vmInfo.RootDiskSizeGiB = strconv.FormatFloat(float64(ncloud.Int64Value(disk.BlockStorageSize))/(1024*1024*1024), 'f', 0, 64)
 			vmInfo.RootDeviceName = ncloud.StringValue(disk.DeviceName)
 			vmInfo.RootDiskType = ncpDiskType(disk.BlockStorageVolumeType, disk.BlockStorageDiskDetailType)
 		} else {

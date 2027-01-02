@@ -70,7 +70,7 @@ do
 done
 
 
-rm -f ./${KEYPAIR_NAME}.pem
+rm -f ./${KEYPAIR_FILE}
 
 echo -e "###########################################################"
 echo -e "# Terminated VM "

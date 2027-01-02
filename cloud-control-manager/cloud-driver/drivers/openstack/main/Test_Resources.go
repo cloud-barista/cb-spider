@@ -616,7 +616,7 @@ func testVMHandler(config Config) {
 			NameId:   config.Openstack.Resources.Vm.KeyPairIID.NameId,
 			SystemId: config.Openstack.Resources.Vm.KeyPairIID.SystemId,
 		},
-		RootDiskSize:      config.Openstack.Resources.Vm.RootDiskSize,
+		RootDiskSizeGiB:   config.Openstack.Resources.Vm.RootDiskSize,
 		RootDiskType:      config.Openstack.Resources.Vm.RootDiskType,
 		SecurityGroupIIDs: SecurityGroupIIDs,
 		VMUserId:          config.Openstack.Resources.Vm.VMUserId,

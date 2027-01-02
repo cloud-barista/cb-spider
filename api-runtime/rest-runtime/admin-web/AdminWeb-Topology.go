@@ -80,13 +80,13 @@ func kvValue(kvs []cres.KeyValue, key string) string {
 	return ""
 }
 
-func rootDiskText(diskType, size, device string) string {
+func rootDiskText(diskType, size, unit, device string) string {
 	parts := []string{}
 	if diskType != "" && diskType != "default" {
 		parts = append(parts, diskType)
 	}
 	if size != "" && size != "default" {
-		parts = append(parts, size+" GB")
+		parts = append(parts, size+" "+unit)
 	}
 	if device != "" {
 		parts = append(parts, device)
@@ -116,7 +116,7 @@ func vmDetail(vm *cres.VMInfo) infoList {
 	}
 	l.add("Private IP", privIP)
 	l.add("Public IP", pubIP)
-	l.add("Root Disk", rootDiskText(vm.RootDiskType, vm.RootDiskSize, ""))
+	l.add("Root Disk", rootDiskText(vm.RootDiskType, vm.RootDiskSizeGiB, "GiB", ""))
 	l.add("KeyPair", iidLabel(vm.KeyPairIId))
 	l.add("System ID", vm.IId.SystemId)
 	return l
@@ -589,7 +589,7 @@ func buildTopologyData(connConfig string) ([]TopoNode, []TopoEdge, error) {
 			var ngi infoList
 			ngi.add("VM Spec", ng.VMSpecName)
 			ngi.add("Image", iidLabel(ng.ImageIID))
-			ngi.add("Root Disk", rootDiskText(ng.RootDiskType, ng.RootDiskSize, ""))
+			ngi.add("Root Disk", rootDiskText(ng.RootDiskType, ng.RootDiskSize, "GB", ""))
 			ngi.add("KeyPair", iidLabel(ng.KeyPairIID))
 			autoScaling := "Off"
 			if ng.OnAutoScaling {
@@ -636,7 +636,7 @@ func buildTopologyData(connConfig string) ([]TopoNode, []TopoEdge, error) {
 				wi.add("Cluster", clText)
 				wi.add("VM Spec", ng.VMSpecName)
 				wi.add("Image", iidLabel(ng.ImageIID))
-				wi.add("Root Disk", rootDiskText(ng.RootDiskType, ng.RootDiskSize, ""))
+				wi.add("Root Disk", rootDiskText(ng.RootDiskType, ng.RootDiskSize, "GB", ""))
 				wi.add("KeyPair", iidLabel(ng.KeyPairIID))
 				wi.add("Node Group Status", string(ng.Status))
 				if vmOf != nil {

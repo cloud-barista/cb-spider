@@ -679,9 +679,9 @@ func handleVM() {
 					//VMUserId:          "root", // only root is allowed
 					//VMUserPasswd: "Cbuser!@#", // needs upper and lower case letters plus a digit or special character
 					//RootDiskType: "CLOUD_PREMIUM", //LOCAL_BASIC/LOCAL_SSD/CLOUD_BASIC/CLOUD_SSD/CLOUD_PREMIUM
-					RootDiskType: "CLOUD_SSD", //LOCAL_BASIC/LOCAL_SSD/CLOUD_BASIC/CLOUD_SSD/CLOUD_PREMIUM
-					RootDiskSize: "60",        // fails if smaller than the image size
-					//RootDiskSize: "Default", // fails if smaller than the image size
+					RootDiskType:    "CLOUD_SSD", //LOCAL_BASIC/LOCAL_SSD/CLOUD_BASIC/CLOUD_SSD/CLOUD_PREMIUM
+					RootDiskSizeGiB: "60",        // fails if smaller than the image size
+					//RootDiskSizeGiB: "Default", // fails if smaller than the image size
 					// DataDiskIIDs: []irs.IID{{SystemId: "disk-d0wn492r"}},
 					TagList: testReourceTags,
 				}

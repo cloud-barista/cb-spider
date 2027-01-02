@@ -136,7 +136,7 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		}
 		if isPublicWindowsImage {
 			// Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.
-			if !strings.EqualFold(vmReqInfo.RootDiskSize, "") && !strings.EqualFold(vmReqInfo.RootDiskSize, "default") && !strings.EqualFold(vmReqInfo.RootDiskSize, WinDefaultRootDiskSize) {
+			if !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "") && !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") && !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, WinDefaultRootDiskSize) {
 				newErr := fmt.Errorf("Invalid RootDiskSize!! Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.")
 				cblogger.Error(newErr.Error())
 				LoggingError(callLogInfo, newErr)
@@ -155,7 +155,7 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			}
 		} else {
 			// Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.
-			if !strings.EqualFold(vmReqInfo.RootDiskSize, "") && !strings.EqualFold(vmReqInfo.RootDiskSize, "default") && !strings.EqualFold(vmReqInfo.RootDiskSize, LinuxDefaultRootDiskSize) {
+			if !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "") && !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") && !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, LinuxDefaultRootDiskSize) {
 				newErr := fmt.Errorf("Invalid RootDiskSize!! Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.")
 				cblogger.Error(newErr.Error())
 				LoggingError(callLogInfo, newErr)
@@ -201,7 +201,7 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 		}
 		if isMyWindowsImage {
 			// Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.
-			if !strings.EqualFold(vmReqInfo.RootDiskSize, "default") && !strings.EqualFold(vmReqInfo.RootDiskSize, WinDefaultRootDiskSize) {
+			if !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") && !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, WinDefaultRootDiskSize) {
 				newErr := fmt.Errorf("Invalid RootDiskSize!! Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.")
 				cblogger.Error(newErr.Error())
 				LoggingError(callLogInfo, newErr)
@@ -220,7 +220,7 @@ func (vmHandler *KtCloudVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo,
 			}
 		} else {
 			// Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.
-			if !strings.EqualFold(vmReqInfo.RootDiskSize, "default") && !strings.EqualFold(vmReqInfo.RootDiskSize, LinuxDefaultRootDiskSize) {
+			if !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, "default") && !strings.EqualFold(vmReqInfo.RootDiskSizeGiB, LinuxDefaultRootDiskSize) {
 				newErr := fmt.Errorf("Invalid RootDiskSize!! Root Disk Size is supported at only 20GB for Linux and 50GB for Windows OS.")
 				cblogger.Error(newErr.Error())
 				LoggingError(callLogInfo, newErr)
@@ -667,14 +667,14 @@ func (vmHandler *KtCloudVMHandler) mappingVMInfo(KtCloudInstance *ktsdk.Virtualm
 		vmInfo.VMUserId = "Administrator"
 		vmInfo.VMUserPasswd = "User Specified Passwd"
 		vmInfo.SSHAccessPoint = publicIp + ":3389"
-		vmInfo.RootDiskSize = WinDefaultRootDiskSize
+		vmInfo.RootDiskSizeGiB = WinDefaultRootDiskSize
 	} else {
 		vmInfo.Platform = irs.LINUX_UNIX
 		vmInfo.VMUserId = LinuxUserName // Note) KT Cloud original default user account : 'root'
 		vmInfo.RootDeviceName = "/dev/xvda"
 		vmInfo.VMUserPasswd = "N/A"
 		vmInfo.SSHAccessPoint = publicIp + ":22"
-		vmInfo.RootDiskSize = LinuxDefaultRootDiskSize
+		vmInfo.RootDiskSizeGiB = LinuxDefaultRootDiskSize
 	}
 
 	// Get VolumeIds of the VM

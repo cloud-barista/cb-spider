@@ -46,7 +46,7 @@ func myImageBootCapacity(reqSize string, minCapacity *int64) (*int64, error) {
 		return nil, fmt.Errorf("invalid RootDiskSize %q: it must be a positive integer (GB)", reqSize)
 	}
 	if minCapacity != nil && size < *minCapacity {
-		return nil, fmt.Errorf("RootDiskSize %dGB is smaller than the MyImage minimum capacity %dGB", size, *minCapacity)
+		return nil, fmt.Errorf("RootDiskSizeGiB %dGiB is smaller than the MyImage minimum capacity %dGiB", size, *minCapacity)
 	}
 	return core.Int64Ptr(size), nil
 }
@@ -217,7 +217,7 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 					profileName = strings.ToLower(vmReqInfo.RootDiskType)
 				}
 
-				capacity, capErr := myImageBootCapacity(vmReqInfo.RootDiskSize, snapshot.MinimumCapacity)
+				capacity, capErr := myImageBootCapacity(vmReqInfo.RootDiskSizeGiB, snapshot.MinimumCapacity)
 				if capErr != nil {
 					return irs.VMInfo{}, capErr
 				}
@@ -306,7 +306,7 @@ func (vmHandler *IbmVMHandler) StartVM(vmReqInfo irs.VMReqInfo) (irs.VMInfo, err
 
 		// Set boot volume profile and/or capacity if specified
 		rootDiskType := vmReqInfo.RootDiskType
-		rootDiskSize := vmReqInfo.RootDiskSize
+		rootDiskSize := vmReqInfo.RootDiskSizeGiB
 		if (rootDiskType != "" && strings.ToLower(rootDiskType) != "default") ||
 			(rootDiskSize != "" && strings.ToLower(rootDiskSize) != "default") {
 			bootVolume := &vpcv1.VolumePrototypeInstanceByImageContext{}
@@ -1543,7 +1543,7 @@ func (vmHandler *IbmVMHandler) setVmInfo(instance vpcv1.Instance) (irs.VMInfo, e
 	}
 	if bootVolume != nil {
 		if bootVolume.Capacity != nil {
-			vmInfo.RootDiskSize = strconv.Itoa(int(*bootVolume.Capacity))
+			vmInfo.RootDiskSizeGiB = strconv.Itoa(int(*bootVolume.Capacity))
 		}
 		if bootVolume.Profile != nil && bootVolume.Profile.Name != nil {
 			vmInfo.RootDiskType = *bootVolume.Profile.Name
