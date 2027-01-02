@@ -1196,7 +1196,7 @@ func severCreatePublicImageLinuxOS(baseServerCreateOpt servers.CreateOpts, vmReq
 		"os_type":  "linux",
 	}
 
-	if !(vmReqInfo.RootDiskSizeGiB == "" || vmReqInfo.RootDiskSizeGiB == "default") {
+	if vmReqInfo.RootDiskSizeGiB != "" && vmReqInfo.RootDiskSizeGiB != "default" {
 		if VolumeClient == nil {
 			// disk size changed && vmHandler.VolumeClient == nil
 			return servers.Server{}, errors.New(fmt.Sprintf("this Openstack cannot provide VolumeClient. RootDiskSize cannot be changed"))
@@ -1268,7 +1268,7 @@ func severCreatePublicImageWindowOS(baseServerCreateOpt servers.CreateOpts, vmRe
 		"os_type": "windows",
 	}
 	// disk size changed
-	if !(vmReqInfo.RootDiskSizeGiB == "" || vmReqInfo.RootDiskSizeGiB == "default") {
+	if vmReqInfo.RootDiskSizeGiB != "" && vmReqInfo.RootDiskSizeGiB != "default" {
 		if VolumeClient == nil {
 			// disk size changed && vmHandler.VolumeClient == nil
 			return servers.Server{}, errors.New(fmt.Sprintf("this Openstack cannot provide VolumeClient. RootDiskSize cannot be changed"))
