@@ -320,6 +320,13 @@ func (handler *AwsRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 	if rdbmsReqInfo.StorageSizeGiB == "" {
 		return irs.RDBMSInfo{}, errors.New("StorageSizeGiB is required")
 	}
+	// GetMetaInfo reports RequiresSubnet=true and RequiresSecurityGroup=true for AWS.
+	// AWS RDS does not reject a request without them: it silently falls back to the default
+	// VPC's default DB subnet group and the VPC's default security group, which are not
+	// resources managed by CB-Spider. Reject such requests here instead.
+	if err := validateAwsRDBMSNetwork(rdbmsReqInfo); err != nil {
+		return irs.RDBMSInfo{}, err
+	}
 
 	storageSize, err := strconv.ParseInt(rdbmsReqInfo.StorageSizeGiB, 10, 64)
 	if err != nil {
@@ -454,6 +461,31 @@ func (handler *AwsRDBMSHandler) CreateRDBMS(rdbmsReqInfo irs.RDBMSInfo) (irs.RDB
 // waitForDBInstanceAvailable polls until the DB instance reaches "available".
 // It stops early when the instance enters a state it cannot leave by itself
 // (error, deleting or stopped) and returns the last described instance with an error.
+// validateAwsRDBMSNetwork checks the network fields AWS RDS needs for a create request:
+// a VPC, at least one subnet (for the DB subnet group), and at least one security group.
+func validateAwsRDBMSNetwork(rdbmsReqInfo irs.RDBMSInfo) error {
+	if rdbmsReqInfo.VpcIID.SystemId == "" {
+		return errors.New("VPC (VpcIID.SystemId) is required for AWS RDS")
+	}
+	if len(rdbmsReqInfo.SubnetIIDs) == 0 {
+		return errors.New("subnets (SubnetIIDs) are required for AWS RDS: give subnets in at least two Availability Zones")
+	}
+	for _, subnet := range rdbmsReqInfo.SubnetIIDs {
+		if subnet.SystemId == "" {
+			return errors.New("subnet SystemId (SubnetIIDs[].SystemId) is required for AWS RDS")
+		}
+	}
+	if len(rdbmsReqInfo.SecurityGroupIIDs) == 0 {
+		return errors.New("security groups (SecurityGroupIIDs) are required for AWS RDS")
+	}
+	for _, sg := range rdbmsReqInfo.SecurityGroupIIDs {
+		if sg.SystemId == "" {
+			return errors.New("security group SystemId (SecurityGroupIIDs[].SystemId) is required for AWS RDS")
+		}
+	}
+	return nil
+}
+
 func (handler *AwsRDBMSHandler) waitForDBInstanceAvailable(dbInstanceId string) (*rds.DBInstance, error) {
 	maxWait := 60 * time.Minute
 	pollInterval := 30 * time.Second
